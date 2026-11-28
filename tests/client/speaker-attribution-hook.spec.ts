@@ -231,7 +231,7 @@ it("aborts pending work when the panel unmounts", () => {
 });
 
 const recordingView = {
-  draftRevision: 0, draftStale: false, errorCode: null, finalizationMs: null, jobId: "job",
+  draftRevision: 0, draftStale: false, errorCode: null, finalizationMs: null, jobId: "job", pausedMs: 0,
   latestAudioAtMs: null, latestDraftAtMs: null, meetingId: "meeting-1",
   mic: { state: "on", requested: true, errorCode: null },
   system: { state: "on", requested: true, errorCode: null },

@@ -67,7 +67,12 @@ int main(int argc, const char *argv[]) {
         dataPath != nil) return 64;
     NSString *track = [source isEqualToString:@"microphone"] ? @"mic" : @"system";
     if ([track isEqualToString:@"mic"]) puts("### AUDIO PERMISSION: OK TO RECORD");
+    // RH_FAKE_CLOCK_ORIGIN models the clock of a capture child: the shipped
+    // binary counts from its own start while the wall-clock default keeps the
+    // chunk names unique across sessions.
     double start = NSDate.date.timeIntervalSince1970;
+    NSString *clockOrigin = NSProcessInfo.processInfo.environment[@"RH_FAKE_CLOCK_ORIGIN"];
+    if (clockOrigin != nil) start = MAX(0.5, clockOrigin.doubleValue);
     NSString *invalidOnlineTrack =
         NSProcessInfo.processInfo.environment[@"RH_FAKE_INVALID_ONLINE_TRACK"];
     BOOL silentStart = [NSProcessInfo.processInfo.environment[@"RH_FAKE_SILENT_START"] isEqualToString:@"1"];

@@ -42,7 +42,8 @@ function rpc(value: unknown) {
   return { call, client: new RecordingRpcClient({ call } as unknown as ClientConnectionRpc) };
 }
 
-const endpoint = (call: ReturnType<typeof rpc>["call"]) => call.mock.calls.at(-1)?.[1];
+const endpoint = (call: ReturnType<typeof rpc>["call"]): unknown =>
+  (call.mock.calls.at(-1) as readonly unknown[] | undefined)?.[1];
 
 /** A socket whose listeners a test fires by hand. */
 function channel() {

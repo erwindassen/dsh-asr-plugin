@@ -32,7 +32,14 @@ export type RecordingControlInput =
     readonly title?: string;
   }
   | {
-    readonly action: "stop" | "mic_on" | "mic_off" | "system_on" | "system_off";
+    readonly action:
+      | "stop"
+      | "pause"
+      | "resume"
+      | "mic_on"
+      | "mic_off"
+      | "system_on"
+      | "system_off";
     readonly meetingId: string;
     readonly signal?: AbortSignal;
   };
@@ -121,6 +128,9 @@ export class RecordingApplication {
     }
     // An accepted stop belongs to the recording job, not the requesting connection.
     if (input.action === "stop") return session.stop();
+    // Pause and resume belong to the live session for the same reason stop does.
+    if (input.action === "pause") return session.pause();
+    if (input.action === "resume") return session.resume();
     const [track, requested] = input.action.endsWith("_on")
       ? [input.action.startsWith("mic") ? "mic" : "system", true] as const
       : [input.action.startsWith("mic") ? "mic" : "system", false] as const;

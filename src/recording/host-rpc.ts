@@ -120,7 +120,8 @@ function control(payload: unknown, signal: AbortSignal): RecordingControlInput {
       ...(value.title === undefined ? {} : { title: value.title as string }),
     };
   }
-  if (!(["stop", "mic_on", "mic_off", "system_on", "system_off"] as const).includes(action) ||
+  if (!(["stop", "pause", "resume", "mic_on", "mic_off", "system_on", "system_off"] as const)
+    .includes(action) ||
     typeof value.meeting_id !== "string" || value.title !== undefined) inputError();
   return { action, meetingId: value.meeting_id, signal };
 }
@@ -432,7 +433,8 @@ export function registerRecordingHostRpc(
         if (endpoint === "permissions/status") return { ok: true, value: await permissions.read(signal) };
         if (endpoint === "permissions/test") {
           const phase = application.getRecordingState()?.phase;
-          if (phase !== undefined && ["starting", "recording", "finalizing"].includes(phase)) {
+          if (phase !== undefined &&
+              ["starting", "recording", "paused", "finalizing"].includes(phase)) {
             throw Object.assign(new Error("Recording is active"), {code:"ENGINE_BUSY"});
           }
           return { ok: true, value: await permissions.test(signal) };

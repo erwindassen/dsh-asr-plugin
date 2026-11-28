@@ -1,12 +1,15 @@
 import { MAX_AUDIO_DURATION_MS } from "../audio/audio-limits.js";
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /**
  * `duration_ms` is stored as a single bounded read, never as a meeting-length
- * ceiling: the bound is the shared `MAX_AUDIO_DURATION_MS` window.
+ * ceiling: the bound is the shared `MAX_AUDIO_DURATION_MS` window. A recording
+ * additionally cannot have captured more time than it actually spanned.
  */
-const DURATION_CHECK_SQL = `duration_ms BETWEEN 0 AND ${MAX_AUDIO_DURATION_MS}`;
+const DURATION_CHECK_SQL = `duration_ms BETWEEN 0 AND ${MAX_AUDIO_DURATION_MS}
+                             AND (origin = 'import' OR duration_ms <=
+                                  recording_ended_at_ms - recording_started_at_ms)`;
 
 /** The v1 bound, kept verbatim so historical migrations stay reproducible. */
 const V1_DURATION_CHECK_SQL = "duration_ms BETWEEN 0 AND 14400000";
@@ -323,3 +326,26 @@ PRAGMA user_version = 7;
 `;
 
 export const SCHEMA_V7_SQL = `${SCHEMA_V6_SQL}${MIGRATE_SCHEMA_V6_TO_V7_SQL}`;
+
+/**
+ * Total time a recording spent paused. The stored recording span is captured
+ * time, so the paused total is what explains the wall time the meeting did not
+ * use; it is bounded by the maximum recording duration, not by the span,
+ * because a pause long enough to exceed the span is still a real pause.
+ */
+export const MIGRATE_SCHEMA_V7_TO_V8_SQL = `
+ALTER TABLE meetings ADD COLUMN paused_ms INTEGER
+  CHECK (
+    paused_ms IS NULL OR
+    (origin = 'recording' AND recording_started_at_ms IS NOT NULL AND
+     paused_ms BETWEEN 0 AND ${MAX_AUDIO_DURATION_MS})
+  );
+PRAGMA user_version = 8;
+`;
+
+/**
+ * A fresh database runs the same tail migrations a stored one does, so the
+ * `paused_ms` column is added exactly once, by MIGRATE_SCHEMA_V7_TO_V8_SQL,
+ * and a V7 table never has to be rebuilt.
+ */
+export const SCHEMA_V8_SQL = `${SCHEMA_V7_SQL}${MIGRATE_SCHEMA_V7_TO_V8_SQL}`;

@@ -89,7 +89,7 @@ export function seatRecordingPanel(ctx: ClientContext, options: SeatedPanelOptio
   const shortcuts = options.shortcuts;
   if (shortcuts !== undefined) {
     ctx.effect(() => shortcuts.register(toggleShortcut(
-      () => visibility.toggle(), () => options.translate("panel.aria"))),
+      () => visibility.toggle(), () => options.translate("panel.toggle"))),
       "dsh-asr: recording panel toggle shortcut");
   }
   return seatKind;

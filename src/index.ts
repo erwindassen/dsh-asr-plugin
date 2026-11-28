@@ -38,8 +38,8 @@ import { createPackagedWorkerLaunch } from "./worker/launch.js";
 import {
   WORKER_READY_TIMEOUT_MS,
   WORKER_TERMINATION_GRACE_MS,
+  WORKER_RUN_STALL_TIMEOUT_MS,
   WORKER_TERMINATION_TIMEOUT_MS,
-  workerRunDeadlineMs,
 } from "./worker/timeouts.js";
 import type { WorkerKind, WorkerRunMessage } from "./worker/types.js";
 import { WorkerClient, type WorkerRunOptions } from "./worker/worker-client.js";
@@ -188,7 +188,7 @@ function createWorkerRunner(
           graceMs: WORKER_TERMINATION_GRACE_MS,
         }),
         readyTimeoutMs: WORKER_READY_TIMEOUT_MS,
-        runDeadlineMs: workerRunDeadlineMs(run.payload.duration_ms),
+        runStallTimeoutMs: WORKER_RUN_STALL_TIMEOUT_MS,
         terminationTimeoutMs: WORKER_TERMINATION_TIMEOUT_MS,
       });
       return worker.run(run, options);

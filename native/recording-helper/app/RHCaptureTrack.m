@@ -87,6 +87,13 @@ static const NSTimeInterval RHTrackStartTimeout = 120.0;
 @property(nonatomic, strong, nullable) NSDate *startedAt;
 @property(nonatomic) BOOL receivedSignal;
 @property(nonatomic) unsigned long long observedFrames;
+/**
+ * Every capture child starts its clock at zero, so chunks from a later child
+ * are rebased onto this track's origin to keep one meeting timeline. The
+ * offset latches on the largest rebased chunk, which makes it immune to a
+ * child that begins reporting small timestamps a little after launch.
+ */
+@property(nonatomic) long long clockOffsetUs;
 @end
 
 @implementation RHCaptureTrack
@@ -107,6 +114,8 @@ static const NSTimeInterval RHTrackStartTimeout = 120.0;
   _chunkHandler = [chunkHandler copy];
   _stateHandler = [stateHandler copy];
   _state = @"off";
+  _originUs = 0;
+  _clockOffsetUs = 0;
   NSString *binaryName = [name isEqualToString:@"mic"]
       ? @"dsh-asr-capture-mic" : @"dsh-asr-capture-system";
   _binaryPath = [binaryRoot stringByAppendingPathComponent:binaryName];
@@ -207,15 +216,32 @@ static const NSTimeInterval RHTrackStartTimeout = 120.0;
   [self transition:@"failed" errorCode:errorCode];
 }
 
+- (RHChunkMetadata *)rebasedChunk:(RHChunkMetadata *)chunk {
+  if (self.originUs <= 0) return chunk;
+  long long startUs = chunk.startUs + self.clockOffsetUs;
+  if (startUs < self.originUs) {
+    self.clockOffsetUs += self.originUs - startUs;
+    startUs = self.originUs;
+  }
+  long long endUs = startUs + (chunk.endUs - chunk.startUs);
+  return [[RHChunkMetadata alloc] initWithStartUs:startUs endUs:endUs
+                                       frameCount:chunk.frameCount
+                                        hasSignal:chunk.hasSignal
+                                             path:chunk.path];
+}
+
 - (BOOL)promoteChunks:(NSError **)error {
   NSArray<RHChunkMetadata *> *chunks = [self.chunkStore promoteClosedChunksWithError:error];
   if (chunks == nil) return NO;
+  NSMutableArray<RHChunkMetadata *> *published = [NSMutableArray arrayWithCapacity:chunks.count];
   for (RHChunkMetadata *chunk in chunks) {
-    self.receivedSignal = self.receivedSignal || chunk.hasSignal;
-    self.observedFrames += chunk.frameCount;
+    RHChunkMetadata *value = [self rebasedChunk:chunk];
+    [published addObject:value];
+    self.receivedSignal = self.receivedSignal || value.hasSignal;
+    self.observedFrames += value.frameCount;
   }
   if (self.chunkHandler != nil) {
-    for (RHChunkMetadata *chunk in chunks) self.chunkHandler(chunk, self.name);
+    for (RHChunkMetadata *chunk in published) self.chunkHandler(chunk, self.name);
   }
   return YES;
 }
@@ -247,6 +273,12 @@ static const NSTimeInterval RHTrackStartTimeout = 120.0;
   }
   [self transition:@"off" errorCode:nil];
   return YES;
+}
+
+- (BOOL)resumeRequested:(NSError **)error {
+  if (!self.requested || [self.state isEqualToString:@"failed"]) return YES;
+  if (self.task != nil) return YES;
+  return [self requestOn:error];
 }
 
 - (BOOL)refresh:(NSError **)error {

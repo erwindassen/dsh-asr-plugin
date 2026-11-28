@@ -76,7 +76,7 @@ it.each([zh, en])("renders actionable no-signal copy without asserting permissio
 it.each([zh, en])("shows both track problems instead of hiding system recovery behind a mic failure", locale => {
   const result = RecordingPanelView({ hasRecordingHistory: false, failure: "MICROPHONE_PERMISSION_DENIED",
     join: vi.fn(), pending: false, pendingAction: null, preview: [], run: vi.fn(),
-    view: { draftRevision: 0, draftStale: false, errorCode: null, finalizationMs: null, jobId: "job",
+    view: { draftRevision: 0, draftStale: false, errorCode: null, finalizationMs: null, jobId: "job", pausedMs: 0,
       latestAudioAtMs: null, latestDraftAtMs: null, meetingId: "meeting",
       mic: { state: "failed", requested: true, errorCode: "MICROPHONE_PERMISSION_DENIED" },
       system: { state: "on", requested: true, errorCode: "SYSTEM_AUDIO_NO_SIGNAL" }, phase: "recording",
@@ -103,7 +103,7 @@ it.each([zh, en])("separates stopping capture from final transcript processing",
   const props = { hasRecordingHistory: false, failure: null, join: vi.fn(), pending: true,
     pendingAction: "stop" as const, preview: [], run: vi.fn(), translate: (key: keyof typeof zh) => locale[key],
     devices: null, refreshDevices: vi.fn(), selectDevice: vi.fn(), selectedDevices: { mic: "", system: "" } };
-  const recording = { draftRevision: 0, draftStale: false, errorCode: null, finalizationMs: null, jobId: "job",
+  const recording = { draftRevision: 0, draftStale: false, errorCode: null, finalizationMs: null, jobId: "job", pausedMs: 0,
     latestAudioAtMs: null, latestDraftAtMs: null, meetingId: "meeting", mic: { state: "on" as const, requested: true, errorCode: null },
     system: { state: "on" as const, requested: true, errorCode: null }, phase: "finalizing" as const,
     recordingEndedAtMs: null, recordingElapsedMs: 100, recordingStartedAtMs: 1,

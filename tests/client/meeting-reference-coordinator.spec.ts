@@ -23,6 +23,7 @@ function recording(phase: RecordingRpcView["phase"] = "recording"): RecordingRpc
     draftStale: false,
     errorCode: null,
     finalizationMs: null,
+    pausedMs: 0, 
     jobId: "job-1",
     latestAudioAtMs: null,
     latestDraftAtMs: null,

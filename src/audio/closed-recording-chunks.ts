@@ -8,6 +8,7 @@ import {
   type RecordingTimelineChunk,
   type RecordingTrack,
 } from "./recording-timeline.js";
+import { compactRecordingTimeline } from "./recording-timeline-compaction.js";
 import { openPcm16Wav, PCM_SAMPLE_RATE } from "./wav-reader.js";
 
 const CLOSED_CHUNK_NAME = /^(\d+)-(\d+)\.wav$/;
@@ -111,7 +112,9 @@ class FileClosedRecordingChunks implements ClosedRecordingChunks {
       for (const id of this.known.keys()) {
         if (!seen.has(id)) throw failure("A closed recording chunk disappeared");
       }
-      return this.known.size === 0 ? null : buildRecordingTimeline([...this.known.values()]);
+      return this.known.size === 0
+        ? null
+        : compactRecordingTimeline(buildRecordingTimeline([...this.known.values()]));
     } catch (error) {
       if (error instanceof ClosedRecordingChunkError) throw error;
       throw failure("Closed recording chunks could not be scanned", error);

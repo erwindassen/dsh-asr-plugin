@@ -40,6 +40,8 @@ export interface RecordingFinalizationIdentity {
   readonly captureEndUs: number;
   readonly meetingId: string;
   readonly recordingEndedAtMs: number;
+  /** Captured pause total; omitted when the meeting never paused. */
+  readonly pausedMs?: number;
   readonly requestId: string;
   readonly runId: string;
 }
@@ -201,6 +203,9 @@ export async function finalizeRecordingRun(
       runId: identity.runId,
       baseVersion: identity.baseVersion,
       recordingEndedAtMs: identity.recordingEndedAtMs,
+      ...(identity.pausedMs === undefined || identity.pausedMs === 0
+        ? {}
+        : { pausedMs: identity.pausedMs }),
       nowMs: timestamp(dependencies),
     });
     const result = await waitForRecordingFinalization(
