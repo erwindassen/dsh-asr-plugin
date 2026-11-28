@@ -2,6 +2,7 @@ import { clientRequestSchema, type ConnectionTrustRequest, type PeerAdmission } 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isIP } from "node:net";
 import type { RecordingRpcConnection } from "./host-rpc.js";
+import { PANEL_EVENT_CHANNEL_PATH, PanelEventHub, type PanelEventUpgrade } from "./panel-events.js";
 import { RECORDING_RPC_ENDPOINTS } from "./rpc-contract.js";
 
 // `admit` is the one trust gate present in every admitted DSH series; DSH 0.2.3
@@ -23,12 +24,20 @@ export function admittingThrough(
 ): RecordingRpcAdmission {
   return { admit: request => (preferred() ?? fallback).admit(request) };
 }
+/** The upgrade hand-off the DSH webserver offers when it supports streaming. */
+export type RecordingWebServerUpgrade = (request: IncomingMessage, socket: object, head: Buffer) => void;
+
 export interface RecordingWebServer {
   register(route: {
     kind: "exact";
     path: string;
     handler: (request: IncomingMessage, response: ServerResponse) => Promise<void>;
   }): () => void;
+  /**
+   * Present from DSH 0.1 on, but declared optional so a webserver without
+   * upgrade support degrades to polling instead of failing registration.
+   */
+  registerUpgrade?(path: string, upgrade: RecordingWebServerUpgrade): () => void;
 }
 type Handler = Parameters<RecordingRpcConnection["rpc"]["handle"]>[1];
 const MAX_BODY_BYTES = 64 * 1024;
@@ -101,12 +110,52 @@ async function serve(request: IncomingMessage, response: ServerResponse, connect
   } finally { response.off("close", disconnect); }
 }
 
-export function recordingHttpConnection(connection: Connection, webServer: RecordingWebServer): RecordingRpcConnection {
+/**
+ * Admission for an upgrade hand-off. The request never reaches a response, so a
+ * peer that is not admitted is answered here and its socket dropped.
+ */
+function admitUpgrade(request: IncomingMessage, connection: Connection, socket: object): boolean {
+  let rejection: number | undefined;
+  try {
+    rejection = isLoopbackPeer(request.socket.remoteAddress) ? admissionRejection(connection.admit(request)) : 403;
+  } catch {
+    rejection = 503;
+  }
+  if (rejection === undefined) return true;
+  const sink = socket as { write?: (chunk: string) => boolean; destroy?: () => void };
+  try {
+    if (typeof sink.write === "function") {
+      sink.write(`HTTP/1.1 ${rejection} ${rejection === 503 ? "Service Unavailable" : "Forbidden"}\r\n`
+        + "connection: close\r\ncontent-length: 0\r\n\r\n");
+    }
+  } catch {
+    // The peer is already gone.
+  }
+  try { sink.destroy?.(); } catch { /* already gone */ }
+  return false;
+}
+
+export function recordingHttpConnection(
+  connection: Connection,
+  webServer: RecordingWebServer,
+  events: PanelEventHub = new PanelEventHub(),
+): RecordingRpcConnection {
   return { rpc: { handle: (_channel, handler) => {
     const removers = RECORDING_RPC_ENDPOINTS.map(endpoint => webServer.register({
       kind: "exact", path: `/api/dsh-asr-recording/${endpoint}`,
       handler: (request, response) => serve(request, response, connection, endpoint, handler),
     }));
+    // An exact route cannot stream, so the event channel is an upgrade route.
+    // Without upgrade support the client finds no channel and polls.
+    const registerUpgrade = webServer.registerUpgrade;
+    if (typeof registerUpgrade === "function") {
+      removers.push(registerUpgrade.call(webServer, PANEL_EVENT_CHANNEL_PATH,
+        (request, socket, head) => {
+          if (!admitUpgrade(request, connection, socket)) return;
+          const upgrade: PanelEventUpgrade = { request, socket, head };
+          events.accept(upgrade);
+        }));
+    }
     return async () => { for (const remove of removers) remove(); };
   } } };
 }

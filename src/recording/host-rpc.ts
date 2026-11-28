@@ -11,8 +11,19 @@ import {
   RECORDING_RPC_CHANNEL,
   type MeetingReferenceRpcCandidatesPayload,
   type MeetingReferenceRpcResolvePayload,
+  type OkfIngestRpcValue,
   type RecordingRpcControlPayload,
   type RecordingRpcResult,
+  type RecordingRpcSegment,
+  type StoredMeetingAudioRpc,
+  type StoredMeetingAudioRpcPayload,
+  type StoredMeetingIngestionRpc,
+  type StoredMeetingRpcEntry,
+  type StoredMeetingTranscriptRpcValue,
+  type StoredMeetingsRpcPayload,
+  type StoredMeetingsRpcValue,
+  type StoredMeetingsSyncRpcPayload,
+  type StoredMeetingsSyncRpcValue,
   type TranscriptExportRpcPayload,
 } from "./rpc-contract.js";
 
@@ -42,6 +53,39 @@ export interface SpeakerNameStore {
   list(meetingId: string): readonly { readonly label: string; readonly name: string }[];
   replace(meetingId: string, names: readonly { readonly label: string; readonly name: string }[]): void;
 }
+
+/**
+ * One stored meeting as the panel shows it in its list. Declared structurally
+ * so the RPC layer does not depend on the storage implementation; the port
+ * decides what counts as removable audio and what the browser may know.
+ */
+export interface StoredMeetingsPort {
+  list(limit: number, signal: AbortSignal): Promise<readonly StoredMeetingRpcEntry[]>;
+  transcript(meetingId: string, signal: AbortSignal): Promise<StoredMeetingTranscriptRpcValue>;
+  /** Count what a reconciliation pass would drop; with `apply`, drop it. */
+  sync(apply: boolean, signal: AbortSignal): Promise<StoredMeetingsSyncRpcValue>;
+}
+
+export interface StoredMeetingAudioPort {
+  /** Ask the desktop shell to open the meeting's audio; null means no shell. */
+  reveal(meetingId: string, signal: AbortSignal): Promise<boolean>;
+  /** Delete the managed audio; irreversible and the caller confirms first. */
+  delete(meetingId: string, signal: AbortSignal): Promise<{ readonly freedBytes: number }>;
+}
+
+export interface OkfIngestionPort {
+  /** Latest attempt for a meeting, or idle when it was never ingested. */
+  status(meetingId: string, signal: AbortSignal): Promise<OkfIngestRpcValue>;
+  /** Force skips the "already ingested" shortcut. */
+  ingest(meetingId: string, force: boolean, signal: AbortSignal): Promise<OkfIngestRpcValue>;
+}
+
+const DEFAULT_MEETING_LIMIT = 200;
+const MAX_MEETING_LIMIT = 500;
+const MAX_ERROR_CODE_LENGTH = 120;
+const MAX_MESSAGE_LENGTH = 4_096;
+const INGESTION_STATES: readonly StoredMeetingIngestionRpc["state"][] = ["idle", "running", "succeeded", "failed"];
+const MEETING_STATUSES: readonly StoredMeetingRpcEntry["status"][] = ["completed", "partial"];
 
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -137,6 +181,178 @@ function transcriptExportPayload(payload: unknown): TranscriptExportRpcPayload {
   return value as unknown as TranscriptExportRpcPayload;
 }
 
+function meetingIdPayload(payload: unknown): string {
+  const value = record(payload);
+  if (value === null || !exact(value, ["meeting_id"])
+    || typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id)) inputError();
+  return value.meeting_id;
+}
+
+function audioDeletePayload(payload: unknown): StoredMeetingAudioRpcPayload {
+  const value = record(payload);
+  if (value === null || !exact(value, ["confirm", "meeting_id"])
+    || typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id)
+    || typeof value.confirm !== "boolean") inputError();
+  // Silence that looks like a confirmation is not a confirmation.
+  if (!value.confirm) inputError();
+  return { meeting_id: value.meeting_id, confirm: value.confirm };
+}
+
+function meetingsPayload(payload: unknown): StoredMeetingsRpcPayload {
+  const value = record(payload);
+  if (value === null || !exact(value, ["limit"])) inputError();
+  if (value.limit === undefined) return {};
+  if (typeof value.limit !== "number" || !Number.isSafeInteger(value.limit) || value.limit < 1
+    || value.limit > MAX_MEETING_LIMIT) inputError();
+  return { limit: value.limit };
+}
+
+function meetingsSyncPayload(payload: unknown): StoredMeetingsSyncRpcPayload {
+  const value = record(payload);
+  if (value === null || !exact(value, ["apply"]) || (value.apply !== undefined && typeof value.apply !== "boolean")) {
+    inputError();
+  }
+  return value.apply === undefined ? {} : { apply: value.apply };
+}
+
+function ingestPayload(payload: unknown): { readonly meeting_id: string; readonly force: boolean } {
+  const value = record(payload);
+  if (value === null || !exact(value, ["force", "meeting_id"])
+    || typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id)
+    || (value.force !== undefined && typeof value.force !== "boolean")) inputError();
+  return { meeting_id: value.meeting_id, force: value.force === true };
+}
+
+function nonnegativeOrNull(value: number | null): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function errorCodeOrNull(value: string | null | undefined): string | null {
+  return typeof value === "string" && value !== "" && value.length <= MAX_ERROR_CODE_LENGTH ? value : null;
+}
+
+/**
+ * The host validates what a port returns as strictly as it validates input: a
+ * wrong shape must not reach the browser as trusted data.
+ */
+function storedAudio(value: StoredMeetingAudioRpc): StoredMeetingAudioRpc {
+  if (typeof value.present !== "boolean" || typeof value.removable !== "boolean"
+    || typeof value.size_bytes !== "number" || !Number.isSafeInteger(value.size_bytes) || value.size_bytes < 0) {
+    throw new Error("PORT_CONTRACT");
+  }
+  // Audio that is gone has no size, and audio that is gone cannot be deleted.
+  return { present: value.present, removable: value.removable && value.present, size_bytes: value.present ? value.size_bytes : 0 };
+}
+
+function storedIngestion(value: StoredMeetingIngestionRpc): StoredMeetingIngestionRpc {
+  if (!INGESTION_STATES.includes(value.state)) throw new Error("PORT_CONTRACT");
+  const transcriptVersion = value.transcript_version;
+  if (transcriptVersion !== null && (!Number.isSafeInteger(transcriptVersion) || transcriptVersion < 0)) {
+    throw new Error("PORT_CONTRACT");
+  }
+  return {
+    state: value.state,
+    transcript_version: transcriptVersion,
+    error_code: errorCodeOrNull(value.error_code),
+    started_at_ms: nonnegativeOrNull(value.started_at_ms),
+    finished_at_ms: nonnegativeOrNull(value.finished_at_ms),
+  };
+}
+
+function storedEntry(value: StoredMeetingRpcEntry): StoredMeetingRpcEntry {
+  if (typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id)
+    || typeof value.title !== "string" || value.title.length > 500
+    || (value.started_at !== null && !isTimestamp(value.started_at))
+    || !MEETING_STATUSES.includes(value.status)
+    || typeof value.transcribing !== "boolean" || typeof value.recording !== "boolean"
+    || typeof value.transcript_version !== "number" || !Number.isSafeInteger(value.transcript_version)
+    || value.transcript_version < 0
+    || (value.ingested_transcript_version !== null
+      && (!Number.isSafeInteger(value.ingested_transcript_version) || value.ingested_transcript_version < 0))) {
+    throw new Error("PORT_CONTRACT");
+  }
+  const duration = value.duration_ms;
+  if (duration !== null && (!Number.isSafeInteger(duration) || duration < 0)) throw new Error("PORT_CONTRACT");
+  return {
+    meeting_id: value.meeting_id,
+    title: value.title,
+    started_at: value.started_at,
+    duration_ms: duration,
+    transcript_version: value.transcript_version,
+    status: value.status,
+    ingested_transcript_version: value.ingested_transcript_version,
+    transcribing: value.transcribing,
+    recording: value.recording,
+    audio: storedAudio(value.audio),
+    ingestion: storedIngestion(value.ingestion),
+  };
+}
+
+function isTimestamp(value: string): boolean {
+  if (value.length > 40) return false;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
+}
+
+function storedSegment(value: RecordingRpcSegment): RecordingRpcSegment {
+  if (!Number.isSafeInteger(value.seq) || value.seq < 0
+    || !Number.isSafeInteger(value.startMs) || value.startMs < 0
+    || !Number.isSafeInteger(value.endMs) || value.endMs < value.startMs
+    || (value.speakerLabel !== null && (typeof value.speakerLabel !== "string" || value.speakerLabel.length > MAX_MESSAGE_LENGTH))
+    || typeof value.text !== "string") throw new Error("PORT_CONTRACT");
+  return { seq: value.seq, startMs: value.startMs, endMs: value.endMs, speakerLabel: value.speakerLabel, text: value.text };
+}
+
+function storedTranscript(value: StoredMeetingTranscriptRpcValue, meetingId: string): StoredMeetingTranscriptRpcValue {
+  if (value.meeting_id !== meetingId) throw new Error("PORT_CONTRACT");
+  const entry = storedEntry({
+    meeting_id: value.meeting_id,
+    title: value.title,
+    started_at: value.started_at,
+    duration_ms: value.duration_ms,
+    transcript_version: value.transcript_version,
+    // List-only flags carry no meaning on a detail read; the port omits them.
+    status: value.transcript_version > 0 ? "completed" : "partial",
+    ingested_transcript_version: null,
+    transcribing: false,
+    recording: false,
+    audio: value.audio,
+    ingestion: value.ingestion,
+  });
+  if (!Array.isArray(value.segments)) throw new Error("PORT_CONTRACT");
+  const segments = value.segments.map(storedSegment);
+  return {
+    meeting_id: value.meeting_id,
+    title: entry.title,
+    transcript_version: entry.transcript_version,
+    duration_ms: entry.duration_ms,
+    started_at: entry.started_at,
+    audio: entry.audio,
+    ingestion: entry.ingestion,
+    segments,
+  };
+}
+
+function storedCount(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error("PORT_CONTRACT");
+  return value;
+}
+
+function okfIngestValue(value: OkfIngestRpcValue): OkfIngestRpcValue {
+  if (!INGESTION_STATES.includes(value.state)
+    || (value.job_id !== null && (typeof value.job_id !== "string" || value.job_id.length > 200))
+    || (value.transcript_version !== null && (!Number.isSafeInteger(value.transcript_version) || value.transcript_version < 0))
+    || (value.message !== null && typeof value.message !== "string")) throw new Error("PORT_CONTRACT");
+  return {
+    job_id: value.job_id,
+    state: value.state,
+    transcript_version: value.transcript_version,
+    error_code: errorCodeOrNull(value.error_code),
+    message: value.message === null ? null : value.message.slice(0, MAX_MESSAGE_LENGTH),
+    started_at_ms: nonnegativeOrNull(value.started_at_ms),
+  };
+}
+
 function failure(error: unknown): RecordingRpcResult {
   const code = typeof error === "object" && error !== null && "code" in error &&
     typeof error.code === "string" ? error.code : "ENGINE_FAILURE";
@@ -189,6 +405,9 @@ export function registerRecordingHostRpc(
   devices?: AudioDeviceService,
   chooseOkfDirectory?: (signal?: AbortSignal) => Promise<string | null>,
   speakerNames?: SpeakerNameStore,
+  meetings?: StoredMeetingsPort,
+  audio?: StoredMeetingAudioPort,
+  ingestion?: OkfIngestionPort,
 ): () => Promise<void> {
   return connection.rpc.handle(RECORDING_RPC_CHANNEL, async (endpoint, payload, signal) => {
     try {
@@ -327,6 +546,51 @@ export function registerRecordingHostRpc(
             meetingId: request.meeting_id,
           })),
         };
+      }
+      if (meetings !== undefined) {
+        if (endpoint === "meetings/list") {
+          const request = meetingsPayload(payload);
+          const items = await meetings.list(request.limit ?? DEFAULT_MEETING_LIMIT, signal);
+          return { ok: true, value: { items: items.map(storedEntry) } satisfies StoredMeetingsRpcValue };
+        }
+        if (endpoint === "meetings/transcript") {
+          const meetingId = meetingIdPayload(payload);
+          const transcript = await meetings.transcript(meetingId, signal);
+          return { ok: true, value: storedTranscript(transcript, meetingId) };
+        }
+        if (endpoint === "meetings/sync") {
+          const request = meetingsSyncPayload(payload);
+          const synced = await meetings.sync(request.apply === true, signal);
+          return {
+            ok: true,
+            value: { removed: storedCount(synced.removed), kept: storedCount(synced.kept) } satisfies StoredMeetingsSyncRpcValue,
+          };
+        }
+      }
+      if (audio !== undefined) {
+        if (endpoint === "meetings/audio/reveal") {
+          const meetingId = meetingIdPayload(payload);
+          // `false` tells the panel to fall back to its own open action.
+          return { ok: true, value: await audio.reveal(meetingId, signal) ? meetingId : null };
+        }
+        if (endpoint === "meetings/audio/delete") {
+          const request = audioDeletePayload(payload);
+          const deleted = await audio.delete(request.meeting_id, signal);
+          return {
+            ok: true,
+            value: { meeting_id: request.meeting_id, freed_bytes: storedCount(deleted.freedBytes) },
+          };
+        }
+      }
+      if (ingestion !== undefined) {
+        if (endpoint === "okf/ingest") {
+          const request = ingestPayload(payload);
+          return { ok: true, value: okfIngestValue(await ingestion.ingest(request.meeting_id, request.force, signal)) };
+        }
+        if (endpoint === "okf/ingest/status") {
+          const meetingId = meetingIdPayload(payload);
+          return { ok: true, value: okfIngestValue(await ingestion.status(meetingId, signal)) };
+        }
       }
       throw new Error("UNKNOWN_ENDPOINT");
     } catch (error) {
