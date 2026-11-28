@@ -2210,6 +2210,109 @@ window.__ModuleLoader__.load({
 			"panel.error.exportSpeaker": "The transcript was saved without the speaker names. Check the names and export again.",
 			"panel.error.exportSpeakerDuplicate": "Two speakers share one name, so the transcript was not exported. Use a different name for each and retry."
 		};
+		//#endregion
+		//#region src/client/panel-tab.ts
+		/** The plugin's tab-type identity. A `kind` is shared, an `id` names one implementation. */
+		const RECORDING_TAB_ID = "@huliux/dsh-asr-plugin/recording";
+		/** The page kind this plugin opens and owns. */
+		const RECORDING_TAB_KIND = "dsh-asr.recording";
+		/**
+		* Read the sidebar's faces without requiring them. The sidebar ships in every
+		* profile, but a host that withholds it must leave this plugin working through
+		* its fallback rather than failing to apply, so the lookup is non-strict.
+		* @param ctx - client root context.
+		* @returns whichever faces the profile provides.
+		*/
+		/**
+		* Read one optional service.
+		*
+		* Cordis resolves a service per calling fiber and throws from the property
+		* getter when the fiber did not inject it, so a plugin that wants a service it
+		* cannot require must read it through `get(name, true)` inside a guard. Reading
+		* `ctx.shortcuts` as a property would abort `apply` and take the whole plugin
+		* down with it.
+		* @param ctx - client root context.
+		* @param name - service key.
+		* @returns the service, or undefined when this host does not provide it.
+		*/
+		function readOptionalService(ctx, name) {
+			try {
+				return ctx.get(name, true);
+			} catch {
+				return;
+			}
+		}
+		function readSidebarFaces(ctx) {
+			const read = (name) => {
+				try {
+					return ctx.get(name, true);
+				} catch {
+					return;
+				}
+			};
+			return {
+				tabs: read("sidebarRightTabs"),
+				controller: read("sidebarRight")
+			};
+		}
+		/**
+		* Whether the profile offers the tab surface this plugin seats into.
+		* @param faces - the faces read from the context.
+		* @returns whether to use the tab seat rather than the column fallback.
+		*/
+		function hasTabSurface(faces) {
+			return faces.tabs !== void 0 && faces.controller !== void 0;
+		}
+		/** The definition this plugin registers, before its copy is attached. */
+		const RECORDING_TAB_BASE = {
+			id: RECORDING_TAB_ID,
+			kind: RECORDING_TAB_KIND,
+			priority: "extension"
+		};
+		/**
+		* The definition to register, with this plugin's copy and its guide box.
+		* @param copy - the tab and guide text.
+		* @returns the definition.
+		*/
+		function recordingTabDefinition(copy) {
+			return {
+				...RECORDING_TAB_BASE,
+				title: () => copy.title(),
+				guide: [{
+					id: RECORDING_TAB_KIND,
+					order: 100,
+					title: () => copy.guideTitle(),
+					description: () => copy.guideDescription()
+				}]
+			};
+		}
+		/**
+		* Register the two seat stages: the type, then its body and title.
+		* @param ctx - client root context; needs `slots`.
+		* @param faces - the sidebar faces, already known to be present.
+		* @param copy - the tab and guide text.
+		* @param body - the tab body component, which receives `useTabInfo` injected.
+		* @returns a disposer for all three registrations, in reverse order.
+		*/
+		function registerRecordingTab(ctx, faces, copy, body) {
+			const definition = recordingTabDefinition(copy);
+			const slots = ctx.slots;
+			const disposeType = faces.tabs.register(definition);
+			const inject = (name, component) => slots.inject(name, () => slots.register({
+				name,
+				key: definition.id
+			}, component));
+			const disposeBody = inject("sidebar.right.pane.tab", body);
+			const disposeTitle = inject("sidebar.right.pane.tab.title", () => copy.title());
+			return () => {
+				for (const handle of [
+					disposeTitle,
+					disposeBody,
+					disposeType
+				]) if (typeof handle === "function") handle();
+				else if (handle !== void 0 && typeof handle.dispose === "function") handle.dispose();
+			};
+		}
 		const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/gu;
 		const WHITESPACE = /\s+/gu;
 		/**
@@ -4892,90 +4995,6 @@ window.__ModuleLoader__.load({
 			});
 		}
 		//#endregion
-		//#region src/client/panel-tab.ts
-		/** The plugin's tab-type identity. A `kind` is shared, an `id` names one implementation. */
-		const RECORDING_TAB_ID = "@huliux/dsh-asr-plugin/recording";
-		/** The page kind this plugin opens and owns. */
-		const RECORDING_TAB_KIND = "dsh-asr.recording";
-		/**
-		* Read the sidebar's faces without requiring them. The sidebar ships in every
-		* profile, but a host that withholds it must leave this plugin working through
-		* its fallback rather than failing to apply, so the lookup is non-strict.
-		* @param ctx - client root context.
-		* @returns whichever faces the profile provides.
-		*/
-		function readSidebarFaces(ctx) {
-			const read = (name) => {
-				try {
-					return ctx.get(name, true);
-				} catch {
-					return;
-				}
-			};
-			return {
-				tabs: read("sidebarRightTabs"),
-				controller: read("sidebarRight")
-			};
-		}
-		/**
-		* Whether the profile offers the tab surface this plugin seats into.
-		* @param faces - the faces read from the context.
-		* @returns whether to use the tab seat rather than the column fallback.
-		*/
-		function hasTabSurface(faces) {
-			return faces.tabs !== void 0 && faces.controller !== void 0;
-		}
-		/** The definition this plugin registers, before its copy is attached. */
-		const RECORDING_TAB_BASE = {
-			id: RECORDING_TAB_ID,
-			kind: RECORDING_TAB_KIND,
-			priority: "extension"
-		};
-		/**
-		* The definition to register, with this plugin's copy and its guide box.
-		* @param copy - the tab and guide text.
-		* @returns the definition.
-		*/
-		function recordingTabDefinition(copy) {
-			return {
-				...RECORDING_TAB_BASE,
-				title: () => copy.title(),
-				guide: [{
-					id: RECORDING_TAB_KIND,
-					order: 100,
-					title: () => copy.guideTitle(),
-					description: () => copy.guideDescription()
-				}]
-			};
-		}
-		/**
-		* Register the two seat stages: the type, then its body and title.
-		* @param ctx - client root context; needs `slots`.
-		* @param faces - the sidebar faces, already known to be present.
-		* @param copy - the tab and guide text.
-		* @param body - the tab body component, which receives `useTabInfo` injected.
-		* @returns a disposer for all three registrations, in reverse order.
-		*/
-		function registerRecordingTab(ctx, faces, copy, body) {
-			const definition = recordingTabDefinition(copy);
-			const slots = ctx.slots;
-			const disposeType = faces.tabs.register(definition);
-			const inject = (name, component) => slots.inject(name, () => slots.register({
-				name,
-				key: definition.id
-			}, component));
-			const disposeBody = inject("sidebar.right.pane.tab", body);
-			const disposeTitle = inject("sidebar.right.pane.tab.title", () => copy.title());
-			return () => {
-				for (const handle of [
-					disposeTitle,
-					disposeBody,
-					disposeType
-				]) if (typeof handle === "function") handle();
-				else if (handle !== void 0 && typeof handle.dispose === "function") handle.dispose();
-			};
-		}
-		//#endregion
 		//#region src/client/panel-seat.tsx
 		/** The fallback column slot, used only when the tab surface is unavailable. */
 		const PANEL_SLOT = "rightbar";
@@ -5115,7 +5134,10 @@ window.__ModuleLoader__.load({
 				connection,
 				references,
 				...settings === void 0 ? {} : { settings },
-				shortcuts: ctx.shortcuts,
+				...(() => {
+					const shortcuts = readOptionalService(ctx, "shortcuts");
+					return shortcuts === void 0 ? {} : { shortcuts };
+				})(),
 				translate
 			});
 		}
