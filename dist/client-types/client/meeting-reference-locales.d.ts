@@ -10,6 +10,9 @@ export declare const zh: {
     readonly "panel.refreshMeetings": "刷新会议";
     readonly "panel.meetingsLiveHint": "运行中的录音和转写会自动出现在这里。";
     readonly "panel.storedVersion": "v{version} · 只读";
+    readonly "panel.indicatorRecording": "正在录音";
+    readonly "panel.indicatorPaused": "录音已暂停";
+    readonly "panel.indicatorProcessing": "正在转写或整理";
     readonly "panel.storedTitle": "已保存的转写";
     readonly "panel.storedEmptyTranscript": "该会议没有已提交的转写。";
     readonly "panel.deleteMeeting": "删除会议";
@@ -154,6 +157,9 @@ export declare const en: {
     "panel.refreshMeetings": string;
     "panel.meetingsLiveHint": string;
     "panel.storedVersion": string;
+    "panel.indicatorRecording": string;
+    "panel.indicatorPaused": string;
+    "panel.indicatorProcessing": string;
     "panel.storedTitle": string;
     "panel.storedEmptyTranscript": string;
     "panel.deleteMeeting": string;

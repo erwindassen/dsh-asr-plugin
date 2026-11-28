@@ -49,7 +49,8 @@ export declare function presentationFor(viewportWidth: number, canShow?: boolean
  */
 export declare function reportPresentation(layout: PresentationLayout, shown: boolean, presentation: Presentation): void;
 /** The part of a snapshot the host cares about. */
-export type PanelSnapshot = Pick<RecordingRpcView, "phase"> | null;
+/** What the header indicator needs: the capture phase and the running job. */
+export type PanelSnapshot = Pick<RecordingRpcView, "jobId" | "phase"> | null;
 /**
  * Whether capture is in progress. The panel offers itself while this holds; once
  * it stops, the panel stays exactly as the user left it.
@@ -57,6 +58,15 @@ export type PanelSnapshot = Pick<RecordingRpcView, "phase"> | null;
  * @returns whether a recording is starting, running or paused.
  */
 export declare function phaseIsActive(view: PanelSnapshot): boolean;
+/** What the dot in the conversation header says. */
+export type PanelIndicator = "off" | "recording" | "paused" | "processing";
+/**
+ * The dot's state: green while audio is being captured, amber while the meeting
+ * is being transcribed or ingested, nothing otherwise.
+ * @param view - the panel's latest snapshot.
+ * @returns which dot to paint.
+ */
+export declare function panelIndicator(view: PanelSnapshot): PanelIndicator;
 /**
  * One panel host's shown state, readable outside React. A plain store keeps one
  * authority shared by the header toggle, the shortcut and the column seat, and
@@ -74,6 +84,8 @@ export interface PanelVisibility {
      */
     observe(view: PanelSnapshot): void;
     getSnapshot(): boolean;
+    /** What the conversation-header dot should say right now. */
+    status(): PanelIndicator;
     subscribe(listener: () => void): () => void;
 }
 /**
@@ -165,6 +177,18 @@ export declare function RecordingPanelToggle(props: {
     readonly visibility: PanelVisibility;
     readonly translate: (key: MeetingReferenceLocaleKey) => string;
 }): import("react/jsx-runtime").JSX.Element;
+/**
+ * The status dot beside the panel toggle in the conversation header.
+ *
+ * Green while audio is being captured, amber while the meeting is being
+ * transcribed or ingested, and nothing at all when the plugin is idle, so a
+ * quiet header stays quiet.
+ * @param props - the shared shown state and the plugin's copy binding.
+ */
+export declare function RecordingStatusDot(props: {
+    readonly visibility: PanelVisibility;
+    readonly translate: (key: MeetingReferenceLocaleKey) => string;
+}): import("react/jsx-runtime").JSX.Element | null;
 /** What the sidebar injects into a tab body: the framework's tab hook. */
 export interface TabHookInjected {
     readonly useTabInfo: () => {
