@@ -1,5 +1,5 @@
+import { MAX_AUDIO_DURATION_MS } from "../audio/audio-limits.js";
 import { RECORDING_PROTOCOL_VERSION } from "./worker-types.js";
-const MAX_AUDIO_DURATION_MS = 14_400_000;
 const MAX_SEGMENTS = 20_000;
 const MAX_SEGMENT_TEXT_LENGTH = 20_000;
 const MAX_TOTAL_TEXT_WIRE_BYTES = 24 * 1024 * 1024;

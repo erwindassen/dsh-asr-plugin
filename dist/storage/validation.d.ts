@@ -1,4 +1,4 @@
-import type { BeginDeletionInput, BeginOkfIngestionInput, BeginRecordingFinalizationInput, BeginRetranscriptionInput, CompleteDeletionInput, CommitTranscriptInput, CreateImportInput, CreateRecordingInput, FinishOkfIngestionInput, FinishRunInput, RecordManagedSourceInput, RecordRecordingStartedInput, RecordRecoveredRecordingSourceInput, RecordRecordingRecoveryFailureInput, RecordDeletionFailureInput } from "./types.js";
+import type { BeginDeletionInput, BeginOkfIngestionInput, BeginRecordingFinalizationInput, BeginRetranscriptionInput, CompleteDeletionInput, CommitTranscriptInput, CreateImportInput, CreateRecordingInput, FinishOkfIngestionInput, FinishRunInput, RecordManagedSourceInput, RecordRecordingStartedInput, RecordRecoveredRecordingSourceInput, RecordRecordingRecoveryFailureInput, RecordAudioDeletionInput, RecordDeletionFailureInput } from "./types.js";
 export declare function validateCreateImport(input: CreateImportInput): void;
 export declare function validateCreateRecording(input: CreateRecordingInput): void;
 export declare function validateRecordRecordingStarted(input: RecordRecordingStartedInput): void;
@@ -17,3 +17,4 @@ export declare function validateOkfIngestionMeeting(meetingId: string): void;
 export declare function validateOkfIngestionKey(meetingId: string, transcriptVersion: number, directory: string): void;
 export declare function validateBeginOkfIngestion(input: BeginOkfIngestionInput): void;
 export declare function validateFinishOkfIngestion(input: FinishOkfIngestionInput): void;
+export declare function validateRecordAudioDeletion(input: RecordAudioDeletionInput): void;

@@ -1,4 +1,3 @@
-export declare const MAX_RECORDING_CHUNKS_PER_TRACK = 4096;
 export type RecordingTrack = "mic" | "system";
 export interface RecordingChunk {
     readonly id: string;

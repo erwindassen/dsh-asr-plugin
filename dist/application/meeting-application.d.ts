@@ -77,6 +77,24 @@ export interface DeleteMeetingResult {
     readonly freedBytes: number;
     readonly meetingId: string;
 }
+/** Audio facts of a stored meeting; never carries a filesystem path. */
+export interface StoredMeetingAudioState {
+    readonly present: boolean;
+    readonly removable: boolean;
+    readonly sizeBytes: number;
+}
+export interface DeleteMeetingAudioInput {
+    readonly meetingId: string;
+    /**
+     * Must be `true`. Deleting audio cannot be undone, so the caller has to say
+     * so explicitly instead of relying on a UI that merely has one button.
+     */
+    readonly confirm: boolean;
+}
+export interface DeleteMeetingAudioResult {
+    readonly freedBytes: number;
+    readonly meetingId: string;
+}
 export interface StartupReconciliationResult {
     readonly completedDeletions: number;
     readonly failedDeletionIds: readonly string[];
@@ -104,6 +122,18 @@ export declare class MeetingApplication {
     prepareRecording(signal?: AbortSignal): Promise<void>;
     startImport(input: ImportMeetingInput): Promise<ImportMeetingStarted>;
     startRetranscription(input: RetranscribeMeetingInput): Promise<RetranscribeMeetingStarted>;
+    /**
+     * Frees the managed audio of one stored meeting and keeps everything derived
+     * from it: the row, its committed transcript, speaker names and ingestion
+     * history stay exactly as they were.
+     */
+    deleteMeetingAudio(input: DeleteMeetingAudioInput): Promise<DeleteMeetingAudioResult>;
+    /**
+     * Whether managed audio still backs this meeting, as sizes only. The managed
+     * store decides by looking at its own tree: the database holds no audio path
+     * and none is returned to a caller.
+     */
+    storedMeetingAudio(meetingId: string, active?: boolean): Promise<StoredMeetingAudioState>;
     deleteMeeting(input: DeleteMeetingInput): Promise<DeleteMeetingResult>;
     reconcileStartup(): Promise<StartupReconciliationResult>;
     getMeetingPage(input: GetMeetingPageInput): MeetingPage;

@@ -1,4 +1,9 @@
 export declare const PCM_SAMPLE_RATE = 16000;
+/**
+ * Bounded single-WAV size: the file may be read whole, so one WAV is limited to
+ * `MAX_AUDIO_DURATION_MS` of PCM. A longer meeting is read as many bounded
+ * windows instead of one oversized file.
+ */
 export declare const MAX_AUDIO_FRAMES: number;
 export declare const MAX_PCM_RANGE_FRAMES: number;
 export interface Pcm16WavMetadata {

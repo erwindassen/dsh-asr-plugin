@@ -4,9 +4,8 @@ import { MeetingRepositoryError } from "./errors.js";
 import { listMeetingReferenceRecords as queryMeetingReferenceRecords } from "./meeting-reference-query.js";
 import { getCommittedTranscriptSlice as queryCommittedTranscriptSlice, getCommittedTranscriptSnapshot as queryCommittedTranscriptSnapshot, getMeetingPage as queryMeetingPage, searchMeetings as queryMeetings, } from "./meeting-query.js";
 import { parseMeetingRow } from "./row-mappers.js";
-import { listStoredMeetings as queryStoredMeetings } from "./stored-meeting-query.js";
 import { beginRecordingFinalization as beginRecordingFinalizationState, createRecording as createRecordingState, listRecordingsNeedingRecovery as listRecordingsNeedingRecoveryState, recordRecoveredRecordingSource as recordRecoveredRecordingSourceState, recordRecordingStarted as recordRecordingStartedState, recordRecordingRecoveryFailure as recordRecordingRecoveryFailureState, } from "./recording-repository.js";
-import { validateBeginDeletion, validateBeginRetranscription, validateCommitIdentity, validateCompleteDeletion, validateCreateImport, validateFinishRun, validateRecordDeletionFailure, validateRecordManagedSource, validateTranscriptCandidate, } from "./validation.js";
+import { validateBeginDeletion, validateBeginRetranscription, validateCommitIdentity, validateCompleteDeletion, validateCreateImport, validateFinishRun, validateRecordAudioDeletion, validateRecordDeletionFailure, validateRecordManagedSource, validateTranscriptCandidate, } from "./validation.js";
 class SqliteMeetingRepository {
     database;
     constructor(database) {
@@ -197,9 +196,6 @@ class SqliteMeetingRepository {
     listMeetingReferenceRecords(input) {
         return queryMeetingReferenceRecords(this.database, input);
     }
-    listStoredMeetings(limit) {
-        return queryStoredMeetings(this.database, limit);
-    }
     listDeletingMeetings() {
         return inReadOperation(() => this.database.prepare(`
       SELECT * FROM meetings WHERE status = 'deleting'
@@ -208,6 +204,36 @@ class SqliteMeetingRepository {
     }
     listRecordingsNeedingRecovery() {
         return listRecordingsNeedingRecoveryState(this.database);
+    }
+    recordAudioDeletion(input) {
+        validateRecordAudioDeletion(input);
+        return inWriteTransaction(this.database, () => {
+            const current = this.getRequiredMeeting(input.meetingId);
+            if (current.audioDeletedAtMs !== null)
+                return current;
+            if (["recording", "processing", "deleting"].includes(current.status)) {
+                throw new MeetingRepositoryError("INVALID_MEETING_STATE", "Active meeting cannot lose its audio");
+            }
+            const update = this.database.prepare(`
+        UPDATE meetings SET audio_deleted_at_ms = ?, updated_at_ms = max(updated_at_ms, ?)
+        WHERE meeting_id = ? AND audio_deleted_at_ms IS NULL
+      `).run(input.nowMs, input.nowMs, input.meetingId);
+            if (update.changes !== 1) {
+                throw new MeetingRepositoryError("RUN_STATE_CONFLICT", "Audio removal was not recorded");
+            }
+            return this.getRequiredMeeting(input.meetingId);
+        });
+    }
+    listAudioRemovalCandidates(limit) {
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+            throw new MeetingRepositoryError("INVALID_INPUT", "Audio removal limit is invalid");
+        }
+        return inReadOperation(() => this.database.prepare(`
+      SELECT * FROM meetings
+      WHERE status NOT IN ('recording', 'processing', 'deleting')
+        AND audio_deleted_at_ms IS NULL
+      ORDER BY updated_at_ms DESC, meeting_id DESC LIMIT ?
+    `).all(limit).map(parseMeetingRow));
     }
     recordDeletionFailure(input) {
         validateRecordDeletionFailure(input);
@@ -279,6 +305,7 @@ class SqliteMeetingRepository {
       UPDATE meetings SET
         status = ?, committed_status = ?, transcript_version = ?, result_reason = ?,
         engine_fingerprint = ?, duration_ms = ?, transcript_identity = run_identity,
+        recording_ended_at_ms = COALESCE(recording_ended_at_ms, ?),
         source_size_bytes = COALESCE(source_size_bytes, ?),
         source_sha256 = COALESCE(source_sha256, ?),
         active_run_id = NULL, run_kind = NULL,
@@ -286,7 +313,7 @@ class SqliteMeetingRepository {
         updated_at_ms = max(updated_at_ms, ?)
       WHERE meeting_id = ? AND status = 'processing'
         AND active_run_id = ? AND transcript_version = ?
-    `).run(input.resultStatus, input.resultStatus, newVersion, input.resultReason, input.engineFingerprint, input.durationMs, input.sourceSizeBytes ?? null, input.sourceSha256 ?? null, input.nowMs, input.meetingId, input.runId, input.baseVersion);
+    `).run(input.resultStatus, input.resultStatus, newVersion, input.resultReason, input.engineFingerprint, input.durationMs, input.recordingEndedAtMs ?? null, input.sourceSizeBytes ?? null, input.sourceSha256 ?? null, input.nowMs, input.meetingId, input.runId, input.baseVersion);
         if (update.changes !== 1) {
             throw new MeetingRepositoryError("RUN_STATE_CONFLICT", "Transcript commit lost its run");
         }

@@ -1,8 +1,10 @@
 import { normalizeSpeakerName } from "../transcripts/speaker-attribution.js";
-import { MeetingRepositoryError } from "../storage/errors.js";
-import { DEFAULT_STORED_MEETINGS_LIMIT, MAX_STORED_MEETINGS_LIMIT, } from "../application/stored-meeting-panel.js";
 import { RECORDING_RPC_CHANNEL, } from "./rpc-contract.js";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const MAX_ERROR_CODE_LENGTH = 120;
+const MAX_MESSAGE_LENGTH = 4_096;
+const MEETING_STATUSES = ["completed", "partial"];
+const INGESTION_STATES = ["idle", "running", "succeeded", "failed"];
 function record(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value)
         ? value
@@ -35,7 +37,8 @@ function control(payload, signal) {
             ...(value.title === undefined ? {} : { title: value.title }),
         };
     }
-    if (!["stop", "mic_on", "mic_off", "system_on", "system_off"].includes(action) ||
+    if (!["stop", "pause", "resume", "mic_on", "mic_off", "system_on", "system_off"]
+        .includes(action) ||
         typeof value.meeting_id !== "string" || value.title !== undefined)
         inputError();
     return { action, meetingId: value.meeting_id, signal };
@@ -81,45 +84,6 @@ function speakerNamesValue(store, meetingId) {
     }
     return names;
 }
-function meetingsListPayload(payload) {
-    const value = record(payload);
-    if (value === null || !exact(value, ["limit"]))
-        inputError();
-    if (value.limit === undefined)
-        return {};
-    if (!Number.isSafeInteger(value.limit)
-        || value.limit < 1
-        || value.limit > MAX_STORED_MEETINGS_LIMIT)
-        inputError();
-    return { limit: value.limit };
-}
-function storedMeetingIdPayload(payload) {
-    const value = record(payload);
-    if (value === null || !exact(value, ["meeting_id"])
-        || typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id))
-        inputError();
-    return { meeting_id: value.meeting_id };
-}
-function okfIngestPayload(payload) {
-    const value = record(payload);
-    if (value === null || !exact(value, ["force", "meeting_id"])
-        || typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id)
-        || (value.force !== undefined && typeof value.force !== "boolean"))
-        inputError();
-    return {
-        meeting_id: value.meeting_id,
-        ...(value.force === undefined ? {} : { force: value.force }),
-    };
-}
-function meetingsSyncPayload(payload) {
-    const value = record(payload);
-    if (value === null || !exact(value, ["apply"]))
-        inputError();
-    const apply = value["apply"];
-    if (apply !== undefined && typeof apply !== "boolean")
-        inputError();
-    return apply === undefined ? {} : { apply };
-}
 function transcriptExportPayload(payload) {
     const value = record(payload);
     if (value === null || !exact(value, ["destination", "directory", "format", "include_speakers", "include_timestamps", "meeting_id", "speaker_names"])
@@ -135,10 +99,180 @@ function transcriptExportPayload(payload) {
     }
     return value;
 }
+function meetingIdPayload(payload) {
+    const value = record(payload);
+    if (value === null || !exact(value, ["meeting_id"])
+        || typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id))
+        inputError();
+    return value.meeting_id;
+}
+function ingestPayload(payload) {
+    const value = record(payload);
+    if (value === null || !exact(value, ["force", "meeting_id"])
+        || typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id)
+        || (value.force !== undefined && typeof value.force !== "boolean"))
+        inputError();
+    return { meeting_id: value.meeting_id, force: value.force === true };
+}
+function nonnegativeOrNull(value) {
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+function errorCodeOrNull(value) {
+    return typeof value === "string" && value !== "" && value.length <= MAX_ERROR_CODE_LENGTH ? value : null;
+}
+function okfIngestValue(value) {
+    if (!INGESTION_STATES.includes(value.state)
+        || (value.job_id !== null && (typeof value.job_id !== "string" || value.job_id.length > 200))
+        || (value.transcript_version !== null && (!Number.isSafeInteger(value.transcript_version) || value.transcript_version < 0))
+        || (value.message !== null && typeof value.message !== "string"))
+        throw new Error("PORT_CONTRACT");
+    return {
+        job_id: value.job_id,
+        state: value.state,
+        transcript_version: value.transcript_version,
+        error_code: errorCodeOrNull(value.error_code),
+        message: value.message === null ? null : value.message.slice(0, MAX_MESSAGE_LENGTH),
+        started_at_ms: nonnegativeOrNull(value.started_at_ms),
+    };
+}
 function failure(error) {
     const code = typeof error === "object" && error !== null && "code" in error &&
         typeof error.code === "string" ? error.code : "ENGINE_FAILURE";
     return { ok: false, error: { code: "internal", message: code, details: {} } };
+}
+function storedAudio(value) {
+    if (typeof value.present !== "boolean" || typeof value.removable !== "boolean"
+        || typeof value.size_bytes !== "number" || !Number.isSafeInteger(value.size_bytes) || value.size_bytes < 0) {
+        throw new Error("PORT_CONTRACT");
+    }
+    // Audio that is gone has no size, and audio that is gone cannot be deleted.
+    return { present: value.present, removable: value.removable && value.present, size_bytes: value.present ? value.size_bytes : 0 };
+}
+function storedIngestion(value) {
+    if (!INGESTION_STATES.includes(value.state))
+        throw new Error("PORT_CONTRACT");
+    const transcriptVersion = value.transcript_version;
+    if (transcriptVersion !== null && (!Number.isSafeInteger(transcriptVersion) || transcriptVersion < 0)) {
+        throw new Error("PORT_CONTRACT");
+    }
+    return {
+        state: value.state,
+        transcript_version: transcriptVersion,
+        error_code: errorCodeOrNull(value.error_code),
+        started_at_ms: nonnegativeOrNull(value.started_at_ms),
+        finished_at_ms: nonnegativeOrNull(value.finished_at_ms),
+    };
+}
+function storedEntry(value) {
+    if (typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id)
+        || typeof value.title !== "string" || value.title.length > 500
+        || (value.started_at !== null && !isTimestamp(value.started_at))
+        || !MEETING_STATUSES.includes(value.status)
+        || typeof value.transcribing !== "boolean" || typeof value.recording !== "boolean"
+        || typeof value.transcript_version !== "number" || !Number.isSafeInteger(value.transcript_version)
+        || value.transcript_version < 0
+        || (value.ingested_transcript_version !== null
+            && (!Number.isSafeInteger(value.ingested_transcript_version) || value.ingested_transcript_version < 0))) {
+        throw new Error("PORT_CONTRACT");
+    }
+    const duration = value.duration_ms;
+    if (duration !== null && (!Number.isSafeInteger(duration) || duration < 0))
+        throw new Error("PORT_CONTRACT");
+    return {
+        meeting_id: value.meeting_id,
+        title: value.title,
+        started_at: value.started_at,
+        duration_ms: duration,
+        transcript_version: value.transcript_version,
+        status: value.status,
+        ingested_transcript_version: value.ingested_transcript_version,
+        transcribing: value.transcribing,
+        recording: value.recording,
+        audio: storedAudio(value.audio),
+        ingestion: storedIngestion(value.ingestion),
+    };
+}
+function isTimestamp(value) {
+    if (value.length > 40)
+        return false;
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
+}
+function storedSegment(value) {
+    if (!Number.isSafeInteger(value.seq) || value.seq < 0
+        || !Number.isSafeInteger(value.startMs) || value.startMs < 0
+        || !Number.isSafeInteger(value.endMs) || value.endMs < value.startMs
+        || (value.speakerLabel !== null && (typeof value.speakerLabel !== "string" || value.speakerLabel.length > MAX_MESSAGE_LENGTH))
+        || typeof value.text !== "string")
+        throw new Error("PORT_CONTRACT");
+    return { seq: value.seq, startMs: value.startMs, endMs: value.endMs, speakerLabel: value.speakerLabel, text: value.text };
+}
+function storedTranscript(value, meetingId) {
+    if (value.meeting_id !== meetingId)
+        throw new Error("PORT_CONTRACT");
+    const entry = storedEntry({
+        meeting_id: value.meeting_id,
+        title: value.title,
+        started_at: value.started_at,
+        duration_ms: value.duration_ms,
+        transcript_version: value.transcript_version,
+        // List-only flags carry no meaning on a detail read; the port omits them.
+        status: value.transcript_version > 0 ? "completed" : "partial",
+        ingested_transcript_version: null,
+        transcribing: false,
+        recording: false,
+        audio: value.audio,
+        ingestion: value.ingestion,
+    });
+    if (!Array.isArray(value.segments))
+        throw new Error("PORT_CONTRACT");
+    const segments = value.segments.map(storedSegment);
+    return {
+        meeting_id: value.meeting_id,
+        title: entry.title,
+        transcript_version: entry.transcript_version,
+        duration_ms: entry.duration_ms,
+        started_at: entry.started_at,
+        audio: entry.audio,
+        ingestion: entry.ingestion,
+        segments,
+    };
+}
+function storedMeetingsPayload(payload) {
+    const value = record(payload);
+    if (value === null || !exact(value, ["limit"]))
+        inputError();
+    if (value.limit !== undefined
+        && (typeof value.limit !== "number" || !Number.isSafeInteger(value.limit) || value.limit < 1
+            || value.limit > 100))
+        inputError();
+    return value.limit === undefined ? {} : { limit: value.limit };
+}
+function storedMeetingTranscriptPayload(payload) {
+    const value = record(payload);
+    if (value === null || !exact(value, ["meeting_id"])
+        || typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id))
+        inputError();
+    return { meeting_id: value.meeting_id };
+}
+function storedMeetingsSyncPayload(payload) {
+    const value = record(payload);
+    if (value === null || !exact(value, ["apply"]))
+        inputError();
+    if (value.apply !== undefined && typeof value.apply !== "boolean")
+        inputError();
+    return value.apply === undefined ? {} : { apply: value.apply };
+}
+function storedMeetingAudioPayload(payload) {
+    const value = record(payload);
+    if (value === null || !exact(value, ["meeting_id", "confirm"])
+        || typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id)
+        || (value.confirm !== undefined && typeof value.confirm !== "boolean"))
+        inputError();
+    return {
+        meeting_id: value.meeting_id,
+        ...(value.confirm === undefined ? {} : { confirm: value.confirm }),
+    };
 }
 function referenceCandidatesPayload(payload) {
     const value = record(payload);
@@ -174,7 +308,7 @@ function referenceValue(candidate) {
         duration_ms: candidate.durationMs,
     };
 }
-export function registerRecordingHostRpc(connection, application, modelStatus, downloads, permissions, prepareModels, transcripts, devices, chooseOkfDirectory, speakerNames, panel) {
+export function registerRecordingHostRpc(connection, application, modelStatus, downloads, permissions, prepareModels, transcripts, devices, chooseOkfDirectory, speakerNames, stored) {
     return connection.rpc.handle(RECORDING_RPC_CHANNEL, async (endpoint, payload, signal) => {
         try {
             if (endpoint === "okf/choose-directory" && chooseOkfDirectory !== undefined) {
@@ -200,7 +334,8 @@ export function registerRecordingHostRpc(connection, application, modelStatus, d
                     return { ok: true, value: await permissions.read(signal) };
                 if (endpoint === "permissions/test") {
                     const phase = application.getRecordingState()?.phase;
-                    if (phase !== undefined && ["starting", "recording", "finalizing"].includes(phase)) {
+                    if (phase !== undefined &&
+                        ["starting", "recording", "paused", "finalizing"].includes(phase)) {
                         throw Object.assign(new Error("Recording is active"), { code: "ENGINE_BUSY" });
                     }
                     return { ok: true, value: await permissions.test(signal) };
@@ -269,51 +404,14 @@ export function registerRecordingHostRpc(connection, application, modelStatus, d
                     .map(([label, name]) => ({ meetingId: request.meeting_id, label, name })));
                 return { ok: true, value: { speaker_names: speakerNamesValue(speakerNames, request.meeting_id) } };
             }
-            if (panel !== undefined && endpoint === "meetings/list") {
-                const request = meetingsListPayload(payload);
-                return {
-                    ok: true,
-                    value: {
-                        items: panel.meetings.list(request.limit ?? DEFAULT_STORED_MEETINGS_LIMIT),
-                    },
-                };
-            }
-            if (panel !== undefined && endpoint === "meetings/transcript") {
-                const request = storedMeetingIdPayload(payload);
-                const transcript = panel.meetings.transcript(request.meeting_id);
-                if (transcript === null) {
-                    throw new MeetingRepositoryError("MEETING_NOT_FOUND", "Meeting does not exist");
-                }
-                return { ok: true, value: transcript };
-            }
-            if (panel !== undefined && endpoint === "meetings/sync" && panel.sync !== undefined) {
-                const request = meetingsSyncPayload(payload);
-                return { ok: true, value: await panel.sync(request.apply ?? false) };
-            }
-            if (panel !== undefined && endpoint === "okf/ingest") {
-                const request = okfIngestPayload(payload);
-                return {
-                    ok: true,
-                    value: await panel.ingestion.start(request.meeting_id, {
-                        force: request.force ?? false,
-                    }),
-                };
-            }
-            if (panel !== undefined && endpoint === "okf/ingest/status") {
-                const request = storedMeetingIdPayload(payload);
-                return { ok: true, value: panel.ingestion.status(request.meeting_id) };
-            }
             if (endpoint.startsWith("transcripts/") && transcripts !== undefined) {
-                if (endpoint === "transcripts/choose-directory") {
-                    emptyPayload(payload);
-                    return { ok: true, value: await transcripts.chooseDirectory(signal) };
-                }
                 if (endpoint === "transcripts/export") {
                     const request = transcriptExportPayload(payload);
+                    // The frozen payload still offers a destination, a folder and four
+                    // formats; the host has exactly one action now — a Markdown file the
+                    // user names in the native save dialog — so the extras are accepted
+                    // and ignored rather than rejected.
                     const outcome = await transcripts.exportTranscript({
-                        ...(request.directory === undefined ? {} : { directory: request.directory }),
-                        destination: request.destination,
-                        format: request.format,
                         includeSpeakers: request.include_speakers,
                         includeTimestamps: request.include_timestamps,
                         meetingId: request.meeting_id,
@@ -331,6 +429,19 @@ export function registerRecordingHostRpc(connection, application, modelStatus, d
                         },
                     };
                 }
+            }
+            if (endpoint === "meetings/audio/delete") {
+                const request = storedMeetingAudioPayload(payload);
+                // The application refuses without `confirm: true`, so a stale client or
+                // a mistyped payload can never free audio by accident.
+                const result = await application.deleteMeetingAudio({
+                    meetingId: request.meeting_id,
+                    confirm: request.confirm === true,
+                });
+                return {
+                    ok: true,
+                    value: { freed_bytes: result.freedBytes, meeting_id: result.meetingId },
+                };
             }
             if (endpoint === "references/candidates") {
                 const request = referenceCandidatesPayload(payload);
@@ -351,6 +462,38 @@ export function registerRecordingHostRpc(connection, application, modelStatus, d
                         meetingId: request.meeting_id,
                     })),
                 };
+            }
+            if (stored !== undefined) {
+                if (endpoint === "meetings/list") {
+                    const request = storedMeetingsPayload(payload);
+                    const listed = await stored.panel.listMeetings(request, signal);
+                    return { ok: true, value: { items: listed.items.map(storedEntry) } };
+                }
+                if (endpoint === "meetings/transcript") {
+                    const request = storedMeetingTranscriptPayload(payload);
+                    const transcript = await stored.panel.meetingTranscript({ meetingId: request.meeting_id }, signal);
+                    // A port that answers about another meeting is a contract breach; the
+                    // browser must never receive a transcript under the wrong id.
+                    if (transcript.meeting_id !== request.meeting_id)
+                        throw new Error("PORT_CONTRACT");
+                    return { ok: true, value: storedTranscript(transcript, request.meeting_id) };
+                }
+                if (endpoint === "meetings/sync") {
+                    const request = storedMeetingsSyncPayload(payload);
+                    const synced = await stored.sync.sync(request, signal);
+                    if ([synced.removed, synced.kept].some(count => !Number.isSafeInteger(count) || count < 0)) {
+                        throw new Error("PORT_CONTRACT");
+                    }
+                    return { ok: true, value: { removed: synced.removed, kept: synced.kept } };
+                }
+                if (endpoint === "okf/ingest") {
+                    const request = ingestPayload(payload);
+                    return { ok: true, value: okfIngestValue(await stored.panel.ingest(request.meeting_id, request.force, signal)) };
+                }
+                if (endpoint === "okf/ingest/status") {
+                    const meetingId = meetingIdPayload(payload);
+                    return { ok: true, value: okfIngestValue(await stored.panel.ingestionStatus(meetingId, signal)) };
+                }
             }
             throw new Error("UNKNOWN_ENDPOINT");
         }

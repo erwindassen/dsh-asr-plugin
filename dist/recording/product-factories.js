@@ -9,7 +9,10 @@ import { RecordingWorkerClient } from "./worker-client.js";
 import { RecordingPermissionsService } from "./permissions.js";
 const HELPER_READY_TIMEOUT_MS = 125_000;
 const HELPER_COMMAND_TIMEOUT_MS = 30_000;
-const RECORDING_FINALIZE_TIMEOUT_MS = 30_000;
+// The finalize leg is bounded by silence: the client re-arms this window on
+// every Worker revision or warning, so a long finalize that keeps reporting
+// progress is never cut short.
+const RECORDING_FINALIZE_STALL_TIMEOUT_MS = 30_000;
 function createHelperFactory(options) {
     let pending;
     const resolveClient = () => {
@@ -67,7 +70,7 @@ function createWorkerFactory(options) {
                     graceMs: WORKER_TERMINATION_GRACE_MS,
                 }),
                 readyTimeoutMs: WORKER_READY_TIMEOUT_MS,
-                finalizeDeadlineMs: RECORDING_FINALIZE_TIMEOUT_MS,
+                finalizeStallTimeoutMs: RECORDING_FINALIZE_STALL_TIMEOUT_MS,
                 terminationTimeoutMs: WORKER_TERMINATION_TIMEOUT_MS,
             });
             return client.start({ signal: input.signal, onWarning: input.onWarning });

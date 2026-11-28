@@ -1,98 +1,141 @@
 import { MeetingRepositoryError } from "../storage/errors.js";
-import { speakerNameFor } from "../transcripts/speaker-attribution.js";
-import { TranscriptProjectionError } from "../transcript-projection/transcript-export-error.js";
-export const DEFAULT_STORED_MEETINGS_LIMIT = 20;
-export const MAX_STORED_MEETINGS_LIMIT = 50;
-/**
- * How far back a list entry looks for the version already in the bundle: the
- * repository's page cap. Older successes stay visible through `okf/ingest/status`.
- */
-const MAX_INGESTION_ATTEMPTS = 100;
-function storedLimit(limit) {
-    if (limit === undefined)
-        return DEFAULT_STORED_MEETINGS_LIMIT;
-    if (!Number.isSafeInteger(limit)
-        || limit < 1 || limit > MAX_STORED_MEETINGS_LIMIT) {
-        throw new MeetingRepositoryError("INVALID_INPUT", "Stored meeting limit is invalid");
+import { getStoredMeetingTranscript, ingestedVersion, latestIngestionByMeeting, listStoredMeetingRecords, STORED_MEETING_LIMIT_DEFAULT, } from "../storage/stored-meeting-query.js";
+function aborted(signal) {
+    if (signal?.aborted === true) {
+        throw new MeetingRepositoryError("INVALID_INPUT", "The request was cancelled");
     }
-    return limit;
 }
-/** Version the bundle already holds, newest successful attempt first. */
-function ingestedVersion(attempts) {
-    return attempts.find((attempt) => attempt.state === "succeeded")?.transcriptVersion ?? null;
+function isoDate(epochMs) {
+    return epochMs === null ? null : new Date(epochMs).toISOString();
 }
-function storedMeetingEntry(meeting, ingestedTranscriptVersion) {
-    if (meeting.committedStatus !== "completed" && meeting.committedStatus !== "partial") {
-        throw new MeetingRepositoryError("DATABASE_INTEGRITY_FAILED", "Stored meeting has no committed transcript");
-    }
+/** Only a committed transcript can be shown; anything else renders as empty. */
+function storedStatus(meeting) {
+    if (meeting.committedStatus === "partial")
+        return "partial";
+    if (meeting.committedStatus === "completed")
+        return "completed";
+    // A committed transcript the run left empty still has to be representable in
+    // the frozen vocabulary, which has no third value for it.
+    return "completed";
+}
+/** The committed transcript version, or null before anything was committed. */
+function committedVersion(meeting) {
+    if (meeting.committedStatus === null)
+        return null;
+    return meeting.transcriptVersion > 0 ? meeting.transcriptVersion : null;
+}
+function audioValue(audio) {
     return {
-        meeting_id: meeting.meetingId,
-        title: meeting.title,
-        started_at: meeting.recordingStartedAtMs === null
-            ? null
-            : new Date(meeting.recordingStartedAtMs).toISOString(),
-        duration_ms: meeting.durationMs,
-        transcript_version: meeting.transcriptVersion,
-        status: meeting.committedStatus,
-        ingested_transcript_version: ingestedTranscriptVersion,
+        present: audio.present,
+        removable: audio.removable,
+        size_bytes: audio.present ? audio.sizeBytes : 0,
     };
 }
-function okfIngestValue(attempt) {
-    if (attempt === undefined) {
-        return {
-            job_id: null,
-            state: "idle",
-            transcript_version: null,
-            error_code: null,
-            message: null,
-        };
-    }
+function ingestionValue(ingestion) {
     return {
-        job_id: null,
-        state: attempt.state,
-        transcript_version: attempt.transcriptVersion,
-        error_code: attempt.errorCode ?? null,
-        message: attempt.errorMessage ?? null,
+        error_code: ingestion.errorCode,
+        finished_at_ms: ingestion.finishedAtMs,
+        started_at_ms: ingestion.startedAtMs,
+        state: ingestion.state,
+        transcript_version: ingestion.transcriptVersion,
+    };
+}
+function segmentValue(segment) {
+    return {
+        endMs: segment.endMs,
+        seq: segment.seq,
+        speakerLabel: segment.speakerLabel.trim() === "" ? null : segment.speakerLabel,
+        startMs: segment.startMs,
+        text: segment.text,
+    };
+}
+/**
+ * The ingested version the browser should compare against. The knowledge base
+ * records the transcript version it summarised; the panel only reports it when
+ * that attempt succeeded, so a failed run never looks like fresh knowledge.
+ */
+function ingestedTranscriptVersion(meeting, ingestion) {
+    if (ingestion.state !== "succeeded")
+        return null;
+    const version = ingestion.transcriptVersion;
+    if (version === null || version !== committedVersion(meeting))
+        return null;
+    return version;
+}
+async function entryFor(summary, options) {
+    const { meeting } = summary;
+    const active = options.activeJobIdFor?.(meeting) ?? null;
+    const audio = await options.audio(meeting.meetingId, { active: active !== null });
+    return {
+        audio: audioValue(audio),
+        duration_ms: meeting.durationMs,
+        ingested_transcript_version: ingestedTranscriptVersion(meeting, summary.ingestion),
+        ingestion: ingestionValue(summary.ingestion),
+        meeting_id: meeting.meetingId,
+        recording: summary.recording,
+        started_at: isoDate(meeting.recordingStartedAtMs ?? meeting.createdAtMs),
+        status: storedStatus(meeting),
+        title: meeting.title,
+        transcribing: summary.transcribing,
+        transcript_version: committedVersion(meeting) ?? 0,
     };
 }
 export function createStoredMeetingPanel(options) {
     return {
-        list(limit) {
-            return options.meetings.listStoredMeetings(storedLimit(limit)).map((meeting) => {
-                const attempts = options.ingestion.listForMeeting(meeting.meetingId, MAX_INGESTION_ATTEMPTS);
-                return storedMeetingEntry(meeting, ingestedVersion(attempts));
+        async listMeetings(input, signal) {
+            aborted(signal);
+            const database = options.database();
+            const summaries = listStoredMeetingRecords(database, {
+                ...(input.limit === undefined ? {} : { limit: input.limit }),
+                ...(options.activeJobIdFor === undefined
+                    ? {}
+                    : { isTranscribing: (meeting) => options.activeJobIdFor?.(meeting) !== null }),
             });
+            const items = [];
+            for (const summary of summaries) {
+                aborted(signal);
+                items.push(await entryFor(summary, options));
+            }
+            return { items };
         },
-        transcript(meetingId) {
-            const snapshot = options.meetings.getCommittedTranscriptSnapshot(meetingId);
+        async ingest(meetingId, force, signal) {
+            aborted(signal);
+            if (options.ingestion === undefined) {
+                throw new MeetingRepositoryError("INVALID_INPUT", "The knowledge base is not configured");
+            }
+            return options.ingestion.start(meetingId, { force });
+        },
+        async ingestionStatus(meetingId) {
+            if (options.ingestion === undefined) {
+                throw new MeetingRepositoryError("INVALID_INPUT", "The knowledge base is not configured");
+            }
+            return options.ingestion.status(meetingId);
+        },
+        async meetingTranscript(input, signal) {
+            aborted(signal);
+            const database = options.database();
+            const snapshot = getStoredMeetingTranscript(database, { meetingId: input.meetingId });
             const meeting = snapshot.meeting;
+            const active = options.activeJobIdFor?.(meeting) ?? null;
+            const audio = await options.audio(meeting.meetingId, { active: active !== null });
+            aborted(signal);
             if (meeting.committedStatus === null) {
-                throw new TranscriptProjectionError("TRANSCRIPT_NOT_COMMITTED", "Meeting has no committed transcript");
+                throw new MeetingRepositoryError("INVALID_MEETING_STATE", "Meeting has no committed transcript");
             }
-            if (meeting.committedStatus === "empty" || snapshot.segments.length === 0) {
-                throw new TranscriptProjectionError("TRANSCRIPT_EMPTY", "Committed transcript is empty");
-            }
-            const names = {};
-            for (const entry of options.speakerNames.list(meetingId)) {
-                names[entry.label] = entry.name;
-            }
+            const ingestion = ingestedVersion(latestIngestionByMeeting(database).get(meeting.meetingId));
             return {
-                meeting_id: meeting.meetingId,
-                title: meeting.title,
-                transcript_version: meeting.transcriptVersion,
+                audio: audioValue(audio),
                 duration_ms: meeting.durationMs,
-                segments: snapshot.segments.map((segment) => ({
-                    seq: segment.seq,
-                    startMs: segment.startMs,
-                    endMs: segment.endMs,
-                    speakerLabel: speakerNameFor(segment.speakerLabel, names),
-                    text: segment.text,
-                })),
+                ingestion: ingestionValue(ingestion),
+                meeting_id: meeting.meetingId,
+                segments: snapshot.segments.map(segmentValue),
+                started_at: isoDate(meeting.recordingStartedAtMs ?? meeting.createdAtMs),
+                title: meeting.title,
+                transcript_version: committedVersion(meeting) ?? 0,
             };
-        },
-        ingestionStatus(meetingId) {
-            return okfIngestValue(options.ingestion.findLatestForMeeting(meetingId));
         },
     };
 }
+/** Re-exported so the RPC layer can bound `meetings/list` without importing storage. */
+export const STORED_MEETING_DEFAULT_LIMIT = STORED_MEETING_LIMIT_DEFAULT;
 //# sourceMappingURL=stored-meeting-panel.js.map

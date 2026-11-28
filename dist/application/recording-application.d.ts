@@ -10,7 +10,7 @@ export type RecordingControlInput = {
     readonly signal?: AbortSignal;
     readonly title?: string;
 } | {
-    readonly action: "stop" | "mic_on" | "mic_off" | "system_on" | "system_off";
+    readonly action: "stop" | "pause" | "resume" | "mic_on" | "mic_off" | "system_on" | "system_off";
     readonly meetingId: string;
     readonly signal?: AbortSignal;
 };

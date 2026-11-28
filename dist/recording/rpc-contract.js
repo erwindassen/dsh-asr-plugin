@@ -20,6 +20,8 @@ export const RECORDING_RPC_ENDPOINTS = [
     "okf/choose-directory",
     "meetings/list",
     "meetings/transcript",
+    "meetings/audio/reveal",
+    "meetings/audio/delete",
     "meetings/sync",
     "okf/ingest",
     "okf/ingest/status",

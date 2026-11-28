@@ -4,7 +4,8 @@ import type { RecordingPermissionControl } from "./permission-contract.js";
 import type { TranscriptExportControl } from "../transcripts/transcript-export-contract.js";
 import type { AudioDeviceService } from "./audio-devices.js";
 import type { MeetingApplication } from "../application/meeting-application.js";
-import { type OkfIngestRpcValue, type RecordingRpcResult, type StoredMeetingRpcEntry, type StoredMeetingTranscriptRpcValue } from "./rpc-contract.js";
+import type { StoredMeetingPanelPort } from "../application/stored-meeting-panel.js";
+import { type OkfIngestRpcValue, type RecordingRpcResult, type StoredMeetingRpcEntry, type StoredMeetingTranscriptRpcValue, type StoredMeetingsSyncRpcValue } from "./rpc-contract.js";
 type RecordingRpcHandler = (endpoint: string, payload: unknown, signal: AbortSignal) => Promise<RecordingRpcResult>;
 export interface RecordingRpcConnection {
     readonly rpc: {
@@ -27,35 +28,39 @@ export interface SpeakerNameStore {
         readonly name: string;
     }[]): void;
 }
-/** Committed meetings and transcripts the recording panel can reopen. */
-export interface StoredMeetingSource {
-    list(limit: number): readonly StoredMeetingRpcEntry[];
-    /**
-     * The committed snapshot, or `null` when no such meeting exists. A meeting
-     * that exists without a committed transcript is reported as an error, like
-     * transcript export does.
-     */
-    transcript(meetingId: string): StoredMeetingTranscriptRpcValue | null;
-}
-/** Host control for one meeting's OKF ingestion attempts. */
-export interface OkfIngestionControl {
-    start(meetingId: string, options: {
-        readonly force: boolean;
-    }): Promise<OkfIngestRpcValue>;
-    status(meetingId: string): OkfIngestRpcValue;
-}
 /**
- * Panel reads and controls layered over prepared storage. Both halves are
- * optional as a pair: without them the panel endpoints stay unknown.
+ * One stored meeting as the panel shows it in its list. Declared structurally
+ * so the RPC layer does not depend on the storage implementation; the port
+ * decides what counts as removable audio and what the browser may know.
  */
-export interface RecordingPanelPorts {
-    readonly meetings: StoredMeetingSource;
-    readonly ingestion: OkfIngestionControl;
-    /** Optional folder-to-database reconciliation for the panel's Sync button. */
-    readonly sync?: (apply: boolean) => Promise<{
-        readonly removed: number;
-        readonly kept: number;
+export interface StoredMeetingsPort {
+    list(limit: number, signal: AbortSignal): Promise<readonly StoredMeetingRpcEntry[]>;
+    transcript(meetingId: string, signal: AbortSignal): Promise<StoredMeetingTranscriptRpcValue>;
+    /** Count what a reconciliation pass would drop; with `apply`, drop it. */
+    sync(apply: boolean, signal: AbortSignal): Promise<StoredMeetingsSyncRpcValue>;
+}
+export interface StoredMeetingAudioPort {
+    /** Ask the desktop shell to open the meeting's audio; null means no shell. */
+    reveal(meetingId: string, signal: AbortSignal): Promise<boolean>;
+    /** Delete the managed audio; irreversible and the caller confirms first. */
+    delete(meetingId: string, signal: AbortSignal): Promise<{
+        readonly freedBytes: number;
     }>;
 }
-export declare function registerRecordingHostRpc(connection: RecordingRpcConnection, application: MeetingApplication, modelStatus?: (signal: AbortSignal) => Promise<ModelSettingsStatus>, downloads?: ModelDownloadControl, permissions?: RecordingPermissionControl, prepareModels?: (signal: AbortSignal) => Promise<void>, transcripts?: TranscriptExportControl, devices?: AudioDeviceService, chooseOkfDirectory?: (signal?: AbortSignal) => Promise<string | null>, speakerNames?: SpeakerNameStore, panel?: RecordingPanelPorts): () => Promise<void>;
+export interface OkfIngestionPort {
+    /** Latest attempt for a meeting, or idle when it was never ingested. */
+    status(meetingId: string, signal: AbortSignal): Promise<OkfIngestRpcValue>;
+    /** Force skips the "already ingested" shortcut. */
+    ingest(meetingId: string, force: boolean, signal: AbortSignal): Promise<OkfIngestRpcValue>;
+}
+/** The stored-meeting panel and its bundle sync, kept out of the positional list. */
+export interface StoredMeetingRpcPorts {
+    readonly panel: StoredMeetingPanelPort;
+    readonly sync: {
+        sync(input: {
+            readonly apply?: boolean;
+        }, signal?: AbortSignal): Promise<StoredMeetingsSyncRpcValue>;
+    };
+}
+export declare function registerRecordingHostRpc(connection: RecordingRpcConnection, application: MeetingApplication, modelStatus?: (signal: AbortSignal) => Promise<ModelSettingsStatus>, downloads?: ModelDownloadControl, permissions?: RecordingPermissionControl, prepareModels?: (signal: AbortSignal) => Promise<void>, transcripts?: TranscriptExportControl, devices?: AudioDeviceService, chooseOkfDirectory?: (signal?: AbortSignal) => Promise<string | null>, speakerNames?: SpeakerNameStore, stored?: StoredMeetingRpcPorts): () => Promise<void>;
 export {};

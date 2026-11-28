@@ -711,9 +711,9 @@ window.__ModuleLoader__.load({
 							children: t("okfConsent")
 						})] })
 					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 						className: ModelSettingsPage_module_default.downloadRouting,
-						children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 							className: ModelSettingsPage_module_default.label,
 							children: t("okfFolder")
 						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
@@ -726,7 +726,21 @@ window.__ModuleLoader__.load({
 								directory: event.target.value,
 								autoIngest: value.autoIngest
 							})
-						})] })
+						})] }), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: ModelSettingsPage_module_default.runtimeRow,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: ModelSettingsPage_module_default.label,
+								children: t("okfAutoIngest")
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Switch, {
+								checked: value.autoIngest,
+								label: t("okfAutoIngest"),
+								disabled: !writable || picking,
+								onChange: (next) => setDraft({
+									directory: value.directory,
+									autoIngest: next
+								})
+							})]
+						})]
 					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 						className: ModelSettingsPage_module_default.downloadActions,
@@ -886,19 +900,19 @@ window.__ModuleLoader__.load({
 		}
 		//#endregion
 		//#region src/client/model-settings-client.ts
-		function record$1(value) {
+		function record$2(value) {
 			if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("INVALID_RESPONSE");
 			return value;
 		}
 		function group(value) {
-			const item = record$1(value);
+			const item = record$2(value);
 			if (![
 				"ready",
 				"missing",
 				"invalid"
 			].includes(String(item.state)) || !Array.isArray(item.issues)) throw new Error("INVALID_RESPONSE");
 			const issues = item.issues.map((value) => {
-				const issue = record$1(value);
+				const issue = record$2(value);
 				if (typeof issue.id !== "string" || typeof issue.code !== "string" || typeof issue.action !== "string") throw new Error("INVALID_RESPONSE");
 				return {
 					id: issue.id,
@@ -914,7 +928,7 @@ window.__ModuleLoader__.load({
 		async function readModelStatus(rpc, signal) {
 			const response = await callRecordingRpc(rpc, "models/status", {}, signal);
 			if (!response.ok) throw new Error("MODEL_STATUS_FAILED");
-			const item = record$1(response.value);
+			const item = record$2(response.value);
 			if (item.engine !== "paraformer" && item.engine !== "parakeet" || item.mode !== "base" && item.mode !== "enhanced" || item.preference !== null && typeof item.preference !== "boolean" || typeof item.inheritedLegacy !== "boolean" || typeof item.selectedReady !== "boolean" || typeof item.dataDirectory !== "string") throw new Error("INVALID_RESPONSE");
 			return {
 				engine: item.engine,
@@ -1398,142 +1412,80 @@ window.__ModuleLoader__.load({
 		function currentSessionId(ctx) {
 			return Object.values(ctx.sessions.list.getSnapshot().byId).find((session) => (session.retainedBy.mainView ?? 0) > 0)?.id;
 		}
-		const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/gu;
-		const WHITESPACE = /\s+/gu;
-		/**
-		* Canonical form of a typed name: control characters and line breaks become
-		* spaces, whitespace runs collapse, the result is trimmed and capped. Applying
-		* this twice changes nothing, which is what lets the host reject any value that
-		* is not already canonical.
-		*/
-		function normalizeSpeakerName(raw) {
-			const collapsed = raw.replace(CONTROL_CHARACTERS, " ").replace(WHITESPACE, " ").trim();
-			return Array.from(collapsed).slice(0, 60).join("").trim();
-		}
-		/** The name to print for a label: the assigned name, or the label itself. */
-		function speakerNameFor(label, names) {
-			const name = normalizeSpeakerName(names[label] ?? "");
-			return name === "" ? label : name;
-		}
-		/** Only the assignments that actually rename something. */
-		function assignedSpeakerNames(labels, names) {
-			const assigned = {};
-			for (const label of labels) {
-				const name = speakerNameFor(label, names);
-				if (name !== label) assigned[label] = name;
-			}
-			return assigned;
-		}
-		/** Names that more than one label resolves to, in first-seen order. */
-		function duplicateSpeakerNames(labels, names) {
-			const counts = /* @__PURE__ */ new Map();
-			for (const label of labels) {
-				const name = speakerNameFor(label, names);
-				counts.set(name, (counts.get(name) ?? 0) + 1);
-			}
-			return [...counts].filter(([, count]) => count > 1).map(([name]) => name);
-		}
 		//#endregion
-		//#region src/client/recording-error-copy.ts
-		const groups = [
-			["panel.systemNoSignal", ["SYSTEM_AUDIO_NO_SIGNAL"]],
-			["panel.error.systemCheck", ["SYSTEM_AUDIO_PERMISSION_REQUIRED"]],
-			["panel.error.unsupported", ["SYSTEM_AUDIO_UNSUPPORTED", "SYSTEM_AUDIO_NOT_AVAILABLE"]],
-			["panel.micDenied", ["MICROPHONE_PERMISSION_DENIED", "MICROPHONE_PERMISSION_REQUIRED"]],
-			["panel.systemDenied", ["SYSTEM_AUDIO_PERMISSION_DENIED"]],
-			["panel.error.models", [
-				"MODEL_NOT_READY",
-				"MODEL_PACK_INCOMPATIBLE",
-				"MODEL_PACK_INVALID",
-				"ASSET_MISMATCH",
-				"MODEL_LOAD_FAILED"
-			]],
-			["panel.error.component", [
-				"NATIVE_LOAD_FAILED",
-				"NATIVE_FAILURE",
-				"HELPER_ADHOC_ONLY",
-				"HELPER_ASSET_INVALID",
-				"HELPER_ASSET_MISSING",
-				"HELPER_HASH_MISMATCH",
-				"HELPER_MANIFEST_INVALID",
-				"HELPER_RUNTIME_MISMATCH",
-				"HELPER_SIGNATURE_IDENTITY_MISMATCH",
-				"HELPER_SIGNATURE_INSPECTION_FAILED",
-				"HELPER_SIGNATURE_INVALID",
-				"HELPER_TREE_MISMATCH"
-			]],
-			["panel.error.worker", [
-				"WORKER_PROTOCOL_ERROR",
-				"WORKER_PROCESS_ERROR",
-				"WORKER_TIMEOUT",
-				"MODEL_INFERENCE_FAILED"
-			]],
-			["panel.error.helper", [
-				"HELPER_PROCESS_ERROR",
-				"HELPER_PROTOCOL_ERROR",
-				"HELPER_READY_TIMEOUT",
-				"HELPER_COMMAND_TIMEOUT",
-				"HELPER_TERMINATION_TIMEOUT",
-				"COMMAND_APPLY_FAILED",
-				"MIC_CAPTURE_FAILED",
-				"SYSTEM_CAPTURE_FAILED",
-				"CAPTURE_PROCESS_ERROR",
-				"CAPTURE_EXITED",
-				"CAPTURE_LAUNCH_FAILED",
-				"CAPTURE_REGISTRY_FAILED",
-				"CAPTURE_START_TIMEOUT",
-				"HELPER_START_FAILED",
-				"ALL_REQUESTED_TRACKS_FAILED",
-				"COMMAND_SCHEMA_INVALID",
-				"COMMAND_SEQUENCE_INVALID"
-			]],
-			["panel.error.permissionCheck", [
-				"PERMISSION_CHECK_FAILED",
-				"PERMISSION_CHECK_TIMEOUT",
-				"MICROPHONE_PERMISSION_TIMEOUT"
-			]],
-			["panel.error.storage", [
-				"STORAGE_FAILURE",
-				"HELPER_IO_FAILED",
-				"AUDIO_READ_FAILED",
-				"AUDIO_CHUNK_INVALID",
-				"DISK_SPACE_INSUFFICIENT",
-				"DATABASE_INTEGRITY_FAILED"
-			]],
-			["panel.error.busy", ["ENGINE_BUSY", "DATA_ROOT_IN_USE"]],
-			["panel.error.resources", ["RESOURCE_LIMIT"]],
-			["panel.error.cancelled", [
-				"CANCELLED_BY_USER",
-				"WORKER_CANCELLED",
-				"STAGE_ABORTED"
-			]],
-			["panel.error.state", [
-				"INVALID_INPUT",
-				"INVALID_REQUEST",
-				"INVALID_MEETING_STATE",
-				"MEETING_NOT_FOUND",
-				"TRANSCRIPT_VERSION_CONFLICT",
-				"RUN_STATE_CONFLICT"
-			]],
-			["panel.error.exportDirectory", ["EXPORT_DIRECTORY_REQUIRED", "EXPORT_DIRECTORY_INVALID"]],
-			["panel.error.export", [
-				"EXPORT_PATH_INVALID",
-				"EXPORT_TARGET_EXISTS",
-				"EXPORT_PERMISSION_DENIED",
-				"EXPORT_WRITE_FAILED",
-				"EXPORT_PICKER_FAILED",
-				"TRANSCRIPT_NOT_COMMITTED",
-				"TRANSCRIPT_EMPTY"
-			]],
-			["panel.error.exportSpeaker", ["EXPORT_SPEAKER_UNKNOWN", "EXPORT_SPEAKER_INVALID"]],
-			["panel.error.exportSpeakerDuplicate", ["EXPORT_SPEAKER_DUPLICATE"]]
-		];
-		function recordingErrorCopy(code, translate) {
-			return translate(groups.find(([, codes]) => codes.includes(code))?.[0] ?? "panel.error.generic");
+		//#region src/client/meeting-reference-auto-state.ts
+		function begin(event) {
+			const mode = event.mode ?? "auto";
+			return {
+				effect: mode === "auto" && !event.present ? "insert" : "none",
+				state: {
+					initialized: true,
+					inputPhase: event.inputPhase,
+					meetingId: event.meetingId,
+					mode,
+					present: event.present
+				}
+			};
+		}
+		function observe(state, event) {
+			const next = {
+				...state,
+				inputPhase: event.inputPhase,
+				present: event.present
+			};
+			if (state.mode === "suppressed" || event.selfMutation || !state.present || event.present) return {
+				effect: "none",
+				state: next
+			};
+			if (state.inputPhase === "submitting" && event.inputPhase === "plain") return {
+				effect: "insert",
+				state: next
+			};
+			return {
+				effect: "none",
+				state: {
+					...next,
+					mode: "suppressed"
+				}
+			};
+		}
+		function reduceAutoReference(state, event) {
+			if (event.type === "restore" || event.type === "activate") return begin(event);
+			if (event.type === "retire") return event.meetingId === state?.meetingId ? {
+				effect: "none",
+				state: null
+			} : {
+				effect: "none",
+				state
+			};
+			if (event.type === "join") {
+				const next = state?.meetingId === event.meetingId ? {
+					...state,
+					mode: "auto"
+				} : {
+					initialized: true,
+					inputPhase: "plain",
+					meetingId: event.meetingId,
+					mode: "auto",
+					present: false
+				};
+				return {
+					effect: next.present ? "none" : "insert",
+					state: next
+				};
+			}
+			if (event.type === "observe") return state === null ? {
+				effect: "none",
+				state
+			} : observe(state, event);
+			return {
+				effect: "none",
+				state
+			};
 		}
 		//#endregion
 		//#region src/client/meeting-reference-source.ts
-		const UUID_PATTERN$2 = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+		const UUID_PATTERN$3 = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 		const URI_PREFIX = "](dsh-meeting:";
 		const ESCAPED_LABEL_CHARACTERS = new Set([
 			"\\",
@@ -1547,7 +1499,7 @@ window.__ModuleLoader__.load({
 			throw new Error("INVALID_MEETING_REFERENCE");
 		}
 		function validateIdentity(identity) {
-			if (!UUID_PATTERN$2.test(identity.meetingId) || identity.label.length < 1 || identity.label.length > 255 || CONTROL_CHARACTER.test(identity.label)) invalidReference();
+			if (!UUID_PATTERN$3.test(identity.meetingId) || identity.label.length < 1 || identity.label.length > 255 || CONTROL_CHARACTER.test(identity.label)) invalidReference();
 		}
 		function escapeLabel(label) {
 			let escaped = "";
@@ -1686,2101 +1638,9 @@ window.__ModuleLoader__.load({
 			};
 		}
 		//#endregion
-		//#region src/client/recording-icon-assets.ts
-		const recordingIcons = {
-			"grip": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjUuNCIgaGVpZ2h0PSI4LjQiIHZpZXdCb3g9IjAgMCA1LjQgOC40IiBmaWxsPSJub25lIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPgo8ZyBpZD0iR3JvdXAiPgo8cGF0aCBpZD0iVmVjdG9yIiBkPSJNMC43IDEuNEMxLjA4NjYgMS40IDEuNCAxLjA4NjYgMS40IDAuN0MxLjQgMC4zMTM0MDEgMS4wODY2IDAgMC43IDBDMC4zMTM0MDEgMCAwIDAuMzEzNDAxIDAgMC43QzAgMS4wODY2IDAuMzEzNDAxIDEuNCAwLjcgMS40WiIgZmlsbD0iIzgxODU4QyIvPgo8cGF0aCBpZD0iVmVjdG9yXzIiIGQ9Ik00LjcgMS40QzUuMDg2NiAxLjQgNS40IDEuMDg2NiA1LjQgMC43QzUuNCAwLjMxMzQwMSA1LjA4NjYgMCA0LjcgMEM0LjMxMzQgMCA0IDAuMzEzNDAxIDQgMC43QzQgMS4wODY2IDQuMzEzNCAxLjQgNC43IDEuNFoiIGZpbGw9IiM4MTg1OEMiLz4KPHBhdGggaWQ9IlZlY3Rvcl8zIiBkPSJNMC43IDQuOUMxLjA4NjYgNC45IDEuNCA0LjU4NjYgMS40IDQuMkMxLjQgMy44MTM0IDEuMDg2NiAzLjUgMC43IDMuNUMwLjMxMzQwMSAzLjUgMCAzLjgxMzQgMCA0LjJDMCA0LjU4NjYgMC4zMTM0MDEgNC45IDAuNyA0LjlaIiBmaWxsPSIjODE4NThDIi8+CjxwYXRoIGlkPSJWZWN0b3JfNCIgZD0iTTQuNyA0LjlDNS4wODY2IDQuOSA1LjQgNC41ODY2IDUuNCA0LjJDNS40IDMuODEzNCA1LjA4NjYgMy41IDQuNyAzLjVDNC4zMTM0IDMuNSA0IDMuODEzNCA0IDQuMkM0IDQuNTg2NiA0LjMxMzQgNC45IDQuNyA0LjlaIiBmaWxsPSIjODE4NThDIi8+CjxwYXRoIGlkPSJWZWN0b3JfNSIgZD0iTTAuNyA4LjRDMS4wODY2IDguNCAxLjQgOC4wODY2IDEuNCA3LjdDMS40IDcuMzEzNCAxLjA4NjYgNyAwLjcgN0MwLjMxMzQwMSA3IDAgNy4zMTM0IDAgNy43QzAgOC4wODY2IDAuMzEzNDAxIDguNCAwLjcgOC40WiIgZmlsbD0iIzgxODU4QyIvPgo8cGF0aCBpZD0iVmVjdG9yXzYiIGQ9Ik00LjcgOC40QzUuMDg2NiA4LjQgNS40IDguMDg2NiA1LjQgNy43QzUuNCA3LjMxMzQgNS4wODY2IDcgNC43IDdDNC4zMTM0IDcgNCA3LjMxMzQgNCA3LjdDNCA4LjA4NjYgNC4zMTM0IDguNCA0LjcgOC40WiIgZmlsbD0iIzgxODU4QyIvPgo8L2c+Cjwvc3ZnPgo=",
-			"play": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiB2aWV3Qm94PSIwIDAgMjQgMjQiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJwbGF5LWNpcmNsZS1maWxsZWQiPgo8cGF0aCBpZD0idmVjdG9yIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZD0iTTEyIDJDNi40NzcxNSAyIDIgNi40NzcxNSAyIDEyQzIgMTcuNTIyOCA2LjQ3NzE1IDIyIDEyIDIyQzE3LjUyMjggMjIgMjIgMTcuNTIyOCAyMiAxMkMyMiA2LjQ3NzE1IDE3LjUyMjggMiAxMiAyWk05IDguOTYzMjhWMTUuMDM2OEM5IDE1LjkzNzIgOS45OTYwOSAxNi40ODEgMTAuNzUzNSAxNS45OTQxTDE1LjQ3NzMgMTIuOTU3NEMxNi4xNzQyIDEyLjUwOTQgMTYuMTc0MiAxMS40OTA3IDE1LjQ3NzMgMTEuMDQyN0wxMC43NTM1IDguMDA1OTZDOS45OTYxIDcuNTE5MDYgOSA4LjA2Mjg4IDkgOC45NjMyOFoiIGZpbGw9IiMwRjExMTUiLz4KPC9nPgo8L3N2Zz4K",
-			"expand": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB2aWV3Qm94PSIwIDAgMTggMTgiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJFeHBhbmQiPgo8cGF0aCBpZD0iVmVjdG9yIiBkPSJNNC41IDcuNUw5IDEyTDEzLjUgNy41IiBzdHJva2U9IiM2MTY2NkIiIHN0cm9rZS13aWR0aD0iMS4zNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CjwvZz4KPC9zdmc+Cg==",
-			"stop": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiB2aWV3Qm94PSIwIDAgMjQgMjQiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJTdG9wIHJlY29yZGluZyI+CjxwYXRoIGlkPSJWZWN0b3IiIGQ9Ik0xMiAyMkMxNy41MjI4IDIyIDIyIDE3LjUyMjggMjIgMTJDMjIgNi40NzcxNSAxNy41MjI4IDIgMTIgMkM2LjQ3NzE1IDIgMiA2LjQ3NzE1IDIgMTJDMiAxNy41MjI4IDYuNDc3MTUgMjIgMTIgMjJaIiBmaWxsPSIjRUY0NDQ0Ii8+CjxwYXRoIGlkPSJWZWN0b3JfMiIgZD0iTTE0LjcgOEg5LjNDOC41ODIwMyA4IDggOC41ODIwMyA4IDkuM1YxNC43QzggMTUuNDE4IDguNTgyMDMgMTYgOS4zIDE2SDE0LjdDMTUuNDE4IDE2IDE2IDE1LjQxOCAxNiAxNC43VjkuM0MxNiA4LjU4MjAzIDE1LjQxOCA4IDE0LjcgOFoiIGZpbGw9IndoaXRlIi8+CjwvZz4KPC9zdmc+Cg==",
-			"mic": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiB2aWV3Qm94PSIwIDAgMjAgMjAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJpY29uIC8gbWljIj4KPGcgaWQ9InZlY3RvciI+CjxwYXRoIGQ9Ik0xNS44Mjk0IDkuNjE3OTZDMTYuMjcwNSA5Ljc0OTI0IDE2LjUyMTcgMTAuMjEzMyAxNi4zOTA0IDEwLjY1NDRDMTUuNjQ3NiAxMy4xNTA0IDEzLjQ4MjUgMTUuMDM0OCAxMC44MzMzIDE1LjM2NTFWMTYuMjVIMTIuMDgzM0MxMi41NDM2IDE2LjI1IDEyLjkxNjcgMTYuNjIzMSAxMi45MTY3IDE3LjA4MzNDMTIuOTE2NyAxNy41NDM2IDEyLjU0MzYgMTcuOTE2NyAxMi4wODMzIDE3LjkxNjdINy45MTY2OEM3LjQ1NjQ0IDE3LjkxNjcgNy4wODMzNSAxNy41NDM2IDcuMDgzMzUgMTcuMDgzM0M3LjA4MzM1IDE2LjYyMzEgNy40NTY0NCAxNi4yNSA3LjkxNjY4IDE2LjI1SDkuMTY2NjhWMTUuMzY1MUM2LjUxNzQ0IDE1LjAzNDggNC4zNTIzMiAxMy4xNTA0IDMuNjA5NDcgMTAuNjU0NEMzLjQ3ODE4IDEwLjIxMzMgMy43MjkzNSA5Ljc0OTI0IDQuMTcwNDcgOS42MTc5NkM0LjYxMTU5IDkuNDg2NjcgNS4wNzU2MSA5LjczNzg0IDUuMjA2ODkgMTAuMTc5QzUuODIxNzQgMTIuMjQ0OSA3LjczNjE2IDEzLjc1IDkuOTk5OTUgMTMuNzVDMTIuMjYzNyAxMy43NSAxNC4xNzgxIDEyLjI0NDkgMTQuNzkzIDEwLjE3OUMxNC45MjQzIDkuNzM3ODQgMTUuMzg4MyA5LjQ4NjY3IDE1LjgyOTQgOS42MTc5NloiIGZpbGw9IiMwRjExMTUiLz4KPHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0xMi4wODMzIDguNzVWNS44MzMzM0MxMi4wODMzIDQuNjgyNzQgMTEuMTUwNiAzLjc1IDEwIDMuNzVDOC44NDk0MSAzLjc1IDcuOTE2NjcgNC42ODI3NCA3LjkxNjY3IDUuODMzMzNWOC43NUM3LjkxNjY3IDkuOTAwNTkgOC44NDk0MSAxMC44MzMzIDEwIDEwLjgzMzNDMTEuMTUwNiAxMC44MzMzIDEyLjA4MzMgOS45MDA1OSAxMi4wODMzIDguNzVaTTEwIDIuMDgzMzNDNy45Mjg5MyAyLjA4MzMzIDYuMjUgMy43NjIyNyA2LjI1IDUuODMzMzNWOC43NUM2LjI1IDEwLjgyMTEgNy45Mjg5MyAxMi41IDEwIDEyLjVDMTIuMDcxMSAxMi41IDEzLjc1IDEwLjgyMTEgMTMuNzUgOC43NVY1LjgzMzMzQzEzLjc1IDMuNzYyMjcgMTIuMDcxMSAyLjA4MzMzIDEwIDIuMDgzMzNaIiBmaWxsPSIjMEYxMTE1Ii8+CjwvZz4KPC9nPgo8L3N2Zz4K",
-			"system": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiB2aWV3Qm94PSIwIDAgMjAgMjAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJpY29uIC8gc291bmQtb24sIHJlYWQtb3V0LWxvdWQsIHNwZWFrZXIiPgo8cGF0aCBpZD0idmVjdG9yIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZD0iTTkuNTgzMzMgNC4wOTE1OEM5LjU4MzMzIDMuNzI5MDQgOS4xNTIzNiAzLjUzOTQ1IDguODg1MTEgMy43ODQ0NEw2LjY2NzkgNS44MTY4OEM2LjA3MTYgNi4zNjM0OCA1LjI5MjA4IDYuNjY2NyA0LjQ4MzE3IDYuNjY2NzFDMy42MTgwMSA2LjY2NjcxIDIuOTE2NjcgNy4zNjgwNSAyLjkxNjY3IDguMjMzMjFWMTEuNzY2OUMyLjkxNjY3IDEyLjYzMiAzLjYxODAxIDEzLjMzMzQgNC40ODMxNyAxMy4zMzM0QzUuMjkyMDggMTMuMzMzNCA2LjA3MTYgMTMuNjM2NiA2LjY2NzkgMTQuMTgzMkw4Ljg4NTExIDE2LjIxNTZDOS4xNTIzNiAxNi40NjA2IDkuNTgzMzMgMTYuMjcxIDkuNTgzMzMgMTUuOTA4NVY0LjA5MTU4Wk03Ljc1ODkgMi41NTU4NUM5LjA5NTE1IDEuMzMwOTUgMTEuMjUgMi4yNzg4NiAxMS4yNSA0LjA5MTU4VjE1LjkwODVDMTEuMjUgMTcuNzIxMiA5LjA5NTE2IDE4LjY2OTEgNy43NTg5IDE3LjQ0NDJMNS41NDE2OSAxNS40MTE4QzUuMjUyNzggMTUuMTQ3IDQuODc1MDkgMTUgNC40ODMxNyAxNUMyLjY5NzU0IDE1IDEuMjUgMTMuNTUyNSAxLjI1IDExLjc2NjlWOC4yMzMyMUMxLjI1IDYuNDQ3NTggMi42OTc1NCA1LjAwMDA0IDQuNDgzMTcgNS4wMDAwNEM0Ljg3NTA5IDUuMDAwMDQgNS4yNTI3OCA0Ljg1MzEyIDUuNTQxNjkgNC41ODgyOUw3Ljc1ODkgMi41NTU4NVpNMTYuNTEwNyA1LjI5NzE3QzE2LjkxNTIgNS4wNzc1NyAxNy40MjExIDUuMjI3NDQgMTcuNjQwNyA1LjYzMTlDMTguMzQ2MiA2LjkzMTMgMTguNzQ2NiA4LjQyMDE1IDE4Ljc0NjYgMTBDMTguNzQ2NiAxMS41NDIyIDE4LjM2NSAxMi45OTc4IDE3LjY5MDUgMTQuMjc1MUMxNy40NzU2IDE0LjY4MjEgMTYuOTcxNSAxNC44Mzc4IDE2LjU2NDUgMTQuNjIyOEMxNi4xNTc1IDE0LjQwNzkgMTYuMDAxOCAxMy45MDM4IDE2LjIxNjcgMTMuNDk2OEMxNi43Njc2IDEyLjQ1MzYgMTcuMDc5OSAxMS4yNjQ1IDE3LjA3OTkgMTBDMTcuMDc5OSA4LjcwNDc3IDE2Ljc1MjIgNy40ODg1MiAxNi4xNzYgNi40MjcxNUMxNS45NTY0IDYuMDIyNjggMTYuMTA2MiA1LjUxNjc3IDE2LjUxMDcgNS4yOTcxN1pNMTMuMTY2NSA2LjU4MzdDMTMuNTM0NSA2LjMwNzI5IDE0LjA1NjkgNi4zODE1MyAxNC4zMzMzIDYuNzQ5NTJDMTUuMDEzNCA3LjY1NDkgMTUuNDE2NyA4Ljc4MTU2IDE1LjQxNjcgMTBDMTUuNDE2NyAxMS4wOTM5IDE1LjA5MTUgMTIuMTE0MyAxNC41MzI1IDEyLjk2N0MxNC4yODAxIDEzLjM1MTggMTMuNzYzNSAxMy40NTkyIDEzLjM3ODYgMTMuMjA2OUMxMi45OTM4IDEyLjk1NDUgMTIuODg2MyAxMi40Mzc5IDEzLjEzODcgMTIuMDUzQzEzLjUyNTIgMTEuNDYzNiAxMy43NSAxMC43NTk0IDEzLjc1IDEwQzEzLjc1IDkuMTU0ODUgMTMuNDcxNCA4LjM3NzE1IDEzLjAwMDcgNy43NTA0OEMxMi43MjQzIDcuMzgyNDkgMTIuNzk4NSA2Ljg2MDExIDEzLjE2NjUgNi41ODM3WiIgZmlsbD0iIzBGMTExNSIvPgo8L2c+Cjwvc3ZnPgo=",
-			"mention": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiB2aWV3Qm94PSIwIDAgMjAgMjAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJFZGl0IC8gTWVudGlvbiI+CjxwYXRoIGlkPSJWZWN0b3IiIGQ9Ik0xMi41IDEwLjAwMlYxMC44MzMzQzEyLjUgMTEuNzUzOCAxMy4yNDYyIDEyLjUgMTQuMTY2NyAxMi41QzE1LjA4NzEgMTIuNSAxNS44MzMzIDExLjc1MzggMTUuODMzMyAxMC44MzMzVjkuOTk5OTlDMTUuODMzMyA4Ljc1MTc5IDE1LjQzMzEgNy41MzY1NyAxNC42OTEyIDYuNTMyNzlDMTMuOTQ5MiA1LjUyOTAxIDEyLjkwNDcgNC43ODk2NCAxMS43MTE0IDQuNDIzNDFDMTAuNTE4MiA0LjA1NzE5IDkuMjM4OCA0LjA4MzM0IDguMDYxNTIgNC40OTgwOUM2Ljg4NDI0IDQuOTEyODUgNS44NzExMiA1LjY5NDY2IDUuMTcwOSA2LjcyNzk2QzQuNDcwNjggNy43NjEyNiA0LjEyMDQ3IDguOTkxNTYgNC4xNzE1NiAxMC4yMzg3QzQuMjIyNjQgMTEuNDg1OSA0LjY3MjQgMTIuNjgzOSA1LjQ1NDc4IDEzLjY1NjVDNi4yMzcxNSAxNC42MjkxIDcuMzExMTMgMTUuMzI0OSA4LjUxODM5IDE1LjY0MkM5LjcyNTY0IDE1Ljk1OTEgMTEuMDAyMyAxNS44ODA1IDEyLjE2MTYgMTUuNDE3OU0xMi41IDEwLjAwMkMxMi40OTg5IDExLjM4MTggMTEuMzggMTIuNSAxMCAxMi41QzguNjE5MjkgMTIuNSA3LjUgMTEuMzgwNyA3LjUgOS45OTk5OUM3LjUgOC42MTkyOCA4LjYxOTI5IDcuNDk5OTkgMTAgNy40OTk5OUMxMS4zOCA3LjQ5OTk5IDEyLjQ5ODkgOC42MTgxOSAxMi41IDkuOTk3OThNMTIuNSAxMC4wMDJWOS45OTc5OE0xMi41IDkuOTk3OThWNy40OTk5OSIgc3Ryb2tlPSIjMEYxMTE1IiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L2c+Cjwvc3ZnPgo=",
-			"collapse": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB2aWV3Qm94PSIwIDAgMTggMTgiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJDb2xsYXBzZSI+CjxwYXRoIGlkPSJWZWN0b3IiIGQ9Ik00LjUgMTAuNUw5IDZMMTMuNSAxMC41IiBzdHJva2U9IiM2MTY2NkIiIHN0cm9rZS13aWR0aD0iMS4zNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CjwvZz4KPC9zdmc+Cg==",
-			"check": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE2IiBoZWlnaHQ9IjE2IiB2aWV3Qm94PSIwIDAgMTYgMTYiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJjaGVjayI+CjxwYXRoIGlkPSJWZWN0b3IiIGQ9Ik0zLjMzMzMzIDhMNiAxMC42NjY3TDEyLjY2NjcgNCIgc3Ryb2tlPSIjMjM4MDQ3IiBzdHJva2Utd2lkdGg9IjEuMzMzMzMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L2c+Cjwvc3ZnPgo=",
-			"export": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB2aWV3Qm94PSIwIDAgMTggMTgiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJFeHBvcnQiPgo8cGF0aCBpZD0iVmVjdG9yIiBkPSJNOSAyLjI1VjEwLjEyNU05IDEwLjEyNUw1LjYyNSA2Ljc1TTkgMTAuMTI1TDEyLjM3NSA2Ljc1IiBzdHJva2U9IiM2MTY2NkIiIHN0cm9rZS13aWR0aD0iMS4zNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CjxwYXRoIGlkPSJWZWN0b3JfMiIgZD0iTTIuNjI1IDExLjYyNVYxNC4yNUMyLjYyNSAxNC42NjQyIDIuOTYwNzkgMTUgMy4zNzUgMTVIMTQuNjI1QzE1LjAzOTIgMTUgMTUuMzc1IDE0LjY2NDIgMTUuMzc1IDE0LjI1VjExLjYyNSIgc3Ryb2tlPSIjNjE2NjZCIiBzdHJva2Utd2lkdGg9IjEuMzUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L2c+Cjwvc3ZnPgo=",
-			"ingest": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB2aWV3Qm94PSIwIDAgMTggMTgiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJJbmdlc3QiPgo8cGF0aCBpZD0iVmVjdG9yIiBkPSJNOSAyLjI1VjEwLjEyNU05IDEwLjEyNUw1LjYyNSA2Ljc1TTkgMTAuMTI1TDEyLjM3NSA2Ljc1IiBzdHJva2U9IiM2MTY2NkIiIHN0cm9rZS13aWR0aD0iMS4zNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CjxwYXRoIGlkPSJWZWN0b3JfMiIgZD0iTTIuNjI1IDExLjYyNVYxNC4yNUMyLjYyNSAxNC42NjQyIDIuOTYwNzkgMTUgMy4zNzUgMTVIMTQuNjI1QzE1LjAzOTIgMTUgMTUuMzc1IDE0LjY2NDIgMTUuMzc1IDE0LjI1VjExLjYyNSIgc3Ryb2tlPSIjNjE2NjZCIiBzdHJva2Utd2lkdGg9IjEuMzUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L2c+Cjwvc3ZnPgo=",
-			"resize": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB2aWV3Qm94PSIwIDAgMTggMTgiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJyZXNpemUiPgo8cGF0aCBpZD0iVmVjdG9yIiBkPSJNOS43NSAxNUwxNSA5Ljc1TTEyLjc1IDE1TDE1IDEyLjc1IiBzdHJva2U9IiM4MTg1OEMiIHN0cm9rZS13aWR0aD0iMS4xMjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L2c+Cjwvc3ZnPgo=",
-			"micOff": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiB2aWV3Qm94PSIwIDAgMjAgMjAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJpY29uIC8gbWljLW9mZiI+CjxwYXRoIGlkPSJ2ZWN0b3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMTAgMy43NUM5LjI5Mjc1IDMuNzUgOC42Njc1IDQuMTAxNjUgOC4yODk2MSA0LjY0MzQxQzguMDI2MzEgNS4wMjA4OSA3LjUwNjg1IDUuMTEzNDYgNy4xMjkzNyA0Ljg1MDE1QzYuNzUxODkgNC41ODY4NSA2LjY1OTMzIDQuMDY3NCA2LjkyMjY0IDMuNjg5OTJDNy41OTg4NiAyLjcyMDQ1IDguNzI0OTcgMi4wODMzMyAxMCAyLjA4MzMzQzEyLjA3MTEgMi4wODMzMyAxMy43NSAzLjc2MjI3IDEzLjc1IDUuODMzMzNWOC43NUMxMy43NSA4LjkzMTA3IDEzLjczNzEgOS4xMDk2MiAxMy43MTIxIDkuMjg0NjZDMTMuNjQ2OSA5Ljc0MDI2IDEzLjIyNDcgMTAuMDU2OCAxMi43NjkxIDkuOTkxNkMxMi4zMTM1IDkuOTI2NDMgMTEuOTk3IDkuNTA0MjcgMTIuMDYyMiA5LjA0ODY3QzEyLjA3NjEgOC45NTE1NSAxMi4wODMzIDguODUxODYgMTIuMDgzMyA4Ljc1VjUuODMzMzNDMTIuMDgzMyA0LjY4Mjc0IDExLjE1MDYgMy43NSAxMCAzLjc1Wk0yLjcyNTM5IDMuNTk2NzJDMy4wNDAxNiAzLjI2MDk2IDMuNTY3NTMgMy4yNDM5NCAzLjkwMzI5IDMuNTU4NzJMMTMuODQ5MiAxMi44ODMxQzEzLjg4NTggMTIuOTExOSAxMy45MjAzIDEyLjk0NDEgMTMuOTUyMyAxMi45Nzk3TDE3LjIzNjYgMTYuMDU4N0MxNy41NzI0IDE2LjM3MzUgMTcuNTg5NCAxNi45MDA5IDE3LjI3NDYgMTcuMjM2NkMxNi45NTk4IDE3LjU3MjQgMTYuNDMyNSAxNy41ODk0IDE2LjA5NjcgMTcuMjc0NkwxMy4yMjc0IDE0LjU4NDZDMTIuNTAxNCAxNC45ODY5IDExLjY5MjQgMTUuMjU3OCAxMC44MzMzIDE1LjM2NVYxNi4yNUgxMi4wODMzQzEyLjU0MzYgMTYuMjUgMTIuOTE2NyAxNi42MjMxIDEyLjkxNjcgMTcuMDgzM0MxMi45MTY3IDE3LjU0MzYgMTIuNTQzNiAxNy45MTY3IDEyLjA4MzMgMTcuOTE2N0g3LjkxNjY3QzcuNDU2NDMgMTcuOTE2NyA3LjA4MzM0IDE3LjU0MzYgNy4wODMzNCAxNy4wODMzQzcuMDgzMzQgMTYuNjIzMSA3LjQ1NjQzIDE2LjI1IDcuOTE2NjcgMTYuMjVIOS4xNjY2N1YxNS4zNjUxQzYuNTE3NDYgMTUuMDM0OCA0LjM1MjM3IDEzLjE1MDQgMy42MDk1MiAxMC42NTQ0QzMuNDc4MjQgMTAuMjEzMyAzLjcyOTQxIDkuNzQ5MjQgNC4xNzA1MyA5LjYxNzk2QzQuNjExNjQgOS40ODY2NyA1LjA3NTY2IDkuNzM3ODQgNS4yMDY5NSAxMC4xNzlDNS44MjE4IDEyLjI0NDkgNy43MzYyMiAxMy43NSAxMCAxMy43NUMxMC42ODM2IDEzLjc1IDExLjMzNDMgMTMuNjEzMiAxMS45MjY5IDEzLjM2NTRMMi43NjMzOSA0Ljc3NDYxQzIuNDI3NjIgNC40NTk4NCAyLjQxMDYxIDMuOTMyNDggMi43MjUzOSAzLjU5NjcyWk0xNS44Mjk1IDkuNjE3OTZDMTYuMjcwNiA5Ljc0OTI0IDE2LjUyMTggMTAuMjEzMyAxNi4zOTA1IDEwLjY1NDRDMTYuMjc3NyAxMS4wMzM0IDE2LjEzMjEgMTEuMzk4MiAxNS45NTcyIDExLjc0NTVDMTUuNzUwMSAxMi4xNTY2IDE1LjI0OTEgMTIuMzIxOSAxNC44MzgxIDEyLjExNDlDMTQuNDI3IDExLjkwNzkgMTQuMjYxNiAxMS40MDY4IDE0LjQ2ODcgMTAuOTk1OEMxNC41OTk3IDEwLjczNTYgMTQuNzA4NyAxMC40NjI1IDE0Ljc5MzEgMTAuMTc5QzE0LjkyNDMgOS43Mzc4NCAxNS4zODg0IDkuNDg2NjcgMTUuODI5NSA5LjYxNzk2WiIgZmlsbD0iIzgxODU4QyIvPgo8L2c+Cjwvc3ZnPgo=",
-			"systemOff": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiB2aWV3Qm94PSIwIDAgMjAgMjAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJpY29uIC8gc291bmQtb2ZmLCBzcGVha2VyIj4KPHBhdGggaWQ9InZlY3RvciIgZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik05LjU4MzMzIDQuMDkxNTdDOS41ODMzMyAzLjcyOTAyIDkuMTUyMzYgMy41Mzk0NCA4Ljg4NTExIDMuNzg0NDJMNy41MTU3MyA1LjAzOTY4QzcuMTc2NDcgNS4zNTA2OCA2LjY0OTMzIDUuMzI3NzYgNi4zMzgzMyA0Ljk4ODQ5QzYuMDI3MzQgNC42NDkyMiA2LjA1MDI2IDQuMTIyMDkgNi4zODk1MiAzLjgxMTA5TDcuNzU4OSAyLjU1NTgzQzkuMDk1MTUgMS4zMzA5MyAxMS4yNSAyLjI3ODg0IDExLjI1IDQuMDkxNTdMMTEuMjUgNy42NjY2N0MxMS4yNSA4LjEyNjkgMTAuODc2OSA4LjUgMTAuNDE2NyA4LjVDOS45NTY0MyA4LjUgOS41ODMzMyA4LjEyNjkgOS41ODMzMyA3LjY2NjY3TDkuNTgzMzMgNC4wOTE1N1pNMS4wNjA4MiAyLjc2MTE1QzEuMzc2ODMgMi40MjY1NSAxLjkwNDI1IDIuNDExNDggMi4yMzg4NSAyLjcyNzQ5TDE3LjIzODkgMTYuODk0MkMxNy41NzM1IDE3LjIxMDIgMTcuNTg4NSAxNy43Mzc2IDE3LjI3MjUgMTguMDcyMkMxNi45NTY1IDE4LjQwNjggMTYuNDI5MSAxOC40MjE5IDE2LjA5NDUgMTguMTA1OEwxMS4yNSAxMy41MzA1TDExLjI1IDE1LjkwODVDMTEuMjUgMTcuNzIxMiA5LjA5NTE2IDE4LjY2OTEgNy43NTg5IDE3LjQ0NDJMNS41NDE2OSAxNS40MTE4QzUuMjUyNzggMTUuMTQ2OSA0Ljg3NTA5IDE1IDQuNDgzMTcgMTVDMi42OTc1NCAxNSAxLjI1IDEzLjU1MjUgMS4yNSAxMS43NjY5VjguMjMzMTlDMS4yNSA3LjA4NDc3IDEuODQ4MzkgNi4wNzY3NiAyLjc1MDUgNS41MDMxOUwxLjA5NDQ4IDMuOTM5MThDMC43NTk4ODIgMy42MjMxNyAwLjc0NDgxMyAzLjA5NTc1IDEuMDYwODIgMi43NjExNVpNNC4wNDcyOCA2LjcyNzkzQzMuMzk0NDMgNi45MTY1MSAyLjkxNjY3IDcuNTE5NiAyLjkxNjY3IDguMjMzMTlWMTEuNzY2OUMyLjkxNjY3IDEyLjYzMiAzLjYxODAxIDEzLjMzMzQgNC40ODMxNyAxMy4zMzM0QzUuMjkyMDggMTMuMzMzNCA2LjA3MTYgMTMuNjM2NiA2LjY2NzkgMTQuMTgzMkw4Ljg4NTExIDE2LjIxNTZDOS4xNTIzNiAxNi40NjA2IDkuNTgzMzMgMTYuMjcxIDkuNTgzMzMgMTUuOTA4NUw5LjU4MzMzIDExLjk1NjRMNC4wNDcyOCA2LjcyNzkzWk0xNi41MTA3IDUuMjk3MTZDMTYuOTE1MiA1LjA3NzU2IDE3LjQyMTEgNS4yMjc0MiAxNy42NDA3IDUuNjMxODlDMTguMzQ2MiA2LjkzMTI4IDE4Ljc0NjYgOC40MjAxMyAxOC43NDY2IDEwQzE4Ljc0NjYgMTEuNTE2IDE4LjM3NzkgMTIuOTQ4MyAxNy43MjQ2IDE0LjIwOTlDMTcuNTEzIDE0LjYxODYgMTcuMDEwMSAxNC43NzgzIDE2LjYwMTQgMTQuNTY2N0MxNi4xOTI3IDE0LjM1NSAxNi4wMzMgMTMuODUyMiAxNi4yNDQ2IDEzLjQ0MzVDMTYuNzc4MSAxMi40MTMyIDE3LjA3OTkgMTEuMjQzMSAxNy4wNzk5IDEwQzE3LjA3OTkgOC43MDQ3NSAxNi43NTIyIDcuNDg4NTEgMTYuMTc2IDYuNDI3MTNDMTUuOTU2NCA2LjAyMjY3IDE2LjEwNjIgNS41MTY3NiAxNi41MTA3IDUuMjk3MTZaTTEzLjE2NjUgNi41ODM2NkMxMy41MzQ1IDYuMzA3MjUgMTQuMDU2OSA2LjM4MTQ5IDE0LjMzMzMgNi43NDk0OEMxNS4wMTM0IDcuNjU0ODYgMTUuNDE2NyA4Ljc4MTUyIDE1LjQxNjcgOS45OTk5N0MxNS40MTY3IDEwLjU0MzEgMTUuMzM2NSAxMS4wNjkgMTUuMTg2NyAxMS41NjU3QzE1LjA1MzggMTIuMDA2NCAxNC41ODg5IDEyLjI1NTkgMTQuMTQ4MyAxMi4xMjNDMTMuNzA3NiAxMS45OTAxIDEzLjQ1ODEgMTEuNTI1MiAxMy41OTEgMTEuMDg0NkMxMy42OTQyIDEwLjc0MjIgMTMuNzUgMTAuMzc4NCAxMy43NSA5Ljk5OTk3QzEzLjc1IDkuMTU0OCAxMy40NzE0IDguMzc3MTEgMTMuMDAwNyA3Ljc1MDQ0QzEyLjcyNDMgNy4zODI0NSAxMi43OTg1IDYuODYwMDcgMTMuMTY2NSA2LjU4MzY2WiIgZmlsbD0iIzgxODU4QyIvPgo8L2c+Cjwvc3ZnPgo="
-		};
-		const recordingWavePaths = [
-			"M7.245 3C7.65921 3 7.995 3.33579 7.995 3.75V14.25C7.995 14.6642 7.65921 15 7.245 15C6.83079 15 6.495 14.6642 6.495 14.25V3.75C6.495 3.33579 6.83079 3 7.245 3Z",
-			"M10.7475 5.25C11.1617 5.25 11.4975 5.58579 11.4975 6V12C11.4975 12.4142 11.1617 12.75 10.7475 12.75C10.3333 12.75 9.9975 12.4142 9.9975 12V6C9.9975 5.58579 10.3333 5.25 10.7475 5.25Z",
-			"M3.75 6.75C4.16421 6.75 4.5 7.08579 4.5 7.5V10.5C4.5 10.9142 4.16421 11.25 3.75 11.25C3.33579 11.25 3 10.9142 3 10.5V7.5C3 7.08579 3.33579 6.75 3.75 6.75Z",
-			"M14.25 6.75C14.6642 6.75 15 7.08579 15 7.5V10.5C15 10.9142 14.6642 11.25 14.25 11.25C13.8358 11.25 13.5 10.9142 13.5 10.5V7.5C13.5 7.08579 13.8358 6.75 14.25 6.75Z"
-		];
-		//#endregion
-		//#region src/client/RecordingPanel.module.css
-		var RecordingPanel_module_default = {
-			"actionIcon": "Expx1a_actionIcon",
-			"attribution": "Expx1a_attribution",
-			"attributionError": "Expx1a_attributionError",
-			"attributionField": "Expx1a_attributionField",
-			"attributionFields": "Expx1a_attributionFields",
-			"attributionInput": "Expx1a_attributionInput",
-			"attributionLabel": "Expx1a_attributionLabel",
-			"attributionSummary": "Expx1a_attributionSummary",
-			"body": "Expx1a_body",
-			"caret": "Expx1a_caret",
-			"caretIcon": "Expx1a_caretIcon",
-			"caretOpen": "Expx1a_caretOpen",
-			"check": "Expx1a_check",
-			"chip": "Expx1a_chip",
-			"collapse": "Expx1a_collapse",
-			"control": "Expx1a_control",
-			"error": "Expx1a_error",
-			"errorControl": "Expx1a_errorControl",
-			"expand": "Expx1a_expand",
-			"footer": "Expx1a_footer",
-			"grip": "Expx1a_grip",
-			"header": "Expx1a_header",
-			"hint": "Expx1a_hint",
-			"icon": "Expx1a_icon",
-			"ingest": "Expx1a_ingest",
-			"mainControl": "Expx1a_mainControl",
-			"menu": "Expx1a_menu",
-			"menuCheck": "Expx1a_menuCheck",
-			"menuEmpty": "Expx1a_menuEmpty",
-			"menuItem": "Expx1a_menuItem",
-			"move": "Expx1a_move",
-			"noSignal": "Expx1a_noSignal",
-			"off": "Expx1a_off",
-			"panel": "Expx1a_panel",
-			"phase": "Expx1a_phase",
-			"play": "Expx1a_play",
-			"preview": "Expx1a_preview",
-			"previewHeading": "Expx1a_previewHeading",
-			"previewTitle": "Expx1a_previewTitle",
-			"recognizer": "Expx1a_recognizer",
-			"recognizerLabel": "Expx1a_recognizerLabel",
-			"recognizerSelect": "Expx1a_recognizerSelect",
-			"recordingSpin": "Expx1a_recordingSpin",
-			"recordingWave": "Expx1a_recordingWave",
-			"resize": "Expx1a_resize",
-			"segment": "Expx1a_segment",
-			"segmentMeta": "Expx1a_segmentMeta",
-			"segments": "Expx1a_segments",
-			"spacer": "Expx1a_spacer",
-			"spinner": "Expx1a_spinner",
-			"split": "Expx1a_split",
-			"splitMain": "Expx1a_splitMain",
-			"status": "Expx1a_status",
-			"stored": "Expx1a_stored",
-			"storedError": "Expx1a_storedError",
-			"storedErrorDetail": "Expx1a_storedErrorDetail",
-			"storedHeading": "Expx1a_storedHeading",
-			"storedList": "Expx1a_storedList",
-			"storedMeta": "Expx1a_storedMeta",
-			"storedRow": "Expx1a_storedRow",
-			"storedTitle": "Expx1a_storedTitle",
-			"syncButton": "Expx1a_syncButton",
-			"syncRow": "Expx1a_syncRow",
-			"text": "Expx1a_text",
-			"toggle": "Expx1a_toggle",
-			"tracks": "Expx1a_tracks",
-			"utility": "Expx1a_utility",
-			"warning": "Expx1a_warning",
-			"wave": "Expx1a_wave"
-		};
-		//#endregion
-		//#region src/client/RecordingPanelControls.tsx
-		function RecordingIcon({ name }) {
-			const asset = recordingIcons[name];
-			return name === "stop" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("img", {
-				className: RecordingPanel_module_default.actionIcon,
-				src: asset,
-				alt: ""
-			}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-				"aria-hidden": "true",
-				className: `${RecordingPanel_module_default.icon} ${RecordingPanel_module_default[name] ?? ""}`,
-				style: { maskImage: `url("${asset}")` }
-			});
-		}
-		function Wave({ view, translate }) {
-			const moving = view?.phase === "recording" && [view.mic, view.system].some((track) => track.state === "on" && track.errorCode === null);
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
-				className: RecordingPanel_module_default.wave,
-				"data-recording-wave": moving ? "moving" : "still",
-				viewBox: "0 0 18 18",
-				width: "18",
-				height: "18",
-				role: "img",
-				"aria-label": translate("panel.activity"),
-				children: recordingWavePaths.map((path, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
-					d: path,
-					fill: "currentColor"
-				}, index))
-			});
-		}
-		function MainControl({ pending, pendingAction, run, translate, view }) {
-			const recording = view?.phase === "recording";
-			const busyPhase = pendingAction === "start" ? "starting" : pendingAction === "stop" ? "finalizing" : view?.phase === "starting" || view?.phase === "finalizing" ? view.phase : null;
-			const busy = busyPhase !== null;
-			const label = translate(busyPhase === "finalizing" && view?.recordingEndedAtMs == null ? "panel.stopping" : busyPhase !== null ? `phase.${busyPhase}` : recording ? "panel.stop" : view ? "panel.startNew" : "panel.start");
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
-				label,
-				children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-					variant: "ghost",
-					className: RecordingPanel_module_default.mainControl,
-					"aria-label": label,
-					disabled: pending || busy,
-					onClick: () => void run(recording && view ? {
-						action: "stop",
-						meeting_id: view.meetingId
-					} : { action: "start" }),
-					children: [busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-						className: RecordingPanel_module_default.spinner,
-						"aria-hidden": "true"
-					}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: recording ? "stop" : "play" }), recording && !busy && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Wave, {
-						view,
-						translate
-					})]
-				})
-			});
-		}
-		function IngestControl({ canIngest, ingestion, translate }) {
-			const busy = ingestion?.running ?? false;
-			const label = translate(busy ? "panel.ingesting" : "panel.ingest");
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
-				label,
-				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-					variant: "ghost",
-					className: `${RecordingPanel_module_default.ingest} ${!canIngest ? RecordingPanel_module_default.off : ""}`,
-					"aria-label": label,
-					"aria-busy": busy,
-					disabled: !canIngest || busy,
-					onClick: () => void ingestion?.start(),
-					children: busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-						className: RecordingPanel_module_default.spinner,
-						"aria-hidden": "true"
-					}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: "ingest" })
-				})
-			});
-		}
-		function Chevron() {
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
-				"aria-hidden": "true",
-				viewBox: "0 0 12 12",
-				width: "12",
-				height: "12",
-				className: RecordingPanel_module_default.caretIcon,
-				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
-					d: "M3 4.5 6 7.5 9 4.5",
-					fill: "none",
-					stroke: "currentColor",
-					strokeWidth: "1.5",
-					strokeLinecap: "round",
-					strokeLinejoin: "round"
-				})
-			});
-		}
-		/** The menu needs roughly this much room above the header before it flips below the control. */
-		const MENU_CLEARANCE = 260;
-		function opensBelow(anchorTop, clearance = MENU_CLEARANCE) {
-			return anchorTop < clearance;
-		}
-		function DeviceMenu({ anchor, devices, menuRef, onChoose, onClose, selectedUID, track, translate }) {
-			const options = devices?.filter((device) => track === "mic" ? device.input_channels > 0 : device.output_channels > 0);
-			const [below, setBelow] = (0, react.useState)(false);
-			(0, react.useLayoutEffect)(() => {
-				if (anchor === null) return;
-				setBelow(opensBelow(anchor.getBoundingClientRect().top));
-			}, [anchor]);
-			const item = (uid, name) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
-				type: "button",
-				role: "menuitemradio",
-				"aria-checked": selectedUID === uid,
-				className: RecordingPanel_module_default.menuItem,
-				onClick: () => {
-					onChoose(uid);
-					onClose();
-				},
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-					className: RecordingPanel_module_default.menuCheck,
-					children: selectedUID === uid ? "✓" : ""
-				}), name]
-			}, uid);
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				ref: menuRef,
-				className: RecordingPanel_module_default.menu,
-				"data-below": below ? "true" : void 0,
-				role: "menu",
-				"aria-label": translate(track === "mic" ? "panel.micDevice" : "panel.systemDevice"),
-				children: [item("", translate("panel.deviceDefault")), options === void 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-					className: RecordingPanel_module_default.menuEmpty,
-					role: "menuitem",
-					"aria-disabled": "true",
-					children: translate("panel.devicesUnavailable")
-				}) : options.map((device) => item(device.uid, device.name))]
-			});
-		}
-		function TrackButton({ devices, pending, pendingAction, refreshDevices, run, selectDevice, selectedDevices, track, translate, view }) {
-			const state = view?.[track];
-			const available = view?.phase === "recording" && pendingAction !== "stop";
-			const requested = available && (state?.requested ?? false);
-			const action = track === "mic" ? requested ? "mic_off" : "mic_on" : requested ? "system_off" : "system_on";
-			const label = translate(track === "mic" ? requested ? "panel.micOn" : "panel.micOff" : requested ? "panel.systemOn" : "panel.systemOff");
-			const icon = track === "mic" ? requested ? "mic" : "micOff" : requested ? "system" : "systemOff";
-			const selectedUID = track === "mic" ? selectedDevices.mic : selectedDevices.system;
-			const [open, setOpen] = (0, react.useState)(false);
-			const group = (0, react.useRef)(null);
-			const menu = (0, react.useRef)(null);
-			const toggleMenu = (0, react.useCallback)(() => {
-				setOpen((current) => !current);
-				refreshDevices();
-			}, [refreshDevices]);
-			(0, react.useEffect)(() => {
-				if (!open) return void 0;
-				const dismiss = (event) => {
-					if (event instanceof KeyboardEvent && event.key !== "Escape") return;
-					const target = event.target;
-					if (event instanceof MouseEvent && (group.current?.contains(target) === true || menu.current?.contains(target) === true)) return;
-					setOpen(false);
-				};
-				document.addEventListener("pointerdown", dismiss);
-				document.addEventListener("keydown", dismiss);
-				return () => {
-					document.removeEventListener("pointerdown", dismiss);
-					document.removeEventListener("keydown", dismiss);
-				};
-			}, [open]);
-			const chooseDevice = (uid) => {
-				selectDevice(track, uid);
-			};
-			const selectedName = devices?.devices.find((device) => device.uid === selectedUID)?.name;
-			const caretLabel = translate(track === "mic" ? "panel.micDevice" : "panel.systemDevice");
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				className: RecordingPanel_module_default.split,
-				ref: group,
-				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
-						label: selectedName === void 0 ? label : `${label} · ${selectedName}`,
-						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-							variant: "ghost",
-							className: `${RecordingPanel_module_default.control} ${RecordingPanel_module_default.splitMain} ${!requested ? RecordingPanel_module_default.off : ""} ${available && state?.errorCode != null ? RecordingPanel_module_default.warning : ""}`,
-							"aria-label": label,
-							"aria-pressed": requested,
-							disabled: pending || !available,
-							onClick: () => view && void run({
-								action,
-								meeting_id: view.meetingId
-							}),
-							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: icon })
-						})
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-						variant: "ghost",
-						className: `${RecordingPanel_module_default.caret} ${open ? RecordingPanel_module_default.caretOpen : ""}`,
-						"aria-label": caretLabel,
-						"aria-haspopup": "menu",
-						"aria-expanded": open,
-						onClick: toggleMenu,
-						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Chevron, {})
-					}),
-					open && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(DeviceMenu, {
-						anchor: group.current,
-						devices: devices?.devices ?? null,
-						menuRef: menu,
-						selectedUID,
-						track,
-						translate,
-						onChoose: chooseDevice,
-						onClose: () => setOpen(false)
-					})
-				]
-			});
-		}
-		function RecordingControls(props) {
-			const canReference = props.hasRecordingHistory || props.view?.recordingStartedAtMs != null;
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
-				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(MainControl, { ...props }),
-				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(IngestControl, { ...props }),
-				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(TrackButton, {
-					...props,
-					track: "mic"
-				}),
-				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(TrackButton, {
-					...props,
-					track: "system"
-				}),
-				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
-					label: props.translate("panel.join"),
-					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-						variant: "ghost",
-						className: `${RecordingPanel_module_default.control} ${!canReference ? RecordingPanel_module_default.off : ""}`,
-						"aria-label": props.translate("panel.join"),
-						disabled: props.pending || !canReference,
-						onClick: () => void props.join(),
-						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: "mention" })
-					})
-				})
-			] });
-		}
-		//#endregion
-		//#region src/client/recording-view-state.ts
-		/** A live recording owns the draft area, so stored transcripts stay inactive. */
-		function isRecordingActive(view) {
-			return view?.phase === "starting" || view?.phase === "recording" || view?.phase === "finalizing";
-		}
-		//#endregion
-		//#region src/client/RecognizerSelect.tsx
-		function engineOf(value) {
-			return value?.asr_engine === "parakeet" ? "parakeet" : "paraformer";
-		}
-		/**
-		* Recognizer family switch for the next recording. The choice is the profile
-		* `asr_engine` setting, so it stays in step with the plugin settings page, and
-		* it is read on every render instead of subscribed so this panel stays a pure
-		* view of the recording state.
-		*/
-		function RecognizerSelect(props) {
-			const { revision, settings, translate } = props;
-			const snapshot = settings?.getSnapshot();
-			const engine = engineOf(snapshot?.value);
-			const selectable = settings !== void 0 && snapshot?.writable === true && snapshot.status === "ready";
-			const label = translate("panel.recognizer");
-			const change = (value) => {
-				const next = value === "parakeet" ? "parakeet" : "paraformer";
-				const fence = revision ?? snapshot?.revision;
-				if (settings === void 0 || !selectable || next === engine || fence === void 0) return;
-				settings.mutate([{
-					op: "set",
-					path: ["asr_engine"],
-					value: next
-				}], fence).catch(() => void 0);
-			};
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
-				className: RecordingPanel_module_default.recognizer,
-				title: translate("panel.recognizerHint"),
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-					className: RecordingPanel_module_default.recognizerLabel,
-					children: label
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("select", {
-					className: RecordingPanel_module_default.recognizerSelect,
-					defaultValue: engine,
-					disabled: !selectable,
-					"aria-label": label,
-					onChange: (event) => change(event.target.value),
-					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("option", {
-						value: "paraformer",
-						children: translate("panel.recognizerParaformer")
-					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("option", {
-						value: "parakeet",
-						children: translate("panel.recognizerParakeet")
-					})]
-				})]
-			});
-		}
-		//#endregion
-		//#region src/client/use-recording-panel-layout.ts
-		const MARGIN = 12;
-		const COMPACT_HEIGHT = 48;
-		function viewport() {
-			return {
-				width: window.innerWidth,
-				height: window.innerHeight
-			};
-		}
-		function fit(layout, compactWidth, minimumWidth) {
-			const bounds = viewport();
-			const availableWidth = Math.max(1, bounds.width - MARGIN * 2);
-			const availableHeight = Math.max(1, bounds.height - MARGIN * 2);
-			const width = Math.min(availableWidth, Math.max(minimumWidth, layout.width));
-			const height = Math.min(availableHeight, Math.max(260, layout.height));
-			const visibleWidth = layout.expanded ? width : Math.min(compactWidth, availableWidth);
-			const visibleHeight = layout.expanded ? height : Math.min(COMPACT_HEIGHT, availableHeight);
-			return {
-				...layout,
-				width,
-				height,
-				x: Math.max(MARGIN, Math.min(layout.x, bounds.width - visibleWidth - MARGIN)),
-				y: Math.max(MARGIN, Math.min(layout.y, bounds.height - visibleHeight - MARGIN))
-			};
-		}
-		function initialLayout(compactWidth, minimumWidth) {
-			const bounds = viewport();
-			return fit({
-				expanded: false,
-				width: Math.max(384, minimumWidth),
-				height: 480,
-				x: bounds.width - compactWidth - MARGIN,
-				y: bounds.height - COMPACT_HEIGHT - MARGIN
-			}, compactWidth, minimumWidth);
-		}
-		function update(layout, kind, x, y, compactWidth, minimumWidth) {
-			return fit(kind === "move" ? {
-				...layout,
-				x: layout.x + x,
-				y: layout.y + y
-			} : {
-				...layout,
-				width: layout.width + x,
-				height: layout.height + y
-			}, compactWidth, minimumWidth);
-		}
-		function keyboardDelta(event) {
-			const step = event.shiftKey ? 40 : 10;
-			switch (event.key) {
-				case "ArrowLeft": return {
-					x: -step,
-					y: 0
-				};
-				case "ArrowRight": return {
-					x: step,
-					y: 0
-				};
-				case "ArrowUp": return {
-					x: 0,
-					y: -step
-				};
-				case "ArrowDown": return {
-					x: 0,
-					y: step
-				};
-				default: return null;
-			}
-		}
-		function gestureHandlers(kind, layout, compactWidth, minimumWidth, gesture, setLayout) {
-			return {
-				onPointerDown(event) {
-					if (event.button !== 0 || gesture.current !== null) return;
-					event.preventDefault();
-					event.currentTarget.focus();
-					event.currentTarget.setPointerCapture(event.pointerId);
-					gesture.current = {
-						kind,
-						pointerId: event.pointerId,
-						x: event.clientX,
-						y: event.clientY,
-						layout
-					};
-				},
-				onPointerMove(event) {
-					const active = gesture.current;
-					if (active?.pointerId !== event.pointerId) return;
-					setLayout(update(active.layout, active.kind, event.clientX - active.x, event.clientY - active.y, compactWidth, minimumWidth));
-				},
-				onPointerUp(event) {
-					if (gesture.current?.pointerId !== event.pointerId) return;
-					if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-					gesture.current = null;
-				},
-				onLostPointerCapture() {
-					gesture.current = null;
-				},
-				onPointerCancel() {
-					gesture.current = null;
-				},
-				onKeyDown(event) {
-					const delta = keyboardDelta(event);
-					if (delta === null) return;
-					event.preventDefault();
-					setLayout((previous) => update(previous, kind, delta.x, delta.y, compactWidth, minimumWidth));
-				}
-			};
-		}
-		/**
-		* `minimumWidth` is the intrinsic width of the header: the panel never shrinks below it,
-		* so the controls keep their size instead of being squeezed when the window opens.
-		*/
-		function useRecordingPanelLayout(compactWidth, minimumWidth = 300) {
-			const [layout, setLayout] = (0, react.useState)(() => initialLayout(compactWidth, minimumWidth));
-			const gesture = (0, react.useRef)(null);
-			(0, react.useEffect)(() => {
-				const resize = () => setLayout((previous) => fit(previous, compactWidth, minimumWidth));
-				resize();
-				window.addEventListener("resize", resize);
-				return () => window.removeEventListener("resize", resize);
-			}, [compactWidth, minimumWidth]);
-			const style = {
-				left: layout.x,
-				top: layout.y,
-				width: layout.expanded ? layout.width : Math.max(1, Math.min(compactWidth, viewport().width - MARGIN * 2)),
-				height: layout.expanded ? layout.height : Math.max(1, Math.min(COMPACT_HEIGHT, viewport().height - MARGIN * 2))
-			};
-			return {
-				expanded: layout.expanded,
-				style,
-				move: gestureHandlers("move", layout, compactWidth, minimumWidth, gesture, setLayout),
-				resize: gestureHandlers("resize", layout, compactWidth, minimumWidth, gesture, setLayout),
-				toggle: () => setLayout((previous) => fit({
-					...previous,
-					expanded: !previous.expanded
-				}, compactWidth, minimumWidth)),
-				reset: () => setLayout((previous) => fit({
-					...previous,
-					x: viewport().width - previous.width - MARGIN,
-					y: viewport().height - previous.height - MARGIN
-				}, compactWidth, minimumWidth))
-			};
-		}
-		//#endregion
-		//#region src/client/RecordingPanelView.tsx
-		/**
-		* Ingestion is user-driven: it becomes available only for a committed
-		* transcript that is currently displayed and only while no recording owns the
-		* draft area.
-		*/
-		function canIngest(props) {
-			const stored = props.storedMeetings;
-			if (stored === void 0 || props.ingestion === void 0 || props.ingestion.running) return false;
-			if (isRecordingActive(props.view) || props.pending) return false;
-			if (stored.selected !== null) return stored.transcript !== null && !stored.transcriptLoading && stored.transcriptError === null;
-			return props.view?.transcriptVersion !== null && props.view?.transcriptVersion !== void 0;
-		}
-		function phaseState(view) {
-			if (waitingForSound(view)) return "warning";
-			if (isRecordingActive(view)) return "ongoing";
-			if (view?.phase === "failed") return "error";
-			if (view?.phase === "partial") return "warning";
-			return view?.phase === "completed" ? "done" : "idle";
-		}
-		function waitingForSound(view) {
-			return view?.phase === "recording" && (view.mic.requested || view.system.requested) && ![view.mic, view.system].some((track) => track.state === "on" && track.errorCode === null);
-		}
-		function freshness(view, translate) {
-			if (view?.latestDraftAtMs === null || view?.latestDraftAtMs === void 0) return translate("panel.draftWaiting");
-			return translate("panel.draftFresh", { seconds: String(Math.max(0, Math.round((Date.now() - view.latestDraftAtMs) / 1e3))) });
-		}
-		function RecordingStatus({ pendingAction, translate, view }) {
-			const time = view?.durationMs ?? view?.recordingElapsedMs;
-			const phase = pendingAction === "start" ? "starting" : pendingAction === "stop" ? "finalizing" : view?.phase;
-			const stopping = phase === "finalizing" && view?.recordingEndedAtMs == null;
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				className: RecordingPanel_module_default.status,
-				"aria-live": "polite",
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-					className: RecordingPanel_module_default.phase,
-					children: [view?.phase === "completed" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: "check" }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
-						size: 6,
-						state: phaseState(view)
-					}), phase === void 0 ? translate("panel.phase.none") : stopping ? translate("panel.stopping") : phase === "recording" && waitingForSound(view) ? translate("panel.waitingForSound") : translate(`phase.${phase}`)]
-				}), time !== null && time !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-					className: RecordingPanel_module_default.hint,
-					children: durationClock(time)
-				})]
-			}), view !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-				className: RecordingPanel_module_default.tracks,
-				children: ["mic", "system"].map((track) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-					className: `${RecordingPanel_module_default.chip} ${view[track].errorCode !== null ? RecordingPanel_module_default.warning : ""}`,
-					children: [
-						translate(track === "mic" ? "panel.mic" : "panel.system"),
-						" ",
-						translate(view[track].errorCode === "SYSTEM_AUDIO_NO_SIGNAL" ? "panel.track.noSignal" : `panel.track.${view[track].state}`)
-					]
-				}, track))
-			})] });
-		}
-		function Preview({ attribution, preview, stored, translate, view }) {
-			const names = attribution?.names ?? {};
-			const storedPreview = stored ?? null;
-			const title = translate(storedPreview === null ? "panel.previewAria" : "panel.storedTitle");
-			const storedHint = storedPreview?.failed === true ? "panel.storedLoadFailed" : storedPreview?.version === null || storedPreview?.version === void 0 ? "panel.storedLoading" : "panel.storedEmptyTranscript";
-			const empty = preview.length === 0 ? storedPreview === null ? translate(view === null ? "panel.readyHint" : "panel.draftWaiting") : translate(storedHint) : null;
-			const chip = storedPreview === null ? translate("panel.previewSpeaker") : storedPreview.failed === true ? translate("panel.storedLoadFailed") : storedPreview.version === null ? translate("panel.storedLoading") : translate("panel.storedVersion", { version: String(storedPreview.version) });
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				className: RecordingPanel_module_default.preview,
-				"aria-label": title,
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-					className: RecordingPanel_module_default.previewHeading,
-					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-						className: RecordingPanel_module_default.previewTitle,
-						children: title
-					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-						className: RecordingPanel_module_default.chip,
-						children: chip
-					})]
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-					className: RecordingPanel_module_default.segments,
-					children: [empty !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-						className: RecordingPanel_module_default.hint,
-						children: empty
-					}), preview.map((segment) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-						className: RecordingPanel_module_default.segment,
-						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-							className: RecordingPanel_module_default.segmentMeta,
-							children: [durationClock(segment.startMs), segment.speakerLabel !== null && ` · ${speakerNameFor(segment.speakerLabel, names)}`]
-						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: RecordingPanel_module_default.text,
-							children: segment.text
-						})]
-					}, segment.seq))]
-				})]
-			});
-		}
-		function storedDate(entry) {
-			if (entry.started_at === null) return "";
-			const date = new Date(entry.started_at);
-			return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString();
-		}
-		function ingestionFailureKey(failure) {
-			if (failure === "notConfigured") return "panel.ingestNotConfigured";
-			if (failure === "busy") return "panel.ingestBusy";
-			if (failure === "timeout") return "panel.ingestTimeout";
-			if (failure === "noModel") return "panel.ingestNoModel";
-			if (failure === "noTranscript") return "panel.ingestNoTranscript";
-			return "panel.ingestFailed";
-		}
-		/** Maps a sync refusal to the sentence the panel shows under the heading. */
-		function syncFailureKey(failure) {
-			if (failure === "notConfigured") return "panel.syncNotConfigured";
-			if (failure === "missingFolder") return "panel.syncMissingFolder";
-			return "panel.syncFailed";
-		}
-		/** Committed meetings the panel can preview and ingest into the knowledge base. */
-		function StoredMeetingsSection({ ingestion, storedMeetings, translate }) {
-			if (storedMeetings === void 0) return null;
-			const { disabled, entries, error, loading, select, selected, transcriptError, transcriptLoading, sync } = storedMeetings;
-			const busy = ingestion?.running ?? false;
-			const failure = ingestion?.outcome === "failed" ? ingestion.failure : null;
-			const emptyHint = error === null ? translate("panel.storedEmpty") : translate("panel.storedLoadFailed");
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
-				className: RecordingPanel_module_default.stored,
-				"aria-label": translate("panel.storedMeetings"),
-				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-						className: RecordingPanel_module_default.storedHeading,
-						children: [
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: RecordingPanel_module_default.previewTitle,
-								children: translate("panel.storedMeetings")
-							}),
-							loading && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: RecordingPanel_module_default.spinner,
-								"aria-hidden": "true"
-							}),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-								variant: "ghost",
-								className: RecordingPanel_module_default.syncButton,
-								"aria-busy": sync.busy,
-								disabled: sync.busy,
-								onClick: sync.request,
-								children: translate("panel.sync")
-							})
-						]
-					}),
-					sync.pending !== null && sync.pending > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-						className: RecordingPanel_module_default.syncRow,
-						role: "status",
-						children: [
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: RecordingPanel_module_default.hint,
-								children: translate("panel.syncConfirm", { count: String(sync.pending) })
-							}),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-								variant: "ghost",
-								onClick: sync.confirm,
-								children: translate("panel.syncRemove")
-							}),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-								variant: "ghost",
-								onClick: sync.cancel,
-								children: translate("panel.syncCancel")
-							})
-						]
-					}),
-					sync.pending === 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: RecordingPanel_module_default.hint,
-						role: "status",
-						children: translate("panel.syncNothing")
-					}),
-					sync.removed !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: RecordingPanel_module_default.hint,
-						role: "status",
-						children: translate("panel.syncDone", { count: String(sync.removed) })
-					}),
-					sync.failure !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: RecordingPanel_module_default.storedError,
-						role: "alert",
-						children: translate(syncFailureKey(sync.failure))
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: RecordingPanel_module_default.hint,
-						children: translate("panel.storedHint")
-					}),
-					entries.length === 0 && !loading && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: RecordingPanel_module_default.hint,
-						children: emptyHint
-					}),
-					entries.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-						className: RecordingPanel_module_default.storedList,
-						role: "listbox",
-						"aria-label": translate("panel.storedMeetings"),
-						children: entries.map((entry) => {
-							const ingested = entry.ingested_transcript_version !== null && entry.ingested_transcript_version >= entry.transcript_version;
-							const date = storedDate(entry);
-							return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
-								type: "button",
-								role: "option",
-								"aria-selected": selected?.meeting_id === entry.meeting_id,
-								className: RecordingPanel_module_default.storedRow,
-								disabled: disabled || busy,
-								onClick: () => select(entry),
-								children: [
-									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-										className: RecordingPanel_module_default.storedTitle,
-										children: entry.title === "" ? translate("panel.storedUntitled") : entry.title
-									}),
-									date !== "" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-										className: RecordingPanel_module_default.storedMeta,
-										children: date
-									}),
-									ingested && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-										className: RecordingPanel_module_default.chip,
-										children: translate("panel.storedIngested")
-									})
-								]
-							}, entry.meeting_id);
-						})
-					}),
-					transcriptLoading && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: RecordingPanel_module_default.hint,
-						role: "status",
-						children: translate("panel.storedLoading")
-					}),
-					transcriptError !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: RecordingPanel_module_default.storedError,
-						role: "alert",
-						children: translate("panel.storedLoadFailed")
-					}),
-					ingestion?.outcome === "succeeded" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: RecordingPanel_module_default.hint,
-						role: "status",
-						children: translate("panel.ingested")
-					}),
-					failure !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: RecordingPanel_module_default.storedError,
-						role: "alert",
-						children: translate(ingestionFailureKey(failure))
-					}),
-					ingestion?.detail != null && ingestion.detail !== "" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: RecordingPanel_module_default.storedErrorDetail,
-						role: "status",
-						children: ingestion.detail
-					})
-				]
-			});
-		}
-		/**
-		* Optional renaming of the detected speaker labels for the exported file. The
-		* stored transcript keeps its labels; only the export applies the names.
-		*/
-		function SpeakerAttributionSection({ attribution, translate }) {
-			if (attribution === void 0 || attribution.labels.length === 0) return null;
-			const { failure, labels, names, saving, update } = attribution;
-			const duplicates = duplicateSpeakerNames(labels, names);
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", {
-				className: RecordingPanel_module_default.attribution,
-				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("summary", {
-						className: RecordingPanel_module_default.attributionSummary,
-						children: translate("panel.attribution")
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: RecordingPanel_module_default.hint,
-						children: translate("panel.attributionHint")
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-						className: RecordingPanel_module_default.attributionFields,
-						children: labels.map((label) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
-							className: RecordingPanel_module_default.attributionField,
-							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: RecordingPanel_module_default.attributionLabel,
-								children: label
-							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
-								className: RecordingPanel_module_default.attributionInput,
-								type: "text",
-								value: names[label] ?? "",
-								"aria-label": label,
-								placeholder: label,
-								maxLength: 60,
-								spellCheck: false,
-								onChange: (event) => update(label, event.target.value)
-							})]
-						}, label))
-					}),
-					duplicates.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: `${RecordingPanel_module_default.hint} ${RecordingPanel_module_default.warning}`,
-						role: "status",
-						children: translate("panel.attributionDuplicate", { names: duplicates.join(" · ") })
-					}),
-					saving && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: RecordingPanel_module_default.hint,
-						role: "status",
-						children: translate("panel.attributionSaving")
-					})
-				]
-			}), failure !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-				className: RecordingPanel_module_default.attributionError,
-				role: "alert",
-				children: translate(failure.action === "load" ? "panel.attributionLoadFailed" : "panel.attributionSaveFailed")
-			})] });
-		}
-		function FooterStatus({ translate, view }) {
-			const text = isRecordingActive(view) ? view?.draftStale ? translate("panel.draftStale") : freshness(view, translate) : view?.finalizationMs === null || view?.finalizationMs === void 0 ? translate("panel.previewHint") : translate("panel.finalization", { seconds: String(Math.round(view.finalizationMs / 100) / 10) });
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-				className: `${RecordingPanel_module_default.hint} ${view?.draftStale ? RecordingPanel_module_default.warning : ""}`,
-				children: text
-			});
-		}
-		function RecordingPanelView(props) {
-			const { translate } = props;
-			const codes = [...new Set([
-				props.failure,
-				props.view?.mic.errorCode,
-				props.view?.system.errorCode
-			].filter((code) => code != null))];
-			const noSignal = codes.length === 1 && codes[0] === "SYSTEM_AUDIO_NO_SIGNAL";
-			const failure = codes.length === 0 ? null : [...new Set(codes.map((code) => recordingErrorCopy(code, translate)))].join("\n");
-			const headerRef = (0, react.useRef)(null);
-			const [headerWidth, setHeaderWidth] = (0, react.useState)(0);
-			const compactWidth = Math.max(260, headerWidth);
-			const layout = useRecordingPanelLayout(compactWidth, Math.max(300, compactWidth));
-			(0, react.useEffect)(() => {
-				if (!layout.expanded || props.prepare === void 0) return;
-				const controller = new AbortController();
-				props.prepare(controller.signal).catch(() => void 0);
-				return () => controller.abort();
-			}, [layout.expanded, props.prepare]);
-			(0, react.useEffect)(() => {
-				const header = headerRef.current;
-				if (header === null) return void 0;
-				const measure = () => {
-					const children = Array.from(header.children);
-					setHeaderWidth(Math.ceil(children.reduce((total, child) => total + child.offsetWidth, 0) + Math.max(0, children.length - 1) * 4 + 10));
-				};
-				measure();
-				const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-				observer?.observe(header);
-				window.addEventListener("resize", measure);
-				return () => {
-					observer?.disconnect();
-					window.removeEventListener("resize", measure);
-				};
-			}, [failure, layout.expanded]);
-			const toggleLabel = translate(layout.expanded ? "panel.collapse" : "panel.expand");
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
-				className: RecordingPanel_module_default.panel,
-				"data-expanded": layout.expanded,
-				style: layout.style,
-				"aria-label": translate("panel.aria"),
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("header", {
-					className: RecordingPanel_module_default.header,
-					ref: headerRef,
-					children: [
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-							className: RecordingPanel_module_default.move,
-							"aria-label": translate("panel.move"),
-							...layout.move,
-							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: "grip" })
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingControls, {
-							...props,
-							canIngest: canIngest(props)
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { className: RecordingPanel_module_default.spacer }),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecognizerSelect, {
-							revision: props.settingsRevision,
-							settings: props.settings,
-							translate
-						}),
-						failure !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
-							label: failure,
-							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-								size: "sm",
-								className: `${RecordingPanel_module_default.errorControl} ${noSignal ? RecordingPanel_module_default.noSignal : ""}`,
-								"aria-label": failure,
-								icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconWarningOutlineRegular, {}),
-								onClick: () => !layout.expanded && layout.toggle()
-							})
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-							className: RecordingPanel_module_default.toggle,
-							"aria-label": toggleLabel,
-							"aria-expanded": layout.expanded,
-							onClick: layout.toggle,
-							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: layout.expanded ? "collapse" : "expand" })
-						})
-					]
-				}), layout.expanded && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-					className: RecordingPanel_module_default.body,
-					children: [
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingStatus, { ...props }),
-						failure !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-							className: `${RecordingPanel_module_default.error} ${noSignal ? RecordingPanel_module_default.noSignal : ""}`,
-							role: "alert",
-							children: failure
-						}),
-						codes.some((code) => /^[A-Z][A-Z0-9_]{0,99}$/.test(code)) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("summary", { children: translate("panel.error.details") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", { children: codes.filter((code) => /^[A-Z][A-Z0-9_]{0,99}$/.test(code)).join(" · ") })] }),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Preview, { ...props }),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(SpeakerAttributionSection, {
-							attribution: props.attribution,
-							translate
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(StoredMeetingsSection, { ...props })
-					]
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("footer", {
-					className: RecordingPanel_module_default.footer,
-					children: [
-						props.exportNotice != null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: RecordingPanel_module_default.hint,
-							children: props.exportNotice
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(FooterStatus, { ...props }),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
-							label: translate("panel.exportHint"),
-							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-								size: "sm",
-								className: RecordingPanel_module_default.utility,
-								"aria-label": props.pendingAction === "export" ? translate("panel.exporting") : translate("panel.export"),
-								icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: "export" }),
-								"aria-busy": props.pendingAction === "export",
-								disabled: props.exportTranscript === void 0 || props.pending || props.view?.transcriptVersion == null,
-								onClick: (event) => void props.exportTranscript?.(event.altKey)
-							})
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
-							label: translate("panel.reset"),
-							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-								size: "sm",
-								className: RecordingPanel_module_default.utility,
-								"aria-label": translate("panel.reset"),
-								icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconRefreshOutlineRegular, {}),
-								onClick: layout.reset
-							})
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-							className: RecordingPanel_module_default.resize,
-							"aria-label": translate("panel.resize"),
-							...layout.resize,
-							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: "resize" })
-						})
-					]
-				})] })]
-			});
-		}
-		//#endregion
-		//#region src/client/recording-rpc-client.ts
-		function speakerNameMap(value) {
-			const names = {};
-			for (const [label, name] of Object.entries(record(value))) {
-				if (label === "" || typeof name !== "string" || name === "") throw new Error("INVALID_RESPONSE");
-				names[label] = name;
-			}
-			return names;
-		}
-		const UUID_PATTERN$1 = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-		/** One row of the panel's stored-meeting list. */
-		function storedMeeting(value) {
-			const item = record(value);
-			exact(item, [
-				"meeting_id",
-				"title",
-				"started_at",
-				"duration_ms",
-				"transcript_version",
-				"status",
-				"ingested_transcript_version"
-			]);
-			if (typeof item.meeting_id !== "string" || !UUID_PATTERN$1.test(item.meeting_id)) throw new Error("INVALID_RESPONSE");
-			if (typeof item.title !== "string") throw new Error("INVALID_RESPONSE");
-			if (item.status !== "completed" && item.status !== "partial") throw new Error("INVALID_RESPONSE");
-			const ingested = item.ingested_transcript_version;
-			return {
-				meeting_id: item.meeting_id,
-				title: item.title,
-				started_at: nullableString(item.started_at),
-				duration_ms: item.duration_ms === null ? null : nonnegativeInteger(item.duration_ms),
-				transcript_version: nonnegativeInteger(item.transcript_version),
-				status: item.status,
-				ingested_transcript_version: ingested === null ? null : nonnegativeInteger(ingested)
-			};
-		}
-		function okfIngestValue(value) {
-			const item = record(value);
-			exact(item, [
-				"job_id",
-				"state",
-				"transcript_version",
-				"error_code",
-				"message"
-			]);
-			const state = item.state;
-			if (state !== "idle" && state !== "running" && state !== "succeeded" && state !== "failed") throw new Error("INVALID_RESPONSE");
-			return {
-				job_id: nullableString(item.job_id),
-				state,
-				transcript_version: item.transcript_version === null ? null : nonnegativeInteger(item.transcript_version),
-				error_code: nullableString(item.error_code),
-				message: nullableString(item.message)
-			};
-		}
-		function storedMeetingsSyncValue(value) {
-			const item = record(value);
-			exact(item, ["removed", "kept"]);
-			return {
-				removed: nonnegativeInteger(item.removed),
-				kept: nonnegativeInteger(item.kept)
-			};
-		}
-		function record(value) {
-			if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("INVALID_RESPONSE");
-			return value;
-		}
-		function exact(value, keys) {
-			if (Object.keys(value).length !== keys.length || keys.some((key) => !Object.hasOwn(value, key))) throw new Error("INVALID_RESPONSE");
-		}
-		function nullableString(value) {
-			if (value === null || typeof value === "string") return value;
-			throw new Error("INVALID_RESPONSE");
-		}
-		function nonnegativeInteger(value) {
-			if (Number.isSafeInteger(value) && Number(value) >= 0) return Number(value);
-			throw new Error("INVALID_RESPONSE");
-		}
-		function nullableNonnegativeInteger(value) {
-			return value === null ? null : nonnegativeInteger(value);
-		}
-		function timestamp(value) {
-			if (typeof value !== "string" || new Date(value).toISOString() !== value) throw new Error("INVALID_RESPONSE");
-			return value;
-		}
-		function nullableTimestamp(value) {
-			return value === null ? null : timestamp(value);
-		}
-		function phase(value) {
-			if ([
-				"starting",
-				"recording",
-				"finalizing",
-				"completed",
-				"empty",
-				"partial",
-				"failed",
-				"cancelled"
-			].includes(value)) return value;
-			throw new Error("INVALID_RESPONSE");
-		}
-		function referencePhase(value) {
-			return value === "processing" ? value : phase(value);
-		}
-		function resultStatus(value) {
-			if (value === null || value === "completed" || value === "empty" || value === "partial") return value;
-			throw new Error("INVALID_RESPONSE");
-		}
-		function track(value) {
-			const item = record(value);
-			exact(item, [
-				"errorCode",
-				"requested",
-				"state"
-			]);
-			if (typeof item.requested !== "boolean" || item.state !== "off" && item.state !== "on" && item.state !== "failed") throw new Error("INVALID_RESPONSE");
-			return {
-				errorCode: nullableString(item.errorCode),
-				requested: item.requested,
-				state: item.state
-			};
-		}
-		function parseRecordingRpcView(value) {
-			const item = record(value);
-			exact(item, [
-				"meetingId",
-				"jobId",
-				"phase",
-				"mic",
-				"system",
-				"draftRevision",
-				"draftStale",
-				"latestAudioAtMs",
-				"latestDraftAtMs",
-				"recordingStartedAtMs",
-				"recordingEndedAtMs",
-				"recordingElapsedMs",
-				"durationMs",
-				"transcriptVersion",
-				"resultStatus",
-				"finalizationMs",
-				"errorCode"
-			]);
-			if (typeof item.meetingId !== "string" || !UUID_PATTERN$1.test(item.meetingId) || typeof item.jobId !== "string" || typeof item.draftStale !== "boolean") throw new Error("INVALID_RESPONSE");
-			const recordingStartedAtMs = nullableNonnegativeInteger(item.recordingStartedAtMs);
-			const recordingEndedAtMs = nullableNonnegativeInteger(item.recordingEndedAtMs);
-			const recordingElapsedMs = nullableNonnegativeInteger(item.recordingElapsedMs);
-			if (recordingStartedAtMs === null && recordingElapsedMs !== null || recordingEndedAtMs !== null && (recordingStartedAtMs === null || recordingEndedAtMs < recordingStartedAtMs || recordingElapsedMs !== recordingEndedAtMs - recordingStartedAtMs)) throw new Error("INVALID_RESPONSE");
-			return {
-				meetingId: item.meetingId,
-				jobId: item.jobId,
-				phase: phase(item.phase),
-				mic: track(item.mic),
-				system: track(item.system),
-				draftRevision: nonnegativeInteger(item.draftRevision),
-				draftStale: item.draftStale,
-				latestAudioAtMs: nullableNonnegativeInteger(item.latestAudioAtMs),
-				latestDraftAtMs: nullableNonnegativeInteger(item.latestDraftAtMs),
-				recordingStartedAtMs,
-				recordingEndedAtMs,
-				recordingElapsedMs,
-				durationMs: nullableNonnegativeInteger(item.durationMs),
-				transcriptVersion: nullableNonnegativeInteger(item.transcriptVersion),
-				resultStatus: resultStatus(item.resultStatus),
-				finalizationMs: nullableNonnegativeInteger(item.finalizationMs),
-				errorCode: nullableString(item.errorCode)
-			};
-		}
-		function segment(value) {
-			const item = record(value);
-			exact(item, [
-				"seq",
-				"startMs",
-				"endMs",
-				"speakerLabel",
-				"text"
-			]);
-			if (typeof item.text !== "string") throw new Error("INVALID_RESPONSE");
-			const seq = nonnegativeInteger(item.seq);
-			const startMs = nonnegativeInteger(item.startMs);
-			const endMs = nonnegativeInteger(item.endMs);
-			if (endMs < startMs) throw new Error("INVALID_RESPONSE");
-			return {
-				seq,
-				startMs,
-				endMs,
-				speakerLabel: nullableString(item.speakerLabel),
-				text: item.text
-			};
-		}
-		function parseState(value) {
-			const item = record(value);
-			exact(item, [
-				"recording",
-				"preview",
-				"hasRecordingHistory"
-			]);
-			if (typeof item.hasRecordingHistory !== "boolean") throw new Error("INVALID_RESPONSE");
-			if (!Array.isArray(item.preview)) throw new Error("INVALID_RESPONSE");
-			return {
-				recording: item.recording === null ? null : parseRecordingRpcView(item.recording),
-				hasRecordingHistory: item.hasRecordingHistory,
-				preview: item.preview.map(segment)
-			};
-		}
-		function referenceCandidate(value) {
-			const item = record(value);
-			exact(item, [
-				"meeting_id",
-				"label",
-				"origin",
-				"phase",
-				"started_at",
-				"created_at",
-				"recording_elapsed_ms",
-				"duration_ms"
-			]);
-			if (typeof item.meeting_id !== "string" || !UUID_PATTERN$1.test(item.meeting_id) || typeof item.label !== "string" || item.label.length < 1 || item.label.length > 255 || item.origin !== "import" && item.origin !== "recording") throw new Error("INVALID_RESPONSE");
-			return {
-				meeting_id: item.meeting_id,
-				label: item.label,
-				origin: item.origin,
-				phase: referencePhase(item.phase),
-				started_at: nullableTimestamp(item.started_at),
-				created_at: timestamp(item.created_at),
-				recording_elapsed_ms: nullableNonnegativeInteger(item.recording_elapsed_ms),
-				duration_ms: nullableNonnegativeInteger(item.duration_ms)
-			};
-		}
-		function referenceCandidates(value) {
-			if (!Array.isArray(value) || value.length > 20) throw new Error("INVALID_RESPONSE");
-			return value.map(referenceCandidate);
-		}
-		function transcriptExportValue(value) {
-			const item = record(value);
-			exact(item, [
-				"bytes",
-				"format",
-				"meeting_id",
-				"output_path",
-				"segment_count",
-				"transcript_version"
-			]);
-			if (typeof item.meeting_id !== "string" || !UUID_PATTERN$1.test(item.meeting_id) || typeof item.output_path !== "string" || !item.output_path.startsWith("/") || item.format !== "md" && item.format !== "txt" && item.format !== "srt" && item.format !== "vtt") throw new Error("INVALID_RESPONSE");
-			return {
-				bytes: nonnegativeInteger(item.bytes),
-				format: item.format,
-				meeting_id: item.meeting_id,
-				output_path: item.output_path,
-				segment_count: nonnegativeInteger(item.segment_count),
-				transcript_version: nonnegativeInteger(item.transcript_version)
-			};
-		}
-		function audioDevice(value) {
-			const item = record(value);
-			exact(item, [
-				"uid",
-				"name",
-				"input_channels",
-				"output_channels",
-				"default_input",
-				"default_output"
-			]);
-			if (typeof item.uid !== "string" || item.uid.length === 0 || typeof item.name !== "string" || item.name.length === 0 || typeof item.default_input !== "boolean" || typeof item.default_output !== "boolean") throw new Error("INVALID_RESPONSE");
-			return {
-				uid: item.uid,
-				name: item.name,
-				input_channels: nonnegativeInteger(item.input_channels),
-				output_channels: nonnegativeInteger(item.output_channels),
-				default_input: item.default_input,
-				default_output: item.default_output
-			};
-		}
-		function audioDeviceInventory(value) {
-			const item = record(value);
-			exact(item, [
-				"default_input_uid",
-				"default_output_uid",
-				"devices"
-			]);
-			if (!Array.isArray(item.devices)) throw new Error("INVALID_RESPONSE");
-			return {
-				default_input_uid: nullableString(item.default_input_uid),
-				default_output_uid: nullableString(item.default_output_uid),
-				devices: item.devices.map(audioDevice)
-			};
-		}
-		async function call(rpc, endpoint, payload, signal) {
-			const result = await callRecordingRpc(rpc, endpoint, payload, signal);
-			if (!result.ok) throw new Error(result.error.message);
-			return result.value;
-		}
-		var RecordingRpcClient = class {
-			constructor(rpc) {
-				this.rpc = rpc;
-			}
-			async prepareModels(signal) {
-				if (await call(this.rpc, "models/prepare", {}, signal) !== null) throw new Error("INVALID_RESPONSE");
-			}
-			async state(signal) {
-				return parseState(await call(this.rpc, "state", {}, signal));
-			}
-			async referenceCandidates(payload, signal) {
-				return referenceCandidates(await call(this.rpc, "references/candidates", payload, signal));
-			}
-			async resolveMeetingReference(payload, signal) {
-				return referenceCandidate(await call(this.rpc, "references/resolve", payload, signal));
-			}
-			async control(payload, signal) {
-				return parseRecordingRpcView(await call(this.rpc, "control", payload, signal));
-			}
-			async exportTranscript(payload, signal) {
-				return transcriptExportValue(await call(this.rpc, "transcripts/export", payload, signal));
-			}
-			/** Speaker label to display name for one meeting; unnamed labels are absent. */
-			async speakerNames(payload, signal) {
-				const value = record(await call(this.rpc, "transcripts/speaker-names", payload, signal));
-				exact(value, ["speaker_names"]);
-				return { speaker_names: speakerNameMap(value.speaker_names) };
-			}
-			/** Replaces the stored attribution for one meeting; an empty map clears it. */
-			async saveSpeakerNames(payload, signal) {
-				const value = record(await call(this.rpc, "transcripts/save-speaker-names", payload, signal));
-				exact(value, ["speaker_names"]);
-				return { speaker_names: speakerNameMap(value.speaker_names) };
-			}
-			/** Stored meetings the panel can load into its draft view, newest first. */
-			async listMeetings(limit, signal) {
-				const value = record(await call(this.rpc, "meetings/list", limit === void 0 ? {} : { limit }, signal));
-				exact(value, ["items"]);
-				if (!Array.isArray(value.items)) throw new Error("INVALID_RESPONSE");
-				return value.items.map(storedMeeting);
-			}
-			/** Committed transcript of one stored meeting, for the draft view. */
-			async meetingTranscript(payload, signal) {
-				const value = record(await call(this.rpc, "meetings/transcript", payload, signal));
-				exact(value, [
-					"meeting_id",
-					"title",
-					"transcript_version",
-					"duration_ms",
-					"segments"
-				]);
-				if (typeof value.meeting_id !== "string" || !UUID_PATTERN$1.test(value.meeting_id)) throw new Error("INVALID_RESPONSE");
-				if (typeof value.title !== "string") throw new Error("INVALID_RESPONSE");
-				if (!Array.isArray(value.segments)) throw new Error("INVALID_RESPONSE");
-				return {
-					meeting_id: value.meeting_id,
-					title: value.title,
-					transcript_version: nonnegativeInteger(value.transcript_version),
-					duration_ms: value.duration_ms === null ? null : nonnegativeInteger(value.duration_ms),
-					segments: value.segments.map(segment)
-				};
-			}
-			/** Starts one ingestion run for a stored meeting. */
-			async ingestMeeting(payload, signal) {
-				return okfIngestValue(await call(this.rpc, "okf/ingest", payload, signal));
-			}
-			/** Reads the current or last ingestion attempt for one stored meeting. */
-			async ingestionStatus(payload, signal) {
-				return okfIngestValue(await call(this.rpc, "okf/ingest/status", payload, signal));
-			}
-			/** Counts, or removes, the stored meetings the OKF folder does not hold. */
-			async syncMeetings(payload, signal) {
-				return storedMeetingsSyncValue(await call(this.rpc, "meetings/sync", payload, signal));
-			}
-			/** Lists CoreAudio devices through the signed helper. */
-			async listDevices(signal) {
-				return audioDeviceInventory(await call(this.rpc, "devices/list", {}, signal));
-			}
-			/** Resolves the folder the user picked, or null when the dialog was cancelled. */
-			async chooseTranscriptDirectory(signal) {
-				const value = await call(this.rpc, "transcripts/choose-directory", {}, signal);
-				if (value === null) return null;
-				if (typeof value !== "string" || !value.startsWith("/")) throw new Error("INVALID_RESPONSE");
-				return value;
-			}
-			/** Resolves the Open knowledge base folder the user picked, or null when cancelled. */
-			async chooseOkfDirectory(signal) {
-				const value = await call(this.rpc, "okf/choose-directory", {}, signal);
-				if (value === null) return null;
-				if (typeof value !== "string" || !value.startsWith("/")) throw new Error("INVALID_RESPONSE");
-				return value;
-			}
-		};
-		//#endregion
-		//#region src/client/use-stored-meetings.ts
-		/** Poll cadence while the host works on an ingestion. */
-		const INGEST_POLL_MS = 2e3;
-		function pause(ms, signal) {
-			return new Promise((resolve) => {
-				if (signal.aborted) {
-					resolve();
-					return;
-				}
-				let timer;
-				const onAbort = () => {
-					clearTimeout(timer);
-					resolve();
-				};
-				timer = setTimeout(() => {
-					signal.removeEventListener("abort", onAbort);
-					resolve();
-				}, ms);
-				signal.addEventListener("abort", onAbort, { once: true });
-			});
-		}
-		function errorCode$1(cause) {
-			if (cause instanceof Error) return cause.message;
-			return typeof cause === "string" ? cause : null;
-		}
-		/**
-		* Only the categories the panel can explain are kept; the raw message may name
-		* a folder, a transcript or an internal failure and must never reach the UI.
-		* A failed RPC wraps the host code inside its message, so match on containment.
-		*/
-		function ingestionFailure(code) {
-			if (code === null) return "unavailable";
-			if (code.includes("OKF_NOT_CONFIGURED")) return "notConfigured";
-			if (code.includes("OKF_BUSY")) return "busy";
-			if (code.includes("OKF_NO_MODEL")) return "noModel";
-			if (code.includes("OKF_NO_TRANSCRIPT")) return "noTranscript";
-			return "unavailable";
-		}
-		/** Maps a sync refusal to the one sentence the panel can show. */
-		function syncFailure(code) {
-			if (code !== null && code.includes("OKF_NOT_CONFIGURED")) return "notConfigured";
-			if (code !== null && code.includes("OKF_INVALID_DIRECTORY")) return "missingFolder";
-			return "failed";
-		}
-		/**
-		* Starts one user-driven ingestion and polls its attempt until it settles.
-		* The poll is bounded; a timeout shows the same short retry message as a
-		* failure instead of leaving the button spinning forever.
-		*/
-		function useMeetingIngestion(options) {
-			const { client, meetingId, mounted, onIngested } = options;
-			const [running, setRunning] = (0, react.useState)(false);
-			const [outcome, setOutcome] = (0, react.useState)(null);
-			const [failure, setFailure] = (0, react.useState)(null);
-			const [detail, setDetail] = (0, react.useState)(null);
-			const active = (0, react.useRef)(null);
-			const generation = (0, react.useRef)(0);
-			(0, react.useEffect)(() => {
-				setOutcome(null);
-				setFailure(null);
-				setDetail(null);
-				return () => {
-					generation.current += 1;
-					active.current?.abort();
-					setRunning(false);
-				};
-			}, [meetingId]);
-			return {
-				running,
-				outcome,
-				failure,
-				detail,
-				start: (0, react.useCallback)(() => {
-					if (meetingId === null) return;
-					const controller = new AbortController();
-					active.current?.abort();
-					active.current = controller;
-					const request = ++generation.current;
-					setRunning(true);
-					setOutcome(null);
-					setFailure(null);
-					setDetail(null);
-					(async () => {
-						let status;
-						try {
-							status = await client.ingestMeeting({ meeting_id: meetingId }, controller.signal);
-							for (let attempt = 0; status.state !== "succeeded" && status.state !== "failed" && attempt < 150; attempt += 1) {
-								await pause(INGEST_POLL_MS, controller.signal);
-								if (controller.signal.aborted || !mounted.current) return;
-								status = await client.ingestionStatus({ meeting_id: meetingId }, controller.signal);
-							}
-						} catch (cause) {
-							if (controller.signal.aborted || !mounted.current || generation.current !== request) return;
-							setRunning(false);
-							setFailure(ingestionFailure(errorCode$1(cause)));
-							setDetail(cause instanceof Error ? cause.message : null);
-							setOutcome("failed");
-							return;
-						}
-						if (controller.signal.aborted || !mounted.current || generation.current !== request) return;
-						setRunning(false);
-						if (status.state === "succeeded") {
-							setOutcome("succeeded");
-							onIngested?.(meetingId);
-							return;
-						}
-						setFailure(status.state === "failed" ? ingestionFailure(status.error_code) : "timeout");
-						setDetail(status.state === "failed" ? status.message : null);
-						setOutcome("failed");
-					})();
-				}, [
-					client,
-					meetingId,
-					mounted,
-					onIngested
-				])
-			};
-		}
-		/**
-		* Lists committed meetings and loads one committed transcript on demand. A
-		* live recording clears the selection so the draft area always follows it.
-		*/
-		function useStoredMeetings(options) {
-			const { active, client, mounted } = options;
-			const [entries, setEntries] = (0, react.useState)([]);
-			const [loading, setLoading] = (0, react.useState)(true);
-			const [error, setError] = (0, react.useState)(null);
-			const [reloadToken, setReloadToken] = (0, react.useState)(0);
-			const [selected, setSelected] = (0, react.useState)(null);
-			const [transcript, setTranscript] = (0, react.useState)(null);
-			const [transcriptLoading, setTranscriptLoading] = (0, react.useState)(false);
-			const [transcriptError, setTranscriptError] = (0, react.useState)(null);
-			const [selectionAttempt, setSelectionAttempt] = (0, react.useState)(0);
-			(0, react.useEffect)(() => {
-				const controller = new AbortController();
-				setLoading(true);
-				client.listMeetings(void 0, controller.signal).then((items) => {
-					if (!mounted.current || controller.signal.aborted) return;
-					setEntries(items);
-					setError(null);
-					setLoading(false);
-				}).catch(() => {
-					if (!mounted.current || controller.signal.aborted) return;
-					setError("LOAD_FAILED");
-					setLoading(false);
-				});
-				return () => controller.abort();
-			}, [
-				client,
-				mounted,
-				reloadToken
-			]);
-			const wasActive = (0, react.useRef)(false);
-			(0, react.useEffect)(() => {
-				if (active) {
-					setSelected(null);
-					wasActive.current = true;
-					return;
-				}
-				if (wasActive.current) {
-					wasActive.current = false;
-					setReloadToken((token) => token + 1);
-				}
-			}, [active]);
-			(0, react.useEffect)(() => {
-				if (selected === null) {
-					setTranscript(null);
-					setTranscriptLoading(false);
-					setTranscriptError(null);
-					return;
-				}
-				const controller = new AbortController();
-				setTranscript(null);
-				setTranscriptError(null);
-				setTranscriptLoading(true);
-				client.meetingTranscript({ meeting_id: selected.meeting_id }, controller.signal).then((value) => {
-					if (!mounted.current || controller.signal.aborted) return;
-					setTranscript(value);
-					setTranscriptLoading(false);
-				}).catch(() => {
-					if (!mounted.current || controller.signal.aborted) return;
-					setTranscriptError("LOAD_FAILED");
-					setTranscriptLoading(false);
-				});
-				return () => controller.abort();
-			}, [
-				client,
-				mounted,
-				selected,
-				selectionAttempt
-			]);
-			const select = (0, react.useCallback)((entry) => {
-				setSelected(entry);
-				setSelectionAttempt((attempt) => attempt + 1);
-			}, []);
-			const clear = (0, react.useCallback)(() => setSelected(null), []);
-			const reload = (0, react.useCallback)(() => setReloadToken((token) => token + 1), []);
-			const [syncPending, setSyncPending] = (0, react.useState)(null);
-			const [syncBusy, setSyncBusy] = (0, react.useState)(false);
-			const [syncProblem, setSyncProblem] = (0, react.useState)(null);
-			const [syncRemoved, setSyncRemoved] = (0, react.useState)(null);
-			const syncController = (0, react.useRef)(null);
-			(0, react.useEffect)(() => () => syncController.current?.abort(), []);
-			const runSync = (0, react.useCallback)((apply) => {
-				syncController.current?.abort();
-				const controller = new AbortController();
-				syncController.current = controller;
-				setSyncBusy(true);
-				setSyncProblem(null);
-				if (apply) setSyncRemoved(null);
-				client.syncMeetings({ apply }, controller.signal).then((result) => {
-					if (!mounted.current || controller.signal.aborted) return;
-					setSyncBusy(false);
-					if (apply) {
-						setSyncPending(null);
-						setSyncRemoved(result.removed);
-						setSelected(null);
-						setReloadToken((token) => token + 1);
-						return;
-					}
-					setSyncPending(result.removed);
-				}).catch((cause) => {
-					if (!mounted.current || controller.signal.aborted) return;
-					setSyncBusy(false);
-					setSyncPending(null);
-					setSyncProblem(syncFailure(errorCode$1(cause)));
-				});
-			}, [client, mounted]);
-			return {
-				entries,
-				loading,
-				error,
-				selected,
-				transcript,
-				transcriptLoading,
-				transcriptError,
-				disabled: active,
-				select,
-				clear,
-				reload,
-				sync: {
-					pending: syncPending,
-					busy: syncBusy,
-					failure: syncProblem,
-					removed: syncRemoved,
-					request: (0, react.useCallback)(() => runSync(false), [runSync]),
-					confirm: (0, react.useCallback)(() => runSync(true), [runSync]),
-					cancel: (0, react.useCallback)(() => {
-						syncController.current?.abort();
-						setSyncBusy(false);
-						setSyncPending(null);
-					}, [])
-				}
-			};
-		}
-		//#endregion
-		//#region src/client/RecordingPanel.tsx
-		function recordOrEmpty(value) {
-			return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
-		}
-		const POLL_MS = 2e3;
-		const SPEAKER_SAVE_DELAY_MS = 400;
-		function trackError(view) {
-			if (view?.mic.errorCode !== null && view?.mic.errorCode !== void 0) return view.mic.errorCode;
-			if (view?.system.errorCode !== null && view?.system.errorCode !== void 0) return view.system.errorCode;
-			return view?.errorCode ?? null;
-		}
-		function useRecordingSnapshot(client, references) {
-			const mounted = (0, react.useRef)(true);
-			const [view, setView] = (0, react.useState)(null);
-			const [hasRecordingHistory, setHasRecordingHistory] = (0, react.useState)(false);
-			const [preview, setPreview] = (0, react.useState)([]);
-			const [error, setError] = (0, react.useState)(null);
-			const [readError, setReadError] = (0, react.useState)(null);
-			const latestRefresh = (0, react.useRef)(0);
-			const refresh = (0, react.useCallback)(async (signal) => {
-				const request = ++latestRefresh.current;
-				const state = await client.state(signal);
-				if (!mounted.current || request !== latestRefresh.current) return;
-				setReadError(null);
-				setView(state.recording);
-				setPreview(state.preview);
-				setHasRecordingHistory(state.hasRecordingHistory);
-				references.observeRecording(state.recording);
-			}, [client, references]);
-			(0, react.useEffect)(() => {
-				mounted.current = true;
-				const controller = new AbortController();
-				const tick = () => void refresh(controller.signal).catch((cause) => {
-					if (mounted.current && !controller.signal.aborted) setReadError(cause instanceof Error ? cause.message : "ENGINE_FAILURE");
-				});
-				tick();
-				const timer = setInterval(tick, POLL_MS);
-				return () => {
-					mounted.current = false;
-					controller.abort();
-					clearInterval(timer);
-				};
-			}, [refresh]);
-			return {
-				error: error ?? readError,
-				hasRecordingHistory,
-				mounted,
-				preview,
-				refresh,
-				setError,
-				setView,
-				view
-			};
-		}
-		function useRecordingControl(options) {
-			const generation = (0, react.useRef)(0);
-			return (0, react.useCallback)(async (payload) => {
-				const request = ++generation.current;
-				let settled = false;
-				const { client, currentSessionId, mounted, references, refresh } = options;
-				const startSessionId = payload.action === "start" ? currentSessionId() : void 0;
-				options.setPending(payload.action);
-				options.setError(null);
-				try {
-					const next = await client.control(payload);
-					if (!mounted.current) return;
-					options.setView(next);
-					options.setPending(null);
-					settled = true;
-					if (payload.action === "start") await references.recordingStarted(next, startSessionId);
-					else references.observeRecording(next);
-					await refresh();
-				} catch (cause) {
-					if (mounted.current && generation.current === request) options.setError(cause instanceof Error ? cause.message : "ENGINE_FAILURE");
-				} finally {
-					if (mounted.current && !settled && generation.current === request) options.setPending(null);
-				}
-			}, [options]);
-		}
-		function useJoinReference(options) {
-			return (0, react.useCallback)(async () => {
-				options.setPending("join");
-				options.setError(null);
-				try {
-					await options.references.join(options.view);
-				} catch (cause) {
-					if (options.mounted.current) {
-						const code = cause instanceof Error ? cause.message : "ENGINE_FAILURE";
-						options.setError(code === "NO_SESSION_AVAILABLE" ? options.translate("panel.noSession") : code);
-					}
-				} finally {
-					if (options.mounted.current) options.setPending(null);
-				}
-			}, [options]);
-		}
-		function errorCode(cause) {
-			return cause instanceof Error ? cause.message : "ENGINE_FAILURE";
-		}
-		function sameSpeakerNames(left, right) {
-			const keys = Object.keys(left);
-			return keys.length === Object.keys(right).length && keys.every((key) => left[key] === right[key]);
-		}
-		/** Distinct speaker labels of the visible draft, in first-appearance order. */
-		function speakerLabels(preview) {
-			const seen = /* @__PURE__ */ new Set();
-			const labels = [];
-			for (const segment of preview) {
-				const label = segment.speakerLabel;
-				if (label === null || label === "" || seen.has(label)) continue;
-				seen.add(label);
-				labels.push(label);
-			}
-			return labels;
-		}
-		/**
-		* A stored name wins over the local text unless the local text is an unsaved
-		* edit, so a reload triggered by new segments cannot discard typing.
-		*/
-		function mergeStoredSpeakerNames(stored, local, saved, labels) {
-			const merged = {};
-			for (const label of labels) {
-				const current = local[label] ?? "";
-				const value = current !== "" && normalizeSpeakerName(current) !== (saved[label] ?? "") ? current : stored[label] ?? "";
-				if (value !== "") merged[label] = value;
-			}
-			return merged;
-		}
-		/**
-		* Keeps the names typed for the current draft in sync with the stored
-		* attribution: loads on a new meeting or new labels and saves edits after a
-		* short pause, so typing does not produce one request per keystroke.
-		*/
-		function useSpeakerAttribution(options) {
-			const { client, labels, meetingId, mounted } = options;
-			const labelsKey = labels.join("\0");
-			const loadKey = meetingId === null ? null : `${meetingId}\u0000${labelsKey}`;
-			const [names, setNames] = (0, react.useState)({});
-			const [saving, setSaving] = (0, react.useState)(false);
-			const [failure, setFailure] = (0, react.useState)(null);
-			const [readyKey, setReadyKey] = (0, react.useState)(null);
-			const lastSaved = (0, react.useRef)({});
-			const lastMeetingId = (0, react.useRef)(null);
-			(0, react.useEffect)(() => {
-				if (meetingId === null || loadKey === null) {
-					lastMeetingId.current = null;
-					lastSaved.current = {};
-					setNames({});
-					setSaving(false);
-					setFailure(null);
-					setReadyKey(null);
-					return;
-				}
-				const controller = new AbortController();
-				if (lastMeetingId.current !== meetingId) {
-					lastMeetingId.current = meetingId;
-					lastSaved.current = {};
-					setNames({});
-				}
-				setReadyKey(null);
-				client.speakerNames({ meeting_id: meetingId }, controller.signal).then((result) => {
-					if (!mounted.current || controller.signal.aborted) return;
-					const previous = lastSaved.current;
-					lastSaved.current = assignedSpeakerNames(labels, result.speaker_names);
-					setNames((current) => mergeStoredSpeakerNames(result.speaker_names, current, previous, labels));
-					setFailure(null);
-					setReadyKey(loadKey);
-				}).catch((cause) => {
-					if (!mounted.current || controller.signal.aborted) return;
-					setFailure({
-						action: "load",
-						code: errorCode(cause)
-					});
-					setReadyKey(loadKey);
-				});
-				return () => controller.abort();
-			}, [
-				client,
-				labelsKey,
-				loadKey,
-				meetingId,
-				mounted
-			]);
-			const assigned = (0, react.useMemo)(() => assignedSpeakerNames(labels, names), [labelsKey, names]);
-			(0, react.useEffect)(() => {
-				if (meetingId === null || loadKey === null || readyKey !== loadKey) return void 0;
-				if (sameSpeakerNames(assigned, lastSaved.current)) return void 0;
-				const controller = new AbortController();
-				setFailure((current) => current?.action === "save" ? null : current);
-				const timer = setTimeout(() => {
-					if (!mounted.current || controller.signal.aborted) return;
-					setSaving(true);
-					client.saveSpeakerNames({
-						meeting_id: meetingId,
-						speaker_names: assigned
-					}, controller.signal).then((result) => {
-						if (!mounted.current || controller.signal.aborted) return;
-						lastSaved.current = assignedSpeakerNames(labels, result.speaker_names);
-						setSaving(false);
-						setFailure(null);
-					}).catch((cause) => {
-						if (!mounted.current || controller.signal.aborted) return;
-						setSaving(false);
-						setFailure({
-							action: "save",
-							code: errorCode(cause)
-						});
-					});
-				}, SPEAKER_SAVE_DELAY_MS);
-				return () => {
-					clearTimeout(timer);
-					controller.abort();
-					if (mounted.current) setSaving(false);
-				};
-			}, [
-				assigned,
-				client,
-				loadKey,
-				meetingId,
-				mounted,
-				readyKey
-			]);
-			const pendingSave = (0, react.useRef)(null);
-			pendingSave.current = meetingId === null || readyKey !== loadKey ? null : {
-				meetingId,
-				names: assigned
-			};
-			(0, react.useEffect)(() => () => {
-				const pending = pendingSave.current;
-				if (pending === null || sameSpeakerNames(pending.names, lastSaved.current)) return;
-				client.saveSpeakerNames({
-					meeting_id: pending.meetingId,
-					speaker_names: pending.names
-				}).catch(() => void 0);
-			}, [client]);
-			return {
-				labels,
-				names,
-				saving,
-				failure,
-				update: (0, react.useCallback)((label, name) => {
-					setNames((current) => {
-						const next = { ...current };
-						if (name === "") delete next[label];
-						else next[label] = name;
-						return next;
-					});
-				}, [])
-			};
-		}
-		/**
-		* Exports the committed Markdown transcript. The configured folder is used by
-		* default; modifier-click asks for a folder and remembers it, so the first
-		* export also configures the plugin setting. Renamed speakers are sent along,
-		* and an untouched map leaves the payload exactly as before.
-		*/
-		function useTranscriptExport(options) {
-			return (0, react.useCallback)(async (choose) => {
-				const view = options.view;
-				if (view === null) return;
-				const speakerNames = assignedSpeakerNames(options.labels, options.speakerNames);
-				options.setPending("export");
-				options.setError(null);
-				options.setNotice(null);
-				try {
-					const result = await options.client.exportTranscript({
-						destination: choose ? "choose" : "default",
-						format: "md",
-						include_speakers: true,
-						include_timestamps: true,
-						meeting_id: view.meetingId,
-						...Object.keys(speakerNames).length === 0 ? {} : { speaker_names: speakerNames }
-					});
-					if (!options.mounted.current) return;
-					options.setNotice(options.translate("panel.exportSaved", { path: result.output_path }));
-				} catch (cause) {
-					if (!options.mounted.current) return;
-					const code = cause instanceof Error ? cause.message : "ENGINE_FAILURE";
-					options.setError(code);
-				} finally {
-					if (options.mounted.current) options.setPending(null);
-				}
-			}, [options]);
-		}
-		function RecordingPanel(props) {
-			const { currentSessionId, locale, references, rpc, settings, translate } = props;
-			(0, react.useSyncExternalStore)((listener) => locale.subscribe(listener), () => locale.getSnapshot());
-			const client = (0, react.useMemo)(() => new RecordingRpcClient(rpc), [rpc]);
-			const snapshot = useRecordingSnapshot(client, references);
-			const prepare = (0, react.useCallback)((signal) => client.prepareModels(signal), [client]);
-			const [pendingAction, setPending] = (0, react.useState)(null);
-			const [exportNotice, setExportNotice] = (0, react.useState)(null);
-			(0, react.useEffect)(() => {
-				if (pendingAction !== "stop") return;
-				const controller = new AbortController();
-				const timer = setInterval(() => void snapshot.refresh(controller.signal).catch(() => void 0), 200);
-				return () => {
-					controller.abort();
-					clearInterval(timer);
-				};
-			}, [pendingAction, snapshot.refresh]);
-			const run = useRecordingControl({
-				client,
-				currentSessionId,
-				mounted: snapshot.mounted,
-				references,
-				refresh: snapshot.refresh,
-				setError: snapshot.setError,
-				setPending,
-				setView: snapshot.setView
-			});
-			const join = useJoinReference({
-				mounted: snapshot.mounted,
-				references,
-				setError: snapshot.setError,
-				setPending,
-				translate,
-				view: snapshot.view?.recordingStartedAtMs === null ? null : snapshot.view
-			});
-			const settingsSnapshot = (0, react.useSyncExternalStore)((0, react.useCallback)((listener) => settings?.subscribe(listener) ?? (() => void 0), [settings]), (0, react.useCallback)(() => settings?.getSnapshot() ?? null, [settings]));
-			const [devices, setDevices] = (0, react.useState)(null);
-			const refreshDevices = (0, react.useCallback)(async () => {
-				try {
-					setDevices(await client.listDevices());
-				} catch {
-					setDevices(null);
-				}
-			}, [client]);
-			(0, react.useEffect)(() => {
-				refreshDevices();
-			}, [refreshDevices]);
-			const selectDevice = (0, react.useCallback)(async (track, uid) => {
-				const current = settings?.getSnapshot();
-				if (settings === void 0 || current === null || current === void 0) return;
-				await settings.mutate([{
-					op: "set",
-					path: [track === "mic" ? "mic_device_uid" : "system_device_uid"],
-					value: uid
-				}], current.revision);
-			}, [settings]);
-			const configValues = recordOrEmpty(settingsSnapshot?.value);
-			const selectedDevices = (0, react.useMemo)(() => ({
-				mic: typeof configValues.mic_device_uid === "string" ? configValues.mic_device_uid : "",
-				system: typeof configValues.system_device_uid === "string" ? configValues.system_device_uid : ""
-			}), [configValues]);
-			const storedMeetings = useStoredMeetings({
-				active: isRecordingActive(snapshot.view),
-				client,
-				mounted: snapshot.mounted
-			});
-			const committed = snapshot.view?.transcriptVersion === null || snapshot.view?.transcriptVersion === void 0 ? null : snapshot.view.meetingId;
-			const ingestion = useMeetingIngestion({
-				client,
-				meetingId: storedMeetings.selected?.meeting_id ?? committed,
-				mounted: snapshot.mounted,
-				onIngested: storedMeetings.reload
-			});
-			const preview = storedMeetings.selected === null ? snapshot.preview : storedMeetings.transcript?.segments ?? [];
-			const stored = storedMeetings.selected === null ? null : {
-				failed: storedMeetings.transcriptError !== null,
-				version: storedMeetings.transcript?.transcript_version ?? null
-			};
-			const labels = (0, react.useMemo)(() => speakerLabels(preview), [preview]);
-			const attribution = useSpeakerAttribution({
-				client,
-				labels,
-				mounted: snapshot.mounted,
-				meetingId: storedMeetings.selected?.meeting_id ?? snapshot.view?.meetingId ?? null
-			});
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingPanelView, {
-				devices,
-				exportNotice,
-				exportTranscript: useTranscriptExport({
-					client,
-					labels,
-					mounted: snapshot.mounted,
-					setError: snapshot.setError,
-					setNotice: setExportNotice,
-					setPending,
-					settings,
-					translate,
-					view: snapshot.view,
-					speakerNames: storedMeetings.selected === null ? attribution.names : {}
-				}),
-				refreshDevices,
-				selectDevice,
-				selectedDevices,
-				failure: snapshot.error ?? trackError(snapshot.view),
-				join,
-				pending: pendingAction !== null,
-				pendingAction,
-				attribution,
-				hasRecordingHistory: snapshot.hasRecordingHistory,
-				prepare,
-				preview,
-				run,
-				settings,
-				settingsRevision: settingsSnapshot?.revision,
-				translate,
-				view: snapshot.view,
-				ingestion,
-				stored,
-				storedMeetings
-			});
-		}
-		//#endregion
-		//#region src/client/meeting-reference-auto-state.ts
-		function begin(event) {
-			const mode = event.mode ?? "auto";
-			return {
-				effect: mode === "auto" && !event.present ? "insert" : "none",
-				state: {
-					initialized: true,
-					inputPhase: event.inputPhase,
-					meetingId: event.meetingId,
-					mode,
-					present: event.present
-				}
-			};
-		}
-		function observe(state, event) {
-			const next = {
-				...state,
-				inputPhase: event.inputPhase,
-				present: event.present
-			};
-			if (state.mode === "suppressed" || event.selfMutation || !state.present || event.present) return {
-				effect: "none",
-				state: next
-			};
-			if (state.inputPhase === "submitting" && event.inputPhase === "plain") return {
-				effect: "insert",
-				state: next
-			};
-			return {
-				effect: "none",
-				state: {
-					...next,
-					mode: "suppressed"
-				}
-			};
-		}
-		function reduceAutoReference(state, event) {
-			if (event.type === "restore" || event.type === "activate") return begin(event);
-			if (event.type === "retire") return event.meetingId === state?.meetingId ? {
-				effect: "none",
-				state: null
-			} : {
-				effect: "none",
-				state
-			};
-			if (event.type === "join") {
-				const next = state?.meetingId === event.meetingId ? {
-					...state,
-					mode: "auto"
-				} : {
-					initialized: true,
-					inputPhase: "plain",
-					meetingId: event.meetingId,
-					mode: "auto",
-					present: false
-				};
-				return {
-					effect: next.present ? "none" : "insert",
-					state: next
-				};
-			}
-			if (event.type === "observe") return state === null ? {
-				effect: "none",
-				state
-			} : observe(state, event);
-			return {
-				effect: "none",
-				state
-			};
-		}
-		//#endregion
 		//#region src/client/meeting-reference-coordinator.ts
 		const STORAGE_PREFIX = "dsh-asr:meeting-reference:";
-		const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+		const UUID_PATTERN$2 = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 		function normalizeInputPhase(phase) {
 			return phase === "sending" ? "submitting" : phase;
 		}
@@ -3826,7 +1686,7 @@ window.__ModuleLoader__.load({
 			if (value === null) return null;
 			try {
 				const parsed = JSON.parse(value);
-				if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed) || Object.keys(parsed).length !== 2 || typeof parsed.meeting_id !== "string" || !UUID_PATTERN.test(parsed.meeting_id) || parsed.mode !== "auto" && parsed.mode !== "suppressed") return null;
+				if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed) || Object.keys(parsed).length !== 2 || typeof parsed.meeting_id !== "string" || !UUID_PATTERN$2.test(parsed.meeting_id) || parsed.mode !== "auto" && parsed.mode !== "suppressed") return null;
 				return {
 					meetingId: parsed.meeting_id,
 					mode: parsed.mode
@@ -4107,6 +1967,7 @@ window.__ModuleLoader__.load({
 			"section.meetings": "会议",
 			"phase.starting": "正在启动",
 			"phase.recording": "录音中",
+			"phase.paused": "已暂停",
 			"phase.finalizing": "正在整理转写",
 			"phase.processing": "处理中",
 			"phase.completed": "已完成",
@@ -4118,6 +1979,41 @@ window.__ModuleLoader__.load({
 			"time.duration": "时长 {value}",
 			"panel.stopping": "正在停止录音",
 			"panel.aria": "录音助手",
+			"panel.toggle": "显示或隐藏录音面板",
+			"panel.pause": "暂停录音",
+			"panel.resume": "继续录音",
+			"panel.audioOpen": "在访达中显示音频",
+			"panel.untitled": "无标题会议",
+			"panel.refreshMeetings": "刷新会议",
+			"panel.meetingsLiveHint": "运行中的录音和转写会自动出现在这里。",
+			"panel.storedVersion": "v{version} · 只读",
+			"panel.ingest": "摄取到知识库",
+			"panel.ingestUnavailable": "没有可摄取的已提交转写。",
+			"panel.ingestNotConfigured": "请先在设置里选择知识库文件夹。",
+			"panel.ingestNoTranscript": "该会议还没有已提交的转写。",
+			"panel.ingestBusy": "知识库正忙，请稍后重试。",
+			"panel.ingestNoModel": "请先在 DSH 设置中选择模型。",
+			"panel.ingestFailed": "无法将该会议加入知识库。",
+			"panel.transcriptFailed": "无法读取该转写。",
+			"panel.audioMissing": "音频已删除",
+			"panel.audioDelete": "永久删除音频",
+			"panel.audioDeleteConfirm": "再次点击以永久删除音频",
+			"panel.audioDeleted": "音频已删除，释放 {megabytes} MB",
+			"panel.audioDeleteFailed": "无法删除音频",
+			"panel.audioRevealFailed": "无法打开音频文件",
+			"panel.pausing": "正在暂停…",
+			"panel.resuming": "正在继续…",
+			"panel.section.meetings": "会议",
+			"panel.section.preview": "转写预览",
+			"panel.state.recording": "录音中",
+			"panel.state.transcribing": "转写中",
+			"panel.state.ingested": "已入库",
+			"panel.state.failed": "失败",
+			"panel.state.idle": "未处理",
+			"panel.runningFor": "已运行 {seconds} 秒",
+			"panel.meetingsEmpty": "还没有会议。",
+			"panel.meetingsLoading": "正在加载会议…",
+			"panel.meetingsFailed": "无法加载会议列表。",
 			"panel.title": "录音助手",
 			"panel.phase.none": "未录音",
 			"panel.start": "开始录音",
@@ -4151,34 +2047,6 @@ window.__ModuleLoader__.load({
 			"panel.devicesUnavailable": "未能读取可用设备",
 			"panel.recognizerParakeet": "英语 / 欧洲",
 			"panel.previewHint": "本次录音草稿 · 正式原稿请通过 @ 引用会议",
-			"panel.ingest": "收录",
-			"panel.ingesting": "正在收录",
-			"panel.ingested": "已加入开放知识库。",
-			"panel.ingestFailed": "未能加入开放知识库，请稍后重试。",
-			"panel.ingestNotConfigured": "请先在插件设置中选择知识库文件夹。",
-			"panel.ingestBusy": "已有收录任务正在运行，请稍后重试。",
-			"panel.ingestTimeout": "收录用时过长，请稍后在插件设置中查看。",
-			"panel.storedMeetings": "已保存的会议",
-			"panel.storedHint": "选择一场会议查看已提交的原稿；原稿为只读。",
-			"panel.storedEmpty": "还没有已保存的会议。",
-			"panel.storedLoading": "正在读取原稿…",
-			"panel.storedLoadFailed": "未能读取这场会议的原稿。",
-			"panel.storedUntitled": "未命名会议",
-			"panel.storedIngested": "已收录",
-			"panel.storedTitle": "已保存的原稿",
-			"panel.storedVersion": "第 {version} 版 · 只读",
-			"panel.sync": "同步",
-			"panel.syncConfirm": "移除 {count} 个不在该文件夹中的会议？",
-			"panel.syncNothing": "所有已存会议都在该文件夹中。",
-			"panel.syncRemove": "移除",
-			"panel.syncCancel": "取消",
-			"panel.syncDone": "已移除 {count} 个会议。",
-			"panel.syncFailed": "无法同步该文件夹。",
-			"panel.syncNotConfigured": "请先在设置中选择知识库文件夹。",
-			"panel.syncMissingFolder": "知识库文件夹不存在。",
-			"panel.ingestNoModel": "请先在 DSH 设置中选择模型。",
-			"panel.ingestNoTranscript": "该会议还没有已提交的转写。",
-			"panel.storedEmptyTranscript": "这场会议还没有可显示的原稿。",
 			"panel.activity": "录音状态指示（不是声音音量）",
 			"panel.track.on": "采集中",
 			"panel.track.off": "已关闭",
@@ -4223,6 +2091,7 @@ window.__ModuleLoader__.load({
 			"section.meetings": "Meetings",
 			"phase.starting": "Starting",
 			"phase.recording": "Recording",
+			"phase.paused": "Paused",
 			"phase.finalizing": "Preparing transcript",
 			"panel.stopping": "Stopping recording",
 			"phase.processing": "Processing",
@@ -4234,6 +2103,41 @@ window.__ModuleLoader__.load({
 			"time.elapsed": "{value} elapsed",
 			"time.duration": "Duration {value}",
 			"panel.aria": "Recording assistant",
+			"panel.toggle": "Show or hide the recording panel",
+			"panel.pause": "Pause recording",
+			"panel.resume": "Resume recording",
+			"panel.audioOpen": "Show the audio file in Finder",
+			"panel.untitled": "Untitled meeting",
+			"panel.refreshMeetings": "Refresh meetings",
+			"panel.meetingsLiveHint": "Recordings and transcriptions in progress appear here on their own.",
+			"panel.storedVersion": "v{version} · read-only",
+			"panel.ingest": "Ingest into the knowledge base",
+			"panel.ingestUnavailable": "No committed transcript to ingest yet.",
+			"panel.ingestNotConfigured": "Choose a knowledge base folder in settings first.",
+			"panel.ingestNoTranscript": "This meeting has no committed transcript yet.",
+			"panel.ingestBusy": "The knowledge base is busy; try again shortly.",
+			"panel.ingestNoModel": "Choose a model in DSH settings first.",
+			"panel.ingestFailed": "The meeting could not be added to the knowledge base.",
+			"panel.transcriptFailed": "The transcript could not be read.",
+			"panel.audioMissing": "Audio deleted",
+			"panel.audioDelete": "Delete the audio permanently",
+			"panel.audioDeleteConfirm": "Click again to delete the audio permanently",
+			"panel.audioDeleted": "Audio deleted, {megabytes} MB freed",
+			"panel.audioDeleteFailed": "The audio could not be deleted",
+			"panel.audioRevealFailed": "The audio file could not be opened",
+			"panel.pausing": "Pausing…",
+			"panel.resuming": "Resuming…",
+			"panel.section.meetings": "Meetings",
+			"panel.section.preview": "Transcript preview",
+			"panel.state.recording": "Recording",
+			"panel.state.transcribing": "Transcribing",
+			"panel.state.ingested": "Ingested",
+			"panel.state.failed": "Failed",
+			"panel.state.idle": "Not processed",
+			"panel.runningFor": "{seconds}s elapsed",
+			"panel.meetingsEmpty": "No meetings yet.",
+			"panel.meetingsLoading": "Loading meetings…",
+			"panel.meetingsFailed": "The meeting list could not be loaded.",
 			"panel.title": "Recording assistant",
 			"panel.phase.none": "Not recording",
 			"panel.start": "Start recording",
@@ -4267,34 +2171,6 @@ window.__ModuleLoader__.load({
 			"panel.devicesUnavailable": "Devices are unavailable",
 			"panel.recognizerParakeet": "English / European",
 			"panel.previewHint": "Current recording draft · use @ for the committed transcript",
-			"panel.ingest": "Ingest",
-			"panel.ingesting": "Ingesting",
-			"panel.ingested": "Added to the knowledge base.",
-			"panel.ingestFailed": "The meeting could not be added to the knowledge base. Retry later.",
-			"panel.ingestNotConfigured": "Choose a knowledge base folder in plugin settings first.",
-			"panel.ingestBusy": "Another ingestion is already running. Retry when it finishes.",
-			"panel.ingestTimeout": "Ingestion is taking too long. Check the plugin settings later.",
-			"panel.storedMeetings": "Saved meetings",
-			"panel.storedHint": "Select a meeting to preview its committed transcript. The preview is read-only.",
-			"panel.storedEmpty": "No saved meetings yet.",
-			"panel.storedLoading": "Loading transcript…",
-			"panel.storedLoadFailed": "That meeting's transcript could not be loaded.",
-			"panel.storedUntitled": "Untitled meeting",
-			"panel.storedIngested": "Ingested",
-			"panel.storedTitle": "Stored transcript",
-			"panel.storedVersion": "v{version} · read-only",
-			"panel.sync": "Sync",
-			"panel.syncConfirm": "Remove {count} meetings that are not in this folder?",
-			"panel.syncNothing": "Every stored meeting is in this folder.",
-			"panel.syncRemove": "Remove",
-			"panel.syncCancel": "Cancel",
-			"panel.syncDone": "Removed {count} meetings.",
-			"panel.syncFailed": "Could not sync the folder.",
-			"panel.syncNotConfigured": "Choose an Open knowledge base folder in settings first.",
-			"panel.syncMissingFolder": "The Open knowledge base folder does not exist.",
-			"panel.ingestNoModel": "Choose a model in DSH settings first.",
-			"panel.ingestNoTranscript": "This meeting has no committed transcript yet.",
-			"panel.storedEmptyTranscript": "This meeting has no transcript segments yet.",
 			"panel.activity": "Recording status indicator (not audio level)",
 			"panel.track.on": "Capturing",
 			"panel.track.off": "Off",
@@ -4334,6 +2210,2845 @@ window.__ModuleLoader__.load({
 			"panel.error.exportSpeaker": "The transcript was saved without the speaker names. Check the names and export again.",
 			"panel.error.exportSpeakerDuplicate": "Two speakers share one name, so the transcript was not exported. Use a different name for each and retry."
 		};
+		const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/gu;
+		const WHITESPACE = /\s+/gu;
+		/**
+		* Canonical form of a typed name: control characters and line breaks become
+		* spaces, whitespace runs collapse, the result is trimmed and capped. Applying
+		* this twice changes nothing, which is what lets the host reject any value that
+		* is not already canonical.
+		*/
+		function normalizeSpeakerName(raw) {
+			const collapsed = raw.replace(CONTROL_CHARACTERS, " ").replace(WHITESPACE, " ").trim();
+			return Array.from(collapsed).slice(0, 60).join("").trim();
+		}
+		/** The name to print for a label: the assigned name, or the label itself. */
+		function speakerNameFor(label, names) {
+			const name = normalizeSpeakerName(names[label] ?? "");
+			return name === "" ? label : name;
+		}
+		/** Only the assignments that actually rename something. */
+		function assignedSpeakerNames(labels, names) {
+			const assigned = {};
+			for (const label of labels) {
+				const name = speakerNameFor(label, names);
+				if (name !== label) assigned[label] = name;
+			}
+			return assigned;
+		}
+		/** Names that more than one label resolves to, in first-seen order. */
+		function duplicateSpeakerNames(labels, names) {
+			const counts = /* @__PURE__ */ new Map();
+			for (const label of labels) {
+				const name = speakerNameFor(label, names);
+				counts.set(name, (counts.get(name) ?? 0) + 1);
+			}
+			return [...counts].filter(([, count]) => count > 1).map(([name]) => name);
+		}
+		//#endregion
+		//#region src/client/recording-error-copy.ts
+		const groups = [
+			["panel.systemNoSignal", ["SYSTEM_AUDIO_NO_SIGNAL"]],
+			["panel.error.systemCheck", ["SYSTEM_AUDIO_PERMISSION_REQUIRED"]],
+			["panel.error.unsupported", ["SYSTEM_AUDIO_UNSUPPORTED", "SYSTEM_AUDIO_NOT_AVAILABLE"]],
+			["panel.micDenied", ["MICROPHONE_PERMISSION_DENIED", "MICROPHONE_PERMISSION_REQUIRED"]],
+			["panel.systemDenied", ["SYSTEM_AUDIO_PERMISSION_DENIED"]],
+			["panel.error.models", [
+				"MODEL_NOT_READY",
+				"MODEL_PACK_INCOMPATIBLE",
+				"MODEL_PACK_INVALID",
+				"ASSET_MISMATCH",
+				"MODEL_LOAD_FAILED"
+			]],
+			["panel.error.component", [
+				"NATIVE_LOAD_FAILED",
+				"NATIVE_FAILURE",
+				"HELPER_ADHOC_ONLY",
+				"HELPER_ASSET_INVALID",
+				"HELPER_ASSET_MISSING",
+				"HELPER_HASH_MISMATCH",
+				"HELPER_MANIFEST_INVALID",
+				"HELPER_RUNTIME_MISMATCH",
+				"HELPER_SIGNATURE_IDENTITY_MISMATCH",
+				"HELPER_SIGNATURE_INSPECTION_FAILED",
+				"HELPER_SIGNATURE_INVALID",
+				"HELPER_TREE_MISMATCH"
+			]],
+			["panel.error.worker", [
+				"WORKER_PROTOCOL_ERROR",
+				"WORKER_PROCESS_ERROR",
+				"WORKER_TIMEOUT",
+				"MODEL_INFERENCE_FAILED"
+			]],
+			["panel.error.helper", [
+				"HELPER_PROCESS_ERROR",
+				"HELPER_PROTOCOL_ERROR",
+				"HELPER_READY_TIMEOUT",
+				"HELPER_COMMAND_TIMEOUT",
+				"HELPER_TERMINATION_TIMEOUT",
+				"COMMAND_APPLY_FAILED",
+				"MIC_CAPTURE_FAILED",
+				"SYSTEM_CAPTURE_FAILED",
+				"CAPTURE_PROCESS_ERROR",
+				"CAPTURE_EXITED",
+				"CAPTURE_LAUNCH_FAILED",
+				"CAPTURE_REGISTRY_FAILED",
+				"CAPTURE_START_TIMEOUT",
+				"HELPER_START_FAILED",
+				"ALL_REQUESTED_TRACKS_FAILED",
+				"COMMAND_SCHEMA_INVALID",
+				"COMMAND_SEQUENCE_INVALID"
+			]],
+			["panel.error.permissionCheck", [
+				"PERMISSION_CHECK_FAILED",
+				"PERMISSION_CHECK_TIMEOUT",
+				"MICROPHONE_PERMISSION_TIMEOUT"
+			]],
+			["panel.error.storage", [
+				"STORAGE_FAILURE",
+				"HELPER_IO_FAILED",
+				"AUDIO_READ_FAILED",
+				"AUDIO_CHUNK_INVALID",
+				"DISK_SPACE_INSUFFICIENT",
+				"DATABASE_INTEGRITY_FAILED"
+			]],
+			["panel.error.busy", ["ENGINE_BUSY", "DATA_ROOT_IN_USE"]],
+			["panel.error.resources", ["RESOURCE_LIMIT"]],
+			["panel.error.cancelled", [
+				"CANCELLED_BY_USER",
+				"WORKER_CANCELLED",
+				"STAGE_ABORTED"
+			]],
+			["panel.error.state", [
+				"INVALID_INPUT",
+				"INVALID_REQUEST",
+				"INVALID_MEETING_STATE",
+				"MEETING_NOT_FOUND",
+				"TRANSCRIPT_VERSION_CONFLICT",
+				"RUN_STATE_CONFLICT"
+			]],
+			["panel.error.exportDirectory", ["EXPORT_DIRECTORY_REQUIRED", "EXPORT_DIRECTORY_INVALID"]],
+			["panel.error.export", [
+				"EXPORT_PATH_INVALID",
+				"EXPORT_TARGET_EXISTS",
+				"EXPORT_PERMISSION_DENIED",
+				"EXPORT_WRITE_FAILED",
+				"EXPORT_PICKER_FAILED",
+				"TRANSCRIPT_NOT_COMMITTED",
+				"TRANSCRIPT_EMPTY"
+			]],
+			["panel.error.exportSpeaker", ["EXPORT_SPEAKER_UNKNOWN", "EXPORT_SPEAKER_INVALID"]],
+			["panel.error.exportSpeakerDuplicate", ["EXPORT_SPEAKER_DUPLICATE"]]
+		];
+		function recordingErrorCopy(code, translate) {
+			return translate(groups.find(([, codes]) => codes.includes(code))?.[0] ?? "panel.error.generic");
+		}
+		/**
+		* Read the failure family out of a host code. The code may arrive wrapped in
+		* an RPC error message, so the check is containment, not equality.
+		*/
+		function ingestionFailure(cause) {
+			const code = cause instanceof Error ? cause.message : String(cause ?? "");
+			if (code.includes("OKF_NOT_CONFIGURED")) return "notConfigured";
+			if (code.includes("OKF_NO_TRANSCRIPT")) return "noTranscript";
+			if (code.includes("OKF_BUSY")) return "busy";
+			if (code.includes("OKF_NO_MODEL")) return "noModel";
+			return "unavailable";
+		}
+		function failedState(state) {
+			return state === "failed";
+		}
+		function megabytes(bytes) {
+			return (bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0);
+		}
+		/**
+		* One ingestion's lifecycle as the panel needs it: started by the user, kept
+		* alive by the host, reported by events, with the status endpoint as the
+		* recovery path after a missed event or a reload.
+		*/
+		function useMeetingIngestion(options) {
+			const { client, meetingId, mounted, onSettled } = options;
+			const [outcome, setOutcome] = (0, react.useState)(null);
+			const [failure, setFailure] = (0, react.useState)(null);
+			const [detail, setDetail] = (0, react.useState)(null);
+			const request = (0, react.useRef)(0);
+			const settled = (0, react.useRef)(onSettled);
+			(0, react.useEffect)(() => {
+				settled.current = onSettled;
+			}, [onSettled]);
+			(0, react.useEffect)(() => {
+				request.current += 1;
+				setFailure(null);
+				setDetail(null);
+				if (meetingId === null) {
+					setOutcome(null);
+					return;
+				}
+				const controller = new AbortController();
+				client.ingestionStatus(meetingId, controller.signal).then((status) => {
+					if (mounted.current) setOutcome(status);
+				}).catch(() => void 0);
+				return () => controller.abort();
+			}, [
+				client,
+				meetingId,
+				mounted
+			]);
+			const apply = (0, react.useCallback)((next) => {
+				setOutcome(next);
+				if (next.state === "running") {
+					setFailure(null);
+					setDetail(null);
+				}
+				if (failedState(next.state)) {
+					setFailure("unavailable");
+					setDetail(next.message ?? next.error_code);
+				}
+				if (next.state === "succeeded") {
+					setFailure(null);
+					setDetail(null);
+				}
+			}, []);
+			const start = (0, react.useCallback)(async () => {
+				if (meetingId === null) return;
+				const mine = ++request.current;
+				setFailure(null);
+				setDetail(null);
+				try {
+					const started = await client.ingestMeeting({ meeting_id: meetingId });
+					if (mounted.current && request.current === mine) apply(started);
+				} catch (cause) {
+					if (!mounted.current || request.current !== mine) return;
+					setFailure(ingestionFailure(cause));
+					setDetail(cause instanceof Error ? cause.message : null);
+				}
+			}, [
+				apply,
+				client,
+				meetingId,
+				mounted
+			]);
+			const running = outcome?.state === "running";
+			(0, react.useEffect)(() => {
+				if (!running || meetingId === null) return void 0;
+				const controller = new AbortController();
+				const timer = setInterval(() => {
+					client.ingestionStatus(meetingId, controller.signal).then((status) => {
+						if (!mounted.current) return;
+						apply(status);
+						if (status.state !== "running") settled.current();
+					}).catch(() => void 0);
+				}, 2e3);
+				return () => {
+					controller.abort();
+					clearInterval(timer);
+				};
+			}, [
+				apply,
+				client,
+				meetingId,
+				mounted,
+				running
+			]);
+			return {
+				running,
+				outcome,
+				failure,
+				detail,
+				start
+			};
+		}
+		/**
+		* The meeting list and the selected transcript.
+		*
+		* Invalidation events decide when to re-read; the list never guesses. The
+		* fallback poll only runs while the event channel is reconnecting, and a
+		* recording that ends triggers one more read so a new meeting appears.
+		*/
+		function useStoredMeetings(options) {
+			const { client, mounted, active, recordingPhase, translate } = options;
+			const [entries, setEntries] = (0, react.useState)([]);
+			const [loading, setLoading] = (0, react.useState)(true);
+			const [error, setError] = (0, react.useState)(false);
+			const [selectedId, setSelectedId] = (0, react.useState)(null);
+			const [transcript, setTranscript] = (0, react.useState)(null);
+			const [transcriptError, setTranscriptError] = (0, react.useState)(null);
+			const [transcriptLoading, setTranscriptLoading] = (0, react.useState)(false);
+			const [audioFailure, setAudioFailure] = (0, react.useState)(null);
+			const [freedBytes, setFreedBytes] = (0, react.useState)(null);
+			const tick = (0, react.useRef)(0);
+			const wasCapturing = (0, react.useRef)(false);
+			const reload = (0, react.useCallback)(() => {
+				const mine = ++tick.current;
+				client.listMeetings({ limit: 50 }).then((value) => {
+					if (!mounted.current || tick.current !== mine) return;
+					setEntries(value.items);
+					setError(false);
+					setLoading(false);
+				}).catch(() => {
+					if (!mounted.current || tick.current !== mine) return;
+					setError(true);
+					setLoading(false);
+				});
+			}, [client, mounted]);
+			(0, react.useEffect)(() => {
+				if (!active) return void 0;
+				const subscription = client.subscribeEvents((_event) => {
+					reload();
+				}, () => reload());
+				return () => subscription.unsubscribe();
+			}, [
+				active,
+				client,
+				reload
+			]);
+			(0, react.useEffect)(() => {
+				if (!active) return;
+				reload();
+			}, [active, reload]);
+			(0, react.useEffect)(() => {
+				const capturing = recordingPhase === "recording" || recordingPhase === "paused" || recordingPhase === "finalizing" || recordingPhase === "starting";
+				if (wasCapturing.current && !capturing) reload();
+				wasCapturing.current = capturing;
+			}, [recordingPhase, reload]);
+			const selected = (0, react.useMemo)(() => entries.find((entry) => entry.meeting_id === selectedId) ?? null, [entries, selectedId]);
+			(0, react.useEffect)(() => {
+				if (selectedId === null) {
+					setTranscript(null);
+					setTranscriptError(null);
+					return;
+				}
+				const controller = new AbortController();
+				setTranscriptLoading(true);
+				setTranscriptError(null);
+				client.meetingTranscript({ meeting_id: selectedId }, controller.signal).then((value) => {
+					if (!mounted.current) return;
+					setTranscript(value);
+					setTranscriptLoading(false);
+				}).catch((cause) => {
+					if (!mounted.current) return;
+					setTranscript(null);
+					setTranscriptError(cause instanceof Error ? cause.message : "TRANSCRIPT_UNAVAILABLE");
+					setTranscriptLoading(false);
+				});
+				return () => controller.abort();
+			}, [
+				client,
+				mounted,
+				selectedId
+			]);
+			(0, react.useEffect)(() => {
+				if (selectedId !== null && !loading && !error && !entries.some((entry) => entry.meeting_id === selectedId)) setSelectedId(null);
+			}, [
+				entries,
+				error,
+				loading,
+				selectedId
+			]);
+			const select = (0, react.useCallback)((meetingId) => {
+				setAudioFailure(null);
+				setFreedBytes(null);
+				setSelectedId(meetingId);
+			}, []);
+			const clear = (0, react.useCallback)(() => {
+				setSelectedId(null);
+				setAudioFailure(null);
+				setFreedBytes(null);
+			}, []);
+			const audioMeetingId = transcript?.meeting_id ?? selected?.meeting_id ?? null;
+			const openAudio = (0, react.useCallback)(async () => {
+				if (audioMeetingId === null) return;
+				setAudioFailure(null);
+				try {
+					await client.revealMeetingAudio({ meeting_id: audioMeetingId });
+				} catch {
+					if (mounted.current) setAudioFailure("reveal");
+				}
+			}, [
+				audioMeetingId,
+				client,
+				mounted
+			]);
+			const deleteAudio = (0, react.useCallback)(async () => {
+				if (audioMeetingId === null) return;
+				setAudioFailure(null);
+				try {
+					const result = await client.deleteMeetingAudio({
+						meeting_id: audioMeetingId,
+						confirm: true
+					});
+					if (!mounted.current) return;
+					setFreedBytes(result.freed_bytes);
+					setTranscript((current) => current === null ? current : {
+						...current,
+						audio: {
+							present: false,
+							size_bytes: 0,
+							removable: false
+						}
+					});
+					reload();
+				} catch {
+					if (mounted.current) setAudioFailure("delete");
+				}
+			}, [
+				audioMeetingId,
+				client,
+				mounted,
+				reload
+			]);
+			const ingestion = useMeetingIngestion({
+				client,
+				meetingId: audioMeetingId,
+				mounted,
+				onSettled: reload
+			});
+			const failureText = audioFailure === null ? null : audioFailure === "delete" ? translate("panel.audioDeleteFailed") : translate("panel.audioRevealFailed");
+			return {
+				entries,
+				loading,
+				error,
+				selected,
+				transcript,
+				transcriptLoading,
+				transcriptError: transcriptError === null ? null : failureText === null ? transcriptError : transcriptError,
+				audioFailure,
+				freedBytes,
+				select,
+				clear,
+				reload,
+				openAudio,
+				deleteAudio,
+				ingestion
+			};
+		}
+		/** Format freed bytes for the confirmation line. */
+		function freedLabel(bytes, translate) {
+			return translate("panel.audioDeleted", { megabytes: megabytes(bytes) });
+		}
+		//#endregion
+		//#region src/client/recording-icon-assets.ts
+		const recordingIcons = {
+			"grip": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjUuNCIgaGVpZ2h0PSI4LjQiIHZpZXdCb3g9IjAgMCA1LjQgOC40IiBmaWxsPSJub25lIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPgo8ZyBpZD0iR3JvdXAiPgo8cGF0aCBpZD0iVmVjdG9yIiBkPSJNMC43IDEuNEMxLjA4NjYgMS40IDEuNCAxLjA4NjYgMS40IDAuN0MxLjQgMC4zMTM0MDEgMS4wODY2IDAgMC43IDBDMC4zMTM0MDEgMCAwIDAuMzEzNDAxIDAgMC43QzAgMS4wODY2IDAuMzEzNDAxIDEuNCAwLjcgMS40WiIgZmlsbD0iIzgxODU4QyIvPgo8cGF0aCBpZD0iVmVjdG9yXzIiIGQ9Ik00LjcgMS40QzUuMDg2NiAxLjQgNS40IDEuMDg2NiA1LjQgMC43QzUuNCAwLjMxMzQwMSA1LjA4NjYgMCA0LjcgMEM0LjMxMzQgMCA0IDAuMzEzNDAxIDQgMC43QzQgMS4wODY2IDQuMzEzNCAxLjQgNC43IDEuNFoiIGZpbGw9IiM4MTg1OEMiLz4KPHBhdGggaWQ9IlZlY3Rvcl8zIiBkPSJNMC43IDQuOUMxLjA4NjYgNC45IDEuNCA0LjU4NjYgMS40IDQuMkMxLjQgMy44MTM0IDEuMDg2NiAzLjUgMC43IDMuNUMwLjMxMzQwMSAzLjUgMCAzLjgxMzQgMCA0LjJDMCA0LjU4NjYgMC4zMTM0MDEgNC45IDAuNyA0LjlaIiBmaWxsPSIjODE4NThDIi8+CjxwYXRoIGlkPSJWZWN0b3JfNCIgZD0iTTQuNyA0LjlDNS4wODY2IDQuOSA1LjQgNC41ODY2IDUuNCA0LjJDNS40IDMuODEzNCA1LjA4NjYgMy41IDQuNyAzLjVDNC4zMTM0IDMuNSA0IDMuODEzNCA0IDQuMkM0IDQuNTg2NiA0LjMxMzQgNC45IDQuNyA0LjlaIiBmaWxsPSIjODE4NThDIi8+CjxwYXRoIGlkPSJWZWN0b3JfNSIgZD0iTTAuNyA4LjRDMS4wODY2IDguNCAxLjQgOC4wODY2IDEuNCA3LjdDMS40IDcuMzEzNCAxLjA4NjYgNyAwLjcgN0MwLjMxMzQwMSA3IDAgNy4zMTM0IDAgNy43QzAgOC4wODY2IDAuMzEzNDAxIDguNCAwLjcgOC40WiIgZmlsbD0iIzgxODU4QyIvPgo8cGF0aCBpZD0iVmVjdG9yXzYiIGQ9Ik00LjcgOC40QzUuMDg2NiA4LjQgNS40IDguMDg2NiA1LjQgNy43QzUuNCA3LjMxMzQgNS4wODY2IDcgNC43IDdDNC4zMTM0IDcgNCA3LjMxMzQgNCA3LjdDNCA4LjA4NjYgNC4zMTM0IDguNCA0LjcgOC40WiIgZmlsbD0iIzgxODU4QyIvPgo8L2c+Cjwvc3ZnPgo=",
+			"play": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiB2aWV3Qm94PSIwIDAgMjQgMjQiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJwbGF5LWNpcmNsZS1maWxsZWQiPgo8cGF0aCBpZD0idmVjdG9yIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZD0iTTEyIDJDNi40NzcxNSAyIDIgNi40NzcxNSAyIDEyQzIgMTcuNTIyOCA2LjQ3NzE1IDIyIDEyIDIyQzE3LjUyMjggMjIgMjIgMTcuNTIyOCAyMiAxMkMyMiA2LjQ3NzE1IDE3LjUyMjggMiAxMiAyWk05IDguOTYzMjhWMTUuMDM2OEM5IDE1LjkzNzIgOS45OTYwOSAxNi40ODEgMTAuNzUzNSAxNS45OTQxTDE1LjQ3NzMgMTIuOTU3NEMxNi4xNzQyIDEyLjUwOTQgMTYuMTc0MiAxMS40OTA3IDE1LjQ3NzMgMTEuMDQyN0wxMC43NTM1IDguMDA1OTZDOS45OTYxIDcuNTE5MDYgOSA4LjA2Mjg4IDkgOC45NjMyOFoiIGZpbGw9IiMwRjExMTUiLz4KPC9nPgo8L3N2Zz4K",
+			"expand": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB2aWV3Qm94PSIwIDAgMTggMTgiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJFeHBhbmQiPgo8cGF0aCBpZD0iVmVjdG9yIiBkPSJNNC41IDcuNUw5IDEyTDEzLjUgNy41IiBzdHJva2U9IiM2MTY2NkIiIHN0cm9rZS13aWR0aD0iMS4zNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CjwvZz4KPC9zdmc+Cg==",
+			"stop": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiB2aWV3Qm94PSIwIDAgMjQgMjQiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJTdG9wIHJlY29yZGluZyI+CjxwYXRoIGlkPSJWZWN0b3IiIGQ9Ik0xMiAyMkMxNy41MjI4IDIyIDIyIDE3LjUyMjggMjIgMTJDMjIgNi40NzcxNSAxNy41MjI4IDIgMTIgMkM2LjQ3NzE1IDIgMiA2LjQ3NzE1IDIgMTJDMiAxNy41MjI4IDYuNDc3MTUgMjIgMTIgMjJaIiBmaWxsPSIjRUY0NDQ0Ii8+CjxwYXRoIGlkPSJWZWN0b3JfMiIgZD0iTTE0LjcgOEg5LjNDOC41ODIwMyA4IDggOC41ODIwMyA4IDkuM1YxNC43QzggMTUuNDE4IDguNTgyMDMgMTYgOS4zIDE2SDE0LjdDMTUuNDE4IDE2IDE2IDE1LjQxOCAxNiAxNC43VjkuM0MxNiA4LjU4MjAzIDE1LjQxOCA4IDE0LjcgOFoiIGZpbGw9IndoaXRlIi8+CjwvZz4KPC9zdmc+Cg==",
+			"mic": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiB2aWV3Qm94PSIwIDAgMjAgMjAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJpY29uIC8gbWljIj4KPGcgaWQ9InZlY3RvciI+CjxwYXRoIGQ9Ik0xNS44Mjk0IDkuNjE3OTZDMTYuMjcwNSA5Ljc0OTI0IDE2LjUyMTcgMTAuMjEzMyAxNi4zOTA0IDEwLjY1NDRDMTUuNjQ3NiAxMy4xNTA0IDEzLjQ4MjUgMTUuMDM0OCAxMC44MzMzIDE1LjM2NTFWMTYuMjVIMTIuMDgzM0MxMi41NDM2IDE2LjI1IDEyLjkxNjcgMTYuNjIzMSAxMi45MTY3IDE3LjA4MzNDMTIuOTE2NyAxNy41NDM2IDEyLjU0MzYgMTcuOTE2NyAxMi4wODMzIDE3LjkxNjdINy45MTY2OEM3LjQ1NjQ0IDE3LjkxNjcgNy4wODMzNSAxNy41NDM2IDcuMDgzMzUgMTcuMDgzM0M3LjA4MzM1IDE2LjYyMzEgNy40NTY0NCAxNi4yNSA3LjkxNjY4IDE2LjI1SDkuMTY2NjhWMTUuMzY1MUM2LjUxNzQ0IDE1LjAzNDggNC4zNTIzMiAxMy4xNTA0IDMuNjA5NDcgMTAuNjU0NEMzLjQ3ODE4IDEwLjIxMzMgMy43MjkzNSA5Ljc0OTI0IDQuMTcwNDcgOS42MTc5NkM0LjYxMTU5IDkuNDg2NjcgNS4wNzU2MSA5LjczNzg0IDUuMjA2ODkgMTAuMTc5QzUuODIxNzQgMTIuMjQ0OSA3LjczNjE2IDEzLjc1IDkuOTk5OTUgMTMuNzVDMTIuMjYzNyAxMy43NSAxNC4xNzgxIDEyLjI0NDkgMTQuNzkzIDEwLjE3OUMxNC45MjQzIDkuNzM3ODQgMTUuMzg4MyA5LjQ4NjY3IDE1LjgyOTQgOS42MTc5NloiIGZpbGw9IiMwRjExMTUiLz4KPHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0xMi4wODMzIDguNzVWNS44MzMzM0MxMi4wODMzIDQuNjgyNzQgMTEuMTUwNiAzLjc1IDEwIDMuNzVDOC44NDk0MSAzLjc1IDcuOTE2NjcgNC42ODI3NCA3LjkxNjY3IDUuODMzMzNWOC43NUM3LjkxNjY3IDkuOTAwNTkgOC44NDk0MSAxMC44MzMzIDEwIDEwLjgzMzNDMTEuMTUwNiAxMC44MzMzIDEyLjA4MzMgOS45MDA1OSAxMi4wODMzIDguNzVaTTEwIDIuMDgzMzNDNy45Mjg5MyAyLjA4MzMzIDYuMjUgMy43NjIyNyA2LjI1IDUuODMzMzNWOC43NUM2LjI1IDEwLjgyMTEgNy45Mjg5MyAxMi41IDEwIDEyLjVDMTIuMDcxMSAxMi41IDEzLjc1IDEwLjgyMTEgMTMuNzUgOC43NVY1LjgzMzMzQzEzLjc1IDMuNzYyMjcgMTIuMDcxMSAyLjA4MzMzIDEwIDIuMDgzMzNaIiBmaWxsPSIjMEYxMTE1Ii8+CjwvZz4KPC9nPgo8L3N2Zz4K",
+			"system": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiB2aWV3Qm94PSIwIDAgMjAgMjAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJpY29uIC8gc291bmQtb24sIHJlYWQtb3V0LWxvdWQsIHNwZWFrZXIiPgo8cGF0aCBpZD0idmVjdG9yIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZD0iTTkuNTgzMzMgNC4wOTE1OEM5LjU4MzMzIDMuNzI5MDQgOS4xNTIzNiAzLjUzOTQ1IDguODg1MTEgMy43ODQ0NEw2LjY2NzkgNS44MTY4OEM2LjA3MTYgNi4zNjM0OCA1LjI5MjA4IDYuNjY2NyA0LjQ4MzE3IDYuNjY2NzFDMy42MTgwMSA2LjY2NjcxIDIuOTE2NjcgNy4zNjgwNSAyLjkxNjY3IDguMjMzMjFWMTEuNzY2OUMyLjkxNjY3IDEyLjYzMiAzLjYxODAxIDEzLjMzMzQgNC40ODMxNyAxMy4zMzM0QzUuMjkyMDggMTMuMzMzNCA2LjA3MTYgMTMuNjM2NiA2LjY2NzkgMTQuMTgzMkw4Ljg4NTExIDE2LjIxNTZDOS4xNTIzNiAxNi40NjA2IDkuNTgzMzMgMTYuMjcxIDkuNTgzMzMgMTUuOTA4NVY0LjA5MTU4Wk03Ljc1ODkgMi41NTU4NUM5LjA5NTE1IDEuMzMwOTUgMTEuMjUgMi4yNzg4NiAxMS4yNSA0LjA5MTU4VjE1LjkwODVDMTEuMjUgMTcuNzIxMiA5LjA5NTE2IDE4LjY2OTEgNy43NTg5IDE3LjQ0NDJMNS41NDE2OSAxNS40MTE4QzUuMjUyNzggMTUuMTQ3IDQuODc1MDkgMTUgNC40ODMxNyAxNUMyLjY5NzU0IDE1IDEuMjUgMTMuNTUyNSAxLjI1IDExLjc2NjlWOC4yMzMyMUMxLjI1IDYuNDQ3NTggMi42OTc1NCA1LjAwMDA0IDQuNDgzMTcgNS4wMDAwNEM0Ljg3NTA5IDUuMDAwMDQgNS4yNTI3OCA0Ljg1MzEyIDUuNTQxNjkgNC41ODgyOUw3Ljc1ODkgMi41NTU4NVpNMTYuNTEwNyA1LjI5NzE3QzE2LjkxNTIgNS4wNzc1NyAxNy40MjExIDUuMjI3NDQgMTcuNjQwNyA1LjYzMTlDMTguMzQ2MiA2LjkzMTMgMTguNzQ2NiA4LjQyMDE1IDE4Ljc0NjYgMTBDMTguNzQ2NiAxMS41NDIyIDE4LjM2NSAxMi45OTc4IDE3LjY5MDUgMTQuMjc1MUMxNy40NzU2IDE0LjY4MjEgMTYuOTcxNSAxNC44Mzc4IDE2LjU2NDUgMTQuNjIyOEMxNi4xNTc1IDE0LjQwNzkgMTYuMDAxOCAxMy45MDM4IDE2LjIxNjcgMTMuNDk2OEMxNi43Njc2IDEyLjQ1MzYgMTcuMDc5OSAxMS4yNjQ1IDE3LjA3OTkgMTBDMTcuMDc5OSA4LjcwNDc3IDE2Ljc1MjIgNy40ODg1MiAxNi4xNzYgNi40MjcxNUMxNS45NTY0IDYuMDIyNjggMTYuMTA2MiA1LjUxNjc3IDE2LjUxMDcgNS4yOTcxN1pNMTMuMTY2NSA2LjU4MzdDMTMuNTM0NSA2LjMwNzI5IDE0LjA1NjkgNi4zODE1MyAxNC4zMzMzIDYuNzQ5NTJDMTUuMDEzNCA3LjY1NDkgMTUuNDE2NyA4Ljc4MTU2IDE1LjQxNjcgMTBDMTUuNDE2NyAxMS4wOTM5IDE1LjA5MTUgMTIuMTE0MyAxNC41MzI1IDEyLjk2N0MxNC4yODAxIDEzLjM1MTggMTMuNzYzNSAxMy40NTkyIDEzLjM3ODYgMTMuMjA2OUMxMi45OTM4IDEyLjk1NDUgMTIuODg2MyAxMi40Mzc5IDEzLjEzODcgMTIuMDUzQzEzLjUyNTIgMTEuNDYzNiAxMy43NSAxMC43NTk0IDEzLjc1IDEwQzEzLjc1IDkuMTU0ODUgMTMuNDcxNCA4LjM3NzE1IDEzLjAwMDcgNy43NTA0OEMxMi43MjQzIDcuMzgyNDkgMTIuNzk4NSA2Ljg2MDExIDEzLjE2NjUgNi41ODM3WiIgZmlsbD0iIzBGMTExNSIvPgo8L2c+Cjwvc3ZnPgo=",
+			"mention": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiB2aWV3Qm94PSIwIDAgMjAgMjAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJFZGl0IC8gTWVudGlvbiI+CjxwYXRoIGlkPSJWZWN0b3IiIGQ9Ik0xMi41IDEwLjAwMlYxMC44MzMzQzEyLjUgMTEuNzUzOCAxMy4yNDYyIDEyLjUgMTQuMTY2NyAxMi41QzE1LjA4NzEgMTIuNSAxNS44MzMzIDExLjc1MzggMTUuODMzMyAxMC44MzMzVjkuOTk5OTlDMTUuODMzMyA4Ljc1MTc5IDE1LjQzMzEgNy41MzY1NyAxNC42OTEyIDYuNTMyNzlDMTMuOTQ5MiA1LjUyOTAxIDEyLjkwNDcgNC43ODk2NCAxMS43MTE0IDQuNDIzNDFDMTAuNTE4MiA0LjA1NzE5IDkuMjM4OCA0LjA4MzM0IDguMDYxNTIgNC40OTgwOUM2Ljg4NDI0IDQuOTEyODUgNS44NzExMiA1LjY5NDY2IDUuMTcwOSA2LjcyNzk2QzQuNDcwNjggNy43NjEyNiA0LjEyMDQ3IDguOTkxNTYgNC4xNzE1NiAxMC4yMzg3QzQuMjIyNjQgMTEuNDg1OSA0LjY3MjQgMTIuNjgzOSA1LjQ1NDc4IDEzLjY1NjVDNi4yMzcxNSAxNC42MjkxIDcuMzExMTMgMTUuMzI0OSA4LjUxODM5IDE1LjY0MkM5LjcyNTY0IDE1Ljk1OTEgMTEuMDAyMyAxNS44ODA1IDEyLjE2MTYgMTUuNDE3OU0xMi41IDEwLjAwMkMxMi40OTg5IDExLjM4MTggMTEuMzggMTIuNSAxMCAxMi41QzguNjE5MjkgMTIuNSA3LjUgMTEuMzgwNyA3LjUgOS45OTk5OUM3LjUgOC42MTkyOCA4LjYxOTI5IDcuNDk5OTkgMTAgNy40OTk5OUMxMS4zOCA3LjQ5OTk5IDEyLjQ5ODkgOC42MTgxOSAxMi41IDkuOTk3OThNMTIuNSAxMC4wMDJWOS45OTc5OE0xMi41IDkuOTk3OThWNy40OTk5OSIgc3Ryb2tlPSIjMEYxMTE1IiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L2c+Cjwvc3ZnPgo=",
+			"collapse": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB2aWV3Qm94PSIwIDAgMTggMTgiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJDb2xsYXBzZSI+CjxwYXRoIGlkPSJWZWN0b3IiIGQ9Ik00LjUgMTAuNUw5IDZMMTMuNSAxMC41IiBzdHJva2U9IiM2MTY2NkIiIHN0cm9rZS13aWR0aD0iMS4zNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CjwvZz4KPC9zdmc+Cg==",
+			"check": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE2IiBoZWlnaHQ9IjE2IiB2aWV3Qm94PSIwIDAgMTYgMTYiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJjaGVjayI+CjxwYXRoIGlkPSJWZWN0b3IiIGQ9Ik0zLjMzMzMzIDhMNiAxMC42NjY3TDEyLjY2NjcgNCIgc3Ryb2tlPSIjMjM4MDQ3IiBzdHJva2Utd2lkdGg9IjEuMzMzMzMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L2c+Cjwvc3ZnPgo=",
+			"export": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB2aWV3Qm94PSIwIDAgMTggMTgiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJFeHBvcnQiPgo8cGF0aCBpZD0iVmVjdG9yIiBkPSJNOSAyLjI1VjEwLjEyNU05IDEwLjEyNUw1LjYyNSA2Ljc1TTkgMTAuMTI1TDEyLjM3NSA2Ljc1IiBzdHJva2U9IiM2MTY2NkIiIHN0cm9rZS13aWR0aD0iMS4zNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CjxwYXRoIGlkPSJWZWN0b3JfMiIgZD0iTTIuNjI1IDExLjYyNVYxNC4yNUMyLjYyNSAxNC42NjQyIDIuOTYwNzkgMTUgMy4zNzUgMTVIMTQuNjI1QzE1LjAzOTIgMTUgMTUuMzc1IDE0LjY2NDIgMTUuMzc1IDE0LjI1VjExLjYyNSIgc3Ryb2tlPSIjNjE2NjZCIiBzdHJva2Utd2lkdGg9IjEuMzUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L2c+Cjwvc3ZnPgo=",
+			"pause": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiB2aWV3Qm94PSIwIDAgMjQgMjQiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJwYXVzZSI+CjxyZWN0IHg9IjgiIHk9IjciIHdpZHRoPSIzIiBoZWlnaHQ9IjEwIiByeD0iMSIgZmlsbD0iIzBGMTExNSIvPgo8cmVjdCB4PSIxMyIgeT0iNyIgd2lkdGg9IjMiIGhlaWdodD0iMTAiIHJ4PSIxIiBmaWxsPSIjMEYxMTE1Ii8+CjwvZz4KPC9zdmc+Cg==",
+			"resume": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiB2aWV3Qm94PSIwIDAgMjQgMjQiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJyZXN1bWUiPgo8cGF0aCBkPSJNOC42IDcuMkwxNiAxMkw4LjYgMTYuOFY3LjJaIiBmaWxsPSIjMEYxMTE1Ii8+CjwvZz4KPC9zdmc+Cg==",
+			"audioOff": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiB2aWV3Qm94PSIwIDAgMjQgMjQiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJhdWRpby1vZmYiPgo8cGF0aCBkPSJNNCAxM1YxMU03LjUgMTUuNVY4LjVNMTEgMThWNk0xNC41IDE1LjVWOC41TTE4IDEzVjExIiBzdHJva2U9IiMwRjExMTUiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPC9nPgo8L3N2Zz4K",
+			"trash": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiB2aWV3Qm94PSIwIDAgMjQgMjQiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJ0cmFzaCI+CjxwYXRoIGQ9Ik02IDhIMThNMTAgOFY2LjVIMTRWOE04IDhMOC44IDE4SDE1LjJMMTYgOE0xMC41IDExVjE1TTEzLjUgMTFWMTUiIHN0cm9rZT0iIzBGMTExNSIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8L2c+Cjwvc3ZnPgo=",
+			"ingest": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOCIgaGVpZ2h0PSIxOCIgdmlld0JveD0iMCAwIDE4IDE4IiBmaWxsPSJub25lIj48cGF0aCBkPSJNMi42MjUgMTEuNjI1VjE0LjI1QzIuNjI1IDE0LjY2NDIgMi45NjA3OSAxNSAzLjM3NSAxNUgxNC42MjVDMTUuMDM5MiAxNSAxNS4zNzUgMTQuNjY0MiAxNS4zNzUgMTQuMjVWMTEuNjI1TTkgMi4yNVYxMC4xMjVNOSAxMC4xMjVMNS42MjUgNi43NU05IDEwLjEyNUwxMi4zNzUgNi43NSIgc3Ryb2tlPSIjNjE2NjZCIiBzdHJva2Utd2lkdGg9IjEuMzUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvc3ZnPg==",
+			"resize": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB2aWV3Qm94PSIwIDAgMTggMTgiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJyZXNpemUiPgo8cGF0aCBpZD0iVmVjdG9yIiBkPSJNOS43NSAxNUwxNSA5Ljc1TTEyLjc1IDE1TDE1IDEyLjc1IiBzdHJva2U9IiM4MTg1OEMiIHN0cm9rZS13aWR0aD0iMS4xMjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L2c+Cjwvc3ZnPgo=",
+			"micOff": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiB2aWV3Qm94PSIwIDAgMjAgMjAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJpY29uIC8gbWljLW9mZiI+CjxwYXRoIGlkPSJ2ZWN0b3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMTAgMy43NUM5LjI5Mjc1IDMuNzUgOC42Njc1IDQuMTAxNjUgOC4yODk2MSA0LjY0MzQxQzguMDI2MzEgNS4wMjA4OSA3LjUwNjg1IDUuMTEzNDYgNy4xMjkzNyA0Ljg1MDE1QzYuNzUxODkgNC41ODY4NSA2LjY1OTMzIDQuMDY3NCA2LjkyMjY0IDMuNjg5OTJDNy41OTg4NiAyLjcyMDQ1IDguNzI0OTcgMi4wODMzMyAxMCAyLjA4MzMzQzEyLjA3MTEgMi4wODMzMyAxMy43NSAzLjc2MjI3IDEzLjc1IDUuODMzMzNWOC43NUMxMy43NSA4LjkzMTA3IDEzLjczNzEgOS4xMDk2MiAxMy43MTIxIDkuMjg0NjZDMTMuNjQ2OSA5Ljc0MDI2IDEzLjIyNDcgMTAuMDU2OCAxMi43NjkxIDkuOTkxNkMxMi4zMTM1IDkuOTI2NDMgMTEuOTk3IDkuNTA0MjcgMTIuMDYyMiA5LjA0ODY3QzEyLjA3NjEgOC45NTE1NSAxMi4wODMzIDguODUxODYgMTIuMDgzMyA4Ljc1VjUuODMzMzNDMTIuMDgzMyA0LjY4Mjc0IDExLjE1MDYgMy43NSAxMCAzLjc1Wk0yLjcyNTM5IDMuNTk2NzJDMy4wNDAxNiAzLjI2MDk2IDMuNTY3NTMgMy4yNDM5NCAzLjkwMzI5IDMuNTU4NzJMMTMuODQ5MiAxMi44ODMxQzEzLjg4NTggMTIuOTExOSAxMy45MjAzIDEyLjk0NDEgMTMuOTUyMyAxMi45Nzk3TDE3LjIzNjYgMTYuMDU4N0MxNy41NzI0IDE2LjM3MzUgMTcuNTg5NCAxNi45MDA5IDE3LjI3NDYgMTcuMjM2NkMxNi45NTk4IDE3LjU3MjQgMTYuNDMyNSAxNy41ODk0IDE2LjA5NjcgMTcuMjc0NkwxMy4yMjc0IDE0LjU4NDZDMTIuNTAxNCAxNC45ODY5IDExLjY5MjQgMTUuMjU3OCAxMC44MzMzIDE1LjM2NVYxNi4yNUgxMi4wODMzQzEyLjU0MzYgMTYuMjUgMTIuOTE2NyAxNi42MjMxIDEyLjkxNjcgMTcuMDgzM0MxMi45MTY3IDE3LjU0MzYgMTIuNTQzNiAxNy45MTY3IDEyLjA4MzMgMTcuOTE2N0g3LjkxNjY3QzcuNDU2NDMgMTcuOTE2NyA3LjA4MzM0IDE3LjU0MzYgNy4wODMzNCAxNy4wODMzQzcuMDgzMzQgMTYuNjIzMSA3LjQ1NjQzIDE2LjI1IDcuOTE2NjcgMTYuMjVIOS4xNjY2N1YxNS4zNjUxQzYuNTE3NDYgMTUuMDM0OCA0LjM1MjM3IDEzLjE1MDQgMy42MDk1MiAxMC42NTQ0QzMuNDc4MjQgMTAuMjEzMyAzLjcyOTQxIDkuNzQ5MjQgNC4xNzA1MyA5LjYxNzk2QzQuNjExNjQgOS40ODY2NyA1LjA3NTY2IDkuNzM3ODQgNS4yMDY5NSAxMC4xNzlDNS44MjE4IDEyLjI0NDkgNy43MzYyMiAxMy43NSAxMCAxMy43NUMxMC42ODM2IDEzLjc1IDExLjMzNDMgMTMuNjEzMiAxMS45MjY5IDEzLjM2NTRMMi43NjMzOSA0Ljc3NDYxQzIuNDI3NjIgNC40NTk4NCAyLjQxMDYxIDMuOTMyNDggMi43MjUzOSAzLjU5NjcyWk0xNS44Mjk1IDkuNjE3OTZDMTYuMjcwNiA5Ljc0OTI0IDE2LjUyMTggMTAuMjEzMyAxNi4zOTA1IDEwLjY1NDRDMTYuMjc3NyAxMS4wMzM0IDE2LjEzMjEgMTEuMzk4MiAxNS45NTcyIDExLjc0NTVDMTUuNzUwMSAxMi4xNTY2IDE1LjI0OTEgMTIuMzIxOSAxNC44MzgxIDEyLjExNDlDMTQuNDI3IDExLjkwNzkgMTQuMjYxNiAxMS40MDY4IDE0LjQ2ODcgMTAuOTk1OEMxNC41OTk3IDEwLjczNTYgMTQuNzA4NyAxMC40NjI1IDE0Ljc5MzEgMTAuMTc5QzE0LjkyNDMgOS43Mzc4NCAxNS4zODg0IDkuNDg2NjcgMTUuODI5NSA5LjYxNzk2WiIgZmlsbD0iIzgxODU4QyIvPgo8L2c+Cjwvc3ZnPgo=",
+			"systemOff": "data:image/svg+xml;base64,PHN2ZyBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJub25lIiBvdmVyZmxvdz0idmlzaWJsZSIgc3R5bGU9ImRpc3BsYXk6IGJsb2NrOyIgd2lkdGg9IjIwIiBoZWlnaHQ9IjIwIiB2aWV3Qm94PSIwIDAgMjAgMjAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxnIGlkPSJpY29uIC8gc291bmQtb2ZmLCBzcGVha2VyIj4KPHBhdGggaWQ9InZlY3RvciIgZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik05LjU4MzMzIDQuMDkxNTdDOS41ODMzMyAzLjcyOTAyIDkuMTUyMzYgMy41Mzk0NCA4Ljg4NTExIDMuNzg0NDJMNy41MTU3MyA1LjAzOTY4QzcuMTc2NDcgNS4zNTA2OCA2LjY0OTMzIDUuMzI3NzYgNi4zMzgzMyA0Ljk4ODQ5QzYuMDI3MzQgNC42NDkyMiA2LjA1MDI2IDQuMTIyMDkgNi4zODk1MiAzLjgxMTA5TDcuNzU4OSAyLjU1NTgzQzkuMDk1MTUgMS4zMzA5MyAxMS4yNSAyLjI3ODg0IDExLjI1IDQuMDkxNTdMMTEuMjUgNy42NjY2N0MxMS4yNSA4LjEyNjkgMTAuODc2OSA4LjUgMTAuNDE2NyA4LjVDOS45NTY0MyA4LjUgOS41ODMzMyA4LjEyNjkgOS41ODMzMyA3LjY2NjY3TDkuNTgzMzMgNC4wOTE1N1pNMS4wNjA4MiAyLjc2MTE1QzEuMzc2ODMgMi40MjY1NSAxLjkwNDI1IDIuNDExNDggMi4yMzg4NSAyLjcyNzQ5TDE3LjIzODkgMTYuODk0MkMxNy41NzM1IDE3LjIxMDIgMTcuNTg4NSAxNy43Mzc2IDE3LjI3MjUgMTguMDcyMkMxNi45NTY1IDE4LjQwNjggMTYuNDI5MSAxOC40MjE5IDE2LjA5NDUgMTguMTA1OEwxMS4yNSAxMy41MzA1TDExLjI1IDE1LjkwODVDMTEuMjUgMTcuNzIxMiA5LjA5NTE2IDE4LjY2OTEgNy43NTg5IDE3LjQ0NDJMNS41NDE2OSAxNS40MTE4QzUuMjUyNzggMTUuMTQ2OSA0Ljg3NTA5IDE1IDQuNDgzMTcgMTVDMi42OTc1NCAxNSAxLjI1IDEzLjU1MjUgMS4yNSAxMS43NjY5VjguMjMzMTlDMS4yNSA3LjA4NDc3IDEuODQ4MzkgNi4wNzY3NiAyLjc1MDUgNS41MDMxOUwxLjA5NDQ4IDMuOTM5MThDMC43NTk4ODIgMy42MjMxNyAwLjc0NDgxMyAzLjA5NTc1IDEuMDYwODIgMi43NjExNVpNNC4wNDcyOCA2LjcyNzkzQzMuMzk0NDMgNi45MTY1MSAyLjkxNjY3IDcuNTE5NiAyLjkxNjY3IDguMjMzMTlWMTEuNzY2OUMyLjkxNjY3IDEyLjYzMiAzLjYxODAxIDEzLjMzMzQgNC40ODMxNyAxMy4zMzM0QzUuMjkyMDggMTMuMzMzNCA2LjA3MTYgMTMuNjM2NiA2LjY2NzkgMTQuMTgzMkw4Ljg4NTExIDE2LjIxNTZDOS4xNTIzNiAxNi40NjA2IDkuNTgzMzMgMTYuMjcxIDkuNTgzMzMgMTUuOTA4NUw5LjU4MzMzIDExLjk1NjRMNC4wNDcyOCA2LjcyNzkzWk0xNi41MTA3IDUuMjk3MTZDMTYuOTE1MiA1LjA3NzU2IDE3LjQyMTEgNS4yMjc0MiAxNy42NDA3IDUuNjMxODlDMTguMzQ2MiA2LjkzMTI4IDE4Ljc0NjYgOC40MjAxMyAxOC43NDY2IDEwQzE4Ljc0NjYgMTEuNTE2IDE4LjM3NzkgMTIuOTQ4MyAxNy43MjQ2IDE0LjIwOTlDMTcuNTEzIDE0LjYxODYgMTcuMDEwMSAxNC43NzgzIDE2LjYwMTQgMTQuNTY2N0MxNi4xOTI3IDE0LjM1NSAxNi4wMzMgMTMuODUyMiAxNi4yNDQ2IDEzLjQ0MzVDMTYuNzc4MSAxMi40MTMyIDE3LjA3OTkgMTEuMjQzMSAxNy4wNzk5IDEwQzE3LjA3OTkgOC43MDQ3NSAxNi43NTIyIDcuNDg4NTEgMTYuMTc2IDYuNDI3MTNDMTUuOTU2NCA2LjAyMjY3IDE2LjEwNjIgNS41MTY3NiAxNi41MTA3IDUuMjk3MTZaTTEzLjE2NjUgNi41ODM2NkMxMy41MzQ1IDYuMzA3MjUgMTQuMDU2OSA2LjM4MTQ5IDE0LjMzMzMgNi43NDk0OEMxNS4wMTM0IDcuNjU0ODYgMTUuNDE2NyA4Ljc4MTUyIDE1LjQxNjcgOS45OTk5N0MxNS40MTY3IDEwLjU0MzEgMTUuMzM2NSAxMS4wNjkgMTUuMTg2NyAxMS41NjU3QzE1LjA1MzggMTIuMDA2NCAxNC41ODg5IDEyLjI1NTkgMTQuMTQ4MyAxMi4xMjNDMTMuNzA3NiAxMS45OTAxIDEzLjQ1ODEgMTEuNTI1MiAxMy41OTEgMTEuMDg0NkMxMy42OTQyIDEwLjc0MjIgMTMuNzUgMTAuMzc4NCAxMy43NSA5Ljk5OTk3QzEzLjc1IDkuMTU0OCAxMy40NzE0IDguMzc3MTEgMTMuMDAwNyA3Ljc1MDQ0QzEyLjcyNDMgNy4zODI0NSAxMi43OTg1IDYuODYwMDcgMTMuMTY2NSA2LjU4MzY2WiIgZmlsbD0iIzgxODU4QyIvPgo8L2c+Cjwvc3ZnPgo="
+		};
+		const panelToggleIconPath = "M4.5 4.5h11a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm9 1.75v8.5h2a.25.25 0 0 0 .25-.25v-8a.25.25 0 0 0-.25-.25h-2Z";
+		const recordingWavePaths = [
+			"M7.245 3C7.65921 3 7.995 3.33579 7.995 3.75V14.25C7.995 14.6642 7.65921 15 7.245 15C6.83079 15 6.495 14.6642 6.495 14.25V3.75C6.495 3.33579 6.83079 3 7.245 3Z",
+			"M10.7475 5.25C11.1617 5.25 11.4975 5.58579 11.4975 6V12C11.4975 12.4142 11.1617 12.75 10.7475 12.75C10.3333 12.75 9.9975 12.4142 9.9975 12V6C9.9975 5.58579 10.3333 5.25 10.7475 5.25Z",
+			"M3.75 6.75C4.16421 6.75 4.5 7.08579 4.5 7.5V10.5C4.5 10.9142 4.16421 11.25 3.75 11.25C3.33579 11.25 3 10.9142 3 10.5V7.5C3 7.08579 3.33579 6.75 3.75 6.75Z",
+			"M14.25 6.75C14.6642 6.75 15 7.08579 15 7.5V10.5C15 10.9142 14.6642 11.25 14.25 11.25C13.8358 11.25 13.5 10.9142 13.5 10.5V7.5C13.5 7.08579 13.8358 6.75 14.25 6.75Z"
+		];
+		//#endregion
+		//#region src/client/RecordingPanel.module.css
+		var RecordingPanel_module_default = {
+			"actionIcon": "Expx1a_actionIcon",
+			"attribution": "Expx1a_attribution",
+			"attributionError": "Expx1a_attributionError",
+			"attributionField": "Expx1a_attributionField",
+			"attributionFields": "Expx1a_attributionFields",
+			"attributionInput": "Expx1a_attributionInput",
+			"attributionLabel": "Expx1a_attributionLabel",
+			"attributionSummary": "Expx1a_attributionSummary",
+			"audioActions": "Expx1a_audioActions",
+			"body": "Expx1a_body",
+			"caret": "Expx1a_caret",
+			"caretIcon": "Expx1a_caretIcon",
+			"caretOpen": "Expx1a_caretOpen",
+			"check": "Expx1a_check",
+			"chip": "Expx1a_chip",
+			"collapse": "Expx1a_collapse",
+			"collapsedBody": "Expx1a_collapsedBody",
+			"control": "Expx1a_control",
+			"error": "Expx1a_error",
+			"errorControl": "Expx1a_errorControl",
+			"expand": "Expx1a_expand",
+			"footer": "Expx1a_footer",
+			"grip": "Expx1a_grip",
+			"header": "Expx1a_header",
+			"hint": "Expx1a_hint",
+			"icon": "Expx1a_icon",
+			"ingestControl": "Expx1a_ingestControl",
+			"mainControl": "Expx1a_mainControl",
+			"meetingFacts": "Expx1a_meetingFacts",
+			"meetingList": "Expx1a_meetingList",
+			"meetingRow": "Expx1a_meetingRow",
+			"meetingState": "Expx1a_meetingState",
+			"meetingTitle": "Expx1a_meetingTitle",
+			"menu": "Expx1a_menu",
+			"menuCheck": "Expx1a_menuCheck",
+			"menuEmpty": "Expx1a_menuEmpty",
+			"menuItem": "Expx1a_menuItem",
+			"move": "Expx1a_move",
+			"noSignal": "Expx1a_noSignal",
+			"off": "Expx1a_off",
+			"panel": "Expx1a_panel",
+			"phase": "Expx1a_phase",
+			"play": "Expx1a_play",
+			"preview": "Expx1a_preview",
+			"previewHeading": "Expx1a_previewHeading",
+			"previewTitle": "Expx1a_previewTitle",
+			"recognizer": "Expx1a_recognizer",
+			"recognizerLabel": "Expx1a_recognizerLabel",
+			"recognizerSelect": "Expx1a_recognizerSelect",
+			"recordingSpin": "Expx1a_recordingSpin",
+			"recordingWave": "Expx1a_recordingWave",
+			"resize": "Expx1a_resize",
+			"section": "Expx1a_section",
+			"sectionHeading": "Expx1a_sectionHeading",
+			"segment": "Expx1a_segment",
+			"segmentMeta": "Expx1a_segmentMeta",
+			"segments": "Expx1a_segments",
+			"spacer": "Expx1a_spacer",
+			"spinner": "Expx1a_spinner",
+			"split": "Expx1a_split",
+			"splitMain": "Expx1a_splitMain",
+			"status": "Expx1a_status",
+			"text": "Expx1a_text",
+			"toggle": "Expx1a_toggle",
+			"tracks": "Expx1a_tracks",
+			"utility": "Expx1a_utility",
+			"warning": "Expx1a_warning",
+			"wave": "Expx1a_wave"
+		};
+		//#endregion
+		//#region src/client/RecordingPanelControls.tsx
+		function RecordingIcon({ name }) {
+			const asset = recordingIcons[name];
+			return name === "stop" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("img", {
+				className: RecordingPanel_module_default.actionIcon,
+				src: asset,
+				alt: ""
+			}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+				"aria-hidden": "true",
+				className: `${RecordingPanel_module_default.icon} ${RecordingPanel_module_default[name] ?? ""}`,
+				style: { maskImage: `url("${asset}")` }
+			});
+		}
+		function Wave({ view, translate }) {
+			const moving = view?.phase === "recording" && [view.mic, view.system].some((track) => track.state === "on" && track.errorCode === null);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
+				className: RecordingPanel_module_default.wave,
+				"data-recording-wave": moving ? "moving" : "still",
+				viewBox: "0 0 18 18",
+				width: "18",
+				height: "18",
+				role: "img",
+				"aria-label": translate("panel.activity"),
+				children: recordingWavePaths.map((path, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
+					d: path,
+					fill: "currentColor"
+				}, index))
+			});
+		}
+		/** True while a live meeting is being captured, paused or not. */
+		function isCapturing(view) {
+			return view?.phase === "recording" || view?.phase === "paused";
+		}
+		function MainControl({ pending, pendingAction, run, translate, view }) {
+			const capturing = isCapturing(view);
+			const busyPhase = pendingAction === "start" || pendingAction === "stop" ? pendingAction === "start" ? "starting" : "finalizing" : view?.phase === "starting" || view?.phase === "finalizing" ? view.phase : null;
+			const busy = busyPhase !== null;
+			const label = translate(busyPhase === "finalizing" && view?.recordingEndedAtMs == null ? "panel.stopping" : busyPhase !== null ? `phase.${busyPhase}` : capturing ? "panel.stop" : view ? "panel.startNew" : "panel.start");
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+				label,
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+					variant: "ghost",
+					className: RecordingPanel_module_default.mainControl,
+					"aria-label": label,
+					disabled: pending || busy,
+					onClick: () => void run(capturing && view ? {
+						action: "stop",
+						meeting_id: view.meetingId
+					} : { action: "start" }),
+					children: [busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: RecordingPanel_module_default.spinner,
+						"aria-hidden": "true"
+					}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: capturing ? "stop" : "play" }), view?.phase === "recording" && !busy && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Wave, {
+						view,
+						translate
+					})]
+				})
+			});
+		}
+		/**
+		* Pausing is not stopping: the meeting, its clock and its draft all survive, so
+		* the control only exists while one is being captured and turns into its
+		* reverse when the meeting is paused.
+		*/
+		function PauseControl({ pending, pendingAction, run, translate, view }) {
+			if (!isCapturing(view) || view === null) return null;
+			const paused = view.phase === "paused";
+			const label = paused ? translate("panel.resume") : translate("panel.pause");
+			const busyLabel = pendingAction === "pause" ? translate("panel.pausing") : translate("panel.resuming");
+			const busy = pendingAction === "pause" || pendingAction === "resume";
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+				label: busy ? busyLabel : label,
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+					variant: "ghost",
+					className: RecordingPanel_module_default.control,
+					"aria-label": label,
+					"aria-pressed": paused,
+					disabled: pending || busy,
+					onClick: () => void run({
+						action: paused ? "resume" : "pause",
+						meeting_id: view.meetingId
+					}),
+					children: busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: RecordingPanel_module_default.spinner,
+						"aria-hidden": "true"
+					}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: paused ? "resume" : "pause" })
+				})
+			});
+		}
+		function Chevron() {
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
+				"aria-hidden": "true",
+				viewBox: "0 0 12 12",
+				width: "12",
+				height: "12",
+				className: RecordingPanel_module_default.caretIcon,
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
+					d: "M3 4.5 6 7.5 9 4.5",
+					fill: "none",
+					stroke: "currentColor",
+					strokeWidth: "1.5",
+					strokeLinecap: "round",
+					strokeLinejoin: "round"
+				})
+			});
+		}
+		/** The menu needs roughly this much room above the header before it flips below the control. */
+		const MENU_CLEARANCE = 260;
+		function opensBelow(anchorTop, clearance = MENU_CLEARANCE) {
+			return anchorTop < clearance;
+		}
+		function DeviceMenu({ anchor, devices, menuRef, onChoose, onClose, selectedUID, track, translate }) {
+			const options = devices?.filter((device) => track === "mic" ? device.input_channels > 0 : device.output_channels > 0);
+			const [below, setBelow] = (0, react.useState)(false);
+			(0, react.useLayoutEffect)(() => {
+				if (anchor === null) return;
+				setBelow(opensBelow(anchor.getBoundingClientRect().top));
+			}, [anchor]);
+			const item = (uid, name) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+				type: "button",
+				role: "menuitemradio",
+				"aria-checked": selectedUID === uid,
+				className: RecordingPanel_module_default.menuItem,
+				onClick: () => {
+					onChoose(uid);
+					onClose();
+				},
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: RecordingPanel_module_default.menuCheck,
+					children: selectedUID === uid ? "✓" : ""
+				}), name]
+			}, uid);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				ref: menuRef,
+				className: RecordingPanel_module_default.menu,
+				"data-below": below ? "true" : void 0,
+				role: "menu",
+				"aria-label": translate(track === "mic" ? "panel.micDevice" : "panel.systemDevice"),
+				children: [item("", translate("panel.deviceDefault")), options === void 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: RecordingPanel_module_default.menuEmpty,
+					role: "menuitem",
+					"aria-disabled": "true",
+					children: translate("panel.devicesUnavailable")
+				}) : options.map((device) => item(device.uid, device.name))]
+			});
+		}
+		function TrackButton({ devices, pending, pendingAction, refreshDevices, run, selectDevice, selectedDevices, track, translate, view }) {
+			const state = view?.[track];
+			const available = view?.phase === "recording" && pendingAction !== "stop";
+			const requested = available && (state?.requested ?? false);
+			const action = track === "mic" ? requested ? "mic_off" : "mic_on" : requested ? "system_off" : "system_on";
+			const label = translate(track === "mic" ? requested ? "panel.micOn" : "panel.micOff" : requested ? "panel.systemOn" : "panel.systemOff");
+			const icon = track === "mic" ? requested ? "mic" : "micOff" : requested ? "system" : "systemOff";
+			const selectedUID = track === "mic" ? selectedDevices.mic : selectedDevices.system;
+			const [open, setOpen] = (0, react.useState)(false);
+			const group = (0, react.useRef)(null);
+			const menu = (0, react.useRef)(null);
+			const toggleMenu = (0, react.useCallback)(() => {
+				setOpen((current) => !current);
+				refreshDevices();
+			}, [refreshDevices]);
+			(0, react.useEffect)(() => {
+				if (!open) return void 0;
+				const dismiss = (event) => {
+					if (event instanceof KeyboardEvent && event.key !== "Escape") return;
+					const target = event.target;
+					if (event instanceof MouseEvent && (group.current?.contains(target) === true || menu.current?.contains(target) === true)) return;
+					setOpen(false);
+				};
+				document.addEventListener("pointerdown", dismiss);
+				document.addEventListener("keydown", dismiss);
+				return () => {
+					document.removeEventListener("pointerdown", dismiss);
+					document.removeEventListener("keydown", dismiss);
+				};
+			}, [open]);
+			const chooseDevice = (uid) => {
+				selectDevice(track, uid);
+			};
+			const selectedName = devices?.devices.find((device) => device.uid === selectedUID)?.name;
+			const caretLabel = translate(track === "mic" ? "panel.micDevice" : "panel.systemDevice");
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: RecordingPanel_module_default.split,
+				ref: group,
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+						label: selectedName === void 0 ? label : `${label} · ${selectedName}`,
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+							variant: "ghost",
+							className: `${RecordingPanel_module_default.control} ${RecordingPanel_module_default.splitMain} ${!requested ? RecordingPanel_module_default.off : ""} ${available && state?.errorCode != null ? RecordingPanel_module_default.warning : ""}`,
+							"aria-label": label,
+							"aria-pressed": requested,
+							disabled: pending || !available,
+							onClick: () => view && void run({
+								action,
+								meeting_id: view.meetingId
+							}),
+							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: icon })
+						})
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+						variant: "ghost",
+						className: `${RecordingPanel_module_default.caret} ${open ? RecordingPanel_module_default.caretOpen : ""}`,
+						"aria-label": caretLabel,
+						"aria-haspopup": "menu",
+						"aria-expanded": open,
+						onClick: toggleMenu,
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Chevron, {})
+					}),
+					open && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(DeviceMenu, {
+						anchor: group.current,
+						devices: devices?.devices ?? null,
+						menuRef: menu,
+						selectedUID,
+						track,
+						translate,
+						onChoose: chooseDevice,
+						onClose: () => setOpen(false)
+					})
+				]
+			});
+		}
+		/** The transport row: start or stop, pause or resume, the two tracks, and the reference. */
+		function RecordingControls(props) {
+			const canReference = props.hasRecordingHistory || props.view?.recordingStartedAtMs != null;
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(MainControl, { ...props }),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(PauseControl, { ...props }),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(TrackButton, {
+					...props,
+					track: "mic"
+				}),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(TrackButton, {
+					...props,
+					track: "system"
+				}),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+					label: props.translate("panel.join"),
+					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+						variant: "ghost",
+						className: `${RecordingPanel_module_default.control} ${!canReference ? RecordingPanel_module_default.off : ""}`,
+						"aria-label": props.translate("panel.join"),
+						disabled: props.pending || !canReference,
+						onClick: () => void props.join(),
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: "mention" })
+					})
+				})
+			] });
+		}
+		//#endregion
+		//#region src/client/RecognizerSelect.tsx
+		function engineOf(value) {
+			return value?.asr_engine === "parakeet" ? "parakeet" : "paraformer";
+		}
+		/**
+		* Recognizer family switch for the next recording. The choice is the profile
+		* `asr_engine` setting, so it stays in step with the plugin settings page, and
+		* it is read on every render instead of subscribed so this panel stays a pure
+		* view of the recording state.
+		*/
+		function RecognizerSelect(props) {
+			const { revision, settings, translate } = props;
+			const snapshot = settings?.getSnapshot();
+			const engine = engineOf(snapshot?.value);
+			const selectable = settings !== void 0 && snapshot?.writable === true && snapshot.status === "ready";
+			const label = translate("panel.recognizer");
+			const change = (value) => {
+				const next = value === "parakeet" ? "parakeet" : "paraformer";
+				const fence = revision ?? snapshot?.revision;
+				if (settings === void 0 || !selectable || next === engine || fence === void 0) return;
+				settings.mutate([{
+					op: "set",
+					path: ["asr_engine"],
+					value: next
+				}], fence).catch(() => void 0);
+			};
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
+				className: RecordingPanel_module_default.recognizer,
+				title: translate("panel.recognizerHint"),
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: RecordingPanel_module_default.recognizerLabel,
+					children: label
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("select", {
+					className: RecordingPanel_module_default.recognizerSelect,
+					defaultValue: engine,
+					disabled: !selectable,
+					"aria-label": label,
+					onChange: (event) => change(event.target.value),
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("option", {
+						value: "paraformer",
+						children: translate("panel.recognizerParaformer")
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("option", {
+						value: "parakeet",
+						children: translate("panel.recognizerParakeet")
+					})]
+				})]
+			});
+		}
+		//#endregion
+		//#region src/client/hosted-panel-layout.ts
+		/**
+		* The panel's local collapse within a column it does not size.
+		* @returns the layout the view renders.
+		*/
+		function useHostedPanelLayout() {
+			const [expanded, setExpanded] = (0, react.useState)(true);
+			return {
+				expanded,
+				style: void 0,
+				toggle: () => setExpanded((previous) => !previous),
+				reset: () => setExpanded(true)
+			};
+		}
+		//#endregion
+		//#region src/client/RecordingPanelView.tsx
+		function isActive(view) {
+			return view?.phase === "starting" || view?.phase === "recording" || view?.phase === "finalizing";
+		}
+		function phaseState(view) {
+			if (waitingForSound(view)) return "warning";
+			if (isActive(view)) return "ongoing";
+			if (view?.phase === "failed") return "error";
+			if (view?.phase === "partial") return "warning";
+			return view?.phase === "completed" ? "done" : "idle";
+		}
+		function waitingForSound(view) {
+			return view?.phase === "recording" && (view.mic.requested || view.system.requested) && ![view.mic, view.system].some((track) => track.state === "on" && track.errorCode === null);
+		}
+		function freshness(view, translate) {
+			if (view?.latestDraftAtMs === null || view?.latestDraftAtMs === void 0) return translate("panel.draftWaiting");
+			return translate("panel.draftFresh", { seconds: String(Math.max(0, Math.round((Date.now() - view.latestDraftAtMs) / 1e3))) });
+		}
+		function RecordingStatus({ pendingAction, translate, view }) {
+			const time = view?.durationMs ?? view?.recordingElapsedMs;
+			const phase = pendingAction === "start" ? "starting" : pendingAction === "stop" ? "finalizing" : view?.phase;
+			const stopping = phase === "finalizing" && view?.recordingEndedAtMs == null;
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: RecordingPanel_module_default.status,
+				"aria-live": "polite",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+					className: RecordingPanel_module_default.phase,
+					children: [view?.phase === "completed" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: "check" }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
+						size: 6,
+						state: phaseState(view)
+					}), phase === void 0 ? translate("panel.phase.none") : stopping ? translate("panel.stopping") : phase === "recording" && waitingForSound(view) ? translate("panel.waitingForSound") : translate(`phase.${phase}`)]
+				}), time !== null && time !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: RecordingPanel_module_default.hint,
+					children: durationClock(time)
+				})]
+			}), view !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+				className: RecordingPanel_module_default.tracks,
+				children: ["mic", "system"].map((track) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+					className: `${RecordingPanel_module_default.chip} ${view[track].errorCode !== null ? RecordingPanel_module_default.warning : ""}`,
+					children: [
+						translate(track === "mic" ? "panel.mic" : "panel.system"),
+						" ",
+						translate(view[track].errorCode === "SYSTEM_AUDIO_NO_SIGNAL" ? "panel.track.noSignal" : `panel.track.${view[track].state}`)
+					]
+				}, track))
+			})] });
+		}
+		function Preview({ attribution, preview, translate, view }) {
+			const names = attribution?.names ?? {};
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: RecordingPanel_module_default.preview,
+				"aria-label": translate("panel.previewAria"),
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: RecordingPanel_module_default.previewHeading,
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: RecordingPanel_module_default.previewTitle,
+						children: translate("panel.previewAria")
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: RecordingPanel_module_default.chip,
+						children: translate("panel.previewSpeaker")
+					})]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: RecordingPanel_module_default.segments,
+					children: [preview.length === 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: RecordingPanel_module_default.hint,
+						children: translate(view === null ? "panel.readyHint" : "panel.draftWaiting")
+					}), preview.map((segment) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: RecordingPanel_module_default.segment,
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+							className: RecordingPanel_module_default.segmentMeta,
+							children: [durationClock(segment.startMs), segment.speakerLabel !== null && ` · ${speakerNameFor(segment.speakerLabel, names)}`]
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: RecordingPanel_module_default.text,
+							children: segment.text
+						})]
+					}, segment.seq))]
+				})]
+			});
+		}
+		/**
+		* Optional renaming of the detected speaker labels for the exported file. The
+		* stored transcript keeps its labels; only the export applies the names.
+		*/
+		function SpeakerAttributionSection({ attribution, translate }) {
+			if (attribution === void 0 || attribution.labels.length === 0) return null;
+			const { failure, labels, names, saving, update } = attribution;
+			const duplicates = duplicateSpeakerNames(labels, names);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", {
+				className: RecordingPanel_module_default.attribution,
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("summary", {
+						className: RecordingPanel_module_default.attributionSummary,
+						children: translate("panel.attribution")
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: RecordingPanel_module_default.hint,
+						children: translate("panel.attributionHint")
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						className: RecordingPanel_module_default.attributionFields,
+						children: labels.map((label) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
+							className: RecordingPanel_module_default.attributionField,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: RecordingPanel_module_default.attributionLabel,
+								children: label
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
+								className: RecordingPanel_module_default.attributionInput,
+								type: "text",
+								value: names[label] ?? "",
+								"aria-label": label,
+								placeholder: label,
+								maxLength: 60,
+								spellCheck: false,
+								onChange: (event) => update(label, event.target.value)
+							})]
+						}, label))
+					}),
+					duplicates.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: `${RecordingPanel_module_default.hint} ${RecordingPanel_module_default.warning}`,
+						role: "status",
+						children: translate("panel.attributionDuplicate", { names: duplicates.join(" · ") })
+					}),
+					saving && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: RecordingPanel_module_default.hint,
+						role: "status",
+						children: translate("panel.attributionSaving")
+					})
+				]
+			}), failure !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+				className: RecordingPanel_module_default.attributionError,
+				role: "alert",
+				children: translate(failure.action === "load" ? "panel.attributionLoadFailed" : "panel.attributionSaveFailed")
+			})] });
+		}
+		/**
+		* The state a stored meeting is in right now, as the list chip shows it. The
+		* live facts win over the stored ones: a meeting that is being recorded or
+		* transcribed is not "not processed".
+		*/
+		function meetingState(entry) {
+			if (entry.recording) return {
+				key: "panel.state.recording",
+				tone: "ongoing"
+			};
+			if (entry.transcribing) return {
+				key: "panel.state.transcribing",
+				tone: "ongoing"
+			};
+			if (entry.ingestion.state === "running") return {
+				key: "panel.state.transcribing",
+				tone: "ongoing"
+			};
+			const ingested = entry.ingested_transcript_version !== null && entry.ingested_transcript_version >= entry.transcript_version;
+			if (entry.ingestion.state === "failed") return {
+				key: "panel.state.failed",
+				tone: "error"
+			};
+			if (ingested) return {
+				key: "panel.state.ingested",
+				tone: "done"
+			};
+			return {
+				key: "panel.state.idle",
+				tone: "idle"
+			};
+		}
+		/**
+		* The three actions of a stored transcript: reveal the audio if it still
+		* exists, delete it irreversibly once the user says so twice, and ingest the
+		* committed transcript into the knowledge base.
+		*/
+		function StoredTranscriptHeader({ actions, stored, translate }) {
+			const transcript = stored.transcript;
+			if (transcript === null) return null;
+			const audio = transcript.audio;
+			const ingestion = stored.ingestion;
+			const canIngest = !ingestion.running && transcript.transcript_version >= 1;
+			const confirmingDelete = actions?.confirmingDelete ?? false;
+			const deleteLabel = actions?.deleteLabel ?? confirmAudioDelete(false, translate);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+				className: RecordingPanel_module_default.section,
+				"aria-label": translate("panel.section.preview"),
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: RecordingPanel_module_default.sectionHeading,
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: translate("panel.section.preview") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: RecordingPanel_module_default.chip,
+							children: translate("panel.storedVersion", { version: String(transcript.transcript_version) })
+						})]
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: RecordingPanel_module_default.audioActions,
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+								label: audio.present ? translate("panel.audioOpen") : translate("panel.audioMissing"),
+								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+									size: "sm",
+									className: RecordingPanel_module_default.utility,
+									"aria-label": translate("panel.audioOpen"),
+									icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: "audioOff" }),
+									disabled: !audio.present,
+									onClick: () => void stored.openAudio()
+								})
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+								label: audio.present ? deleteLabel : translate("panel.audioMissing"),
+								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+									size: "sm",
+									className: RecordingPanel_module_default.utility,
+									"aria-label": deleteLabel,
+									icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: "trash" }),
+									disabled: !audio.present || !audio.removable,
+									onClick: () => actions?.requestDelete()
+								})
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { className: RecordingPanel_module_default.spacer }),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+								label: translate(canIngest ? "panel.ingest" : "panel.ingestUnavailable"),
+								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+									size: "sm",
+									variant: "ghost",
+									className: RecordingPanel_module_default.ingestControl,
+									"aria-label": translate("panel.ingest"),
+									"aria-busy": ingestion.running,
+									disabled: !canIngest,
+									onClick: () => void ingestion.start(),
+									children: ingestion.running ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+										className: RecordingPanel_module_default.spinner,
+										"aria-hidden": "true"
+									}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: "ingest" })
+								})
+							})
+						]
+					}),
+					confirmingDelete && audio.present && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: `${RecordingPanel_module_default.hint} ${RecordingPanel_module_default.warning}`,
+						role: "status",
+						children: deleteLabel
+					}),
+					stored.freedBytes !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: RecordingPanel_module_default.hint,
+						role: "status",
+						children: freedLabel(stored.freedBytes, translate)
+					}),
+					stored.audioFailure !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: RecordingPanel_module_default.attributionError,
+						role: "alert",
+						children: translate(stored.audioFailure === "delete" ? "panel.audioDeleteFailed" : "panel.audioRevealFailed")
+					}),
+					ingestion.failure !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+						className: RecordingPanel_module_default.attributionError,
+						role: "alert",
+						children: [translate(ingestionFailureKey(ingestion.failure)), ingestion.detail !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+							className: RecordingPanel_module_default.hint,
+							children: [" ", ingestion.detail]
+						})]
+					}),
+					stored.transcriptLoading && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: RecordingPanel_module_default.hint,
+						children: translate("panel.meetingsLoading")
+					}),
+					stored.transcriptError !== null && !stored.transcriptLoading && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: RecordingPanel_module_default.attributionError,
+						role: "alert",
+						children: translate("panel.transcriptFailed")
+					})
+				]
+			});
+		}
+		function elapsedSeconds(startedAtMs) {
+			if (startedAtMs === null) return null;
+			return String(Math.max(0, Math.round((Date.now() - startedAtMs) / 1e3)));
+		}
+		function MeetingRow({ entry, onSelect, selected, translate }) {
+			const state = meetingState(entry);
+			const runningSince = entry.ingestion.state === "running" ? elapsedSeconds(entry.ingestion.started_at_ms) : null;
+			const date = entry.started_at === null ? null : new Date(entry.started_at).toLocaleString();
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+				type: "button",
+				role: "option",
+				"aria-selected": selected,
+				className: RecordingPanel_module_default.meetingRow,
+				"data-selected": selected ? "true" : void 0,
+				onClick: onSelect,
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: RecordingPanel_module_default.meetingTitle,
+						children: entry.title || translate("panel.untitled")
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+						className: RecordingPanel_module_default.meetingFacts,
+						children: [date !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: date }), entry.duration_ms !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: durationClock(entry.duration_ms) })]
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+						className: RecordingPanel_module_default.meetingState,
+						"data-tone": state.tone,
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
+								size: 6,
+								state: state.tone
+							}),
+							translate(state.key),
+							runningSince !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+								className: RecordingPanel_module_default.hint,
+								children: [" · ", translate("panel.runningFor", { seconds: runningSince })]
+							})
+						]
+					})
+				]
+			});
+		}
+		/**
+		* The stored meetings, newest first. The list is pushed to: an invalidation
+		* event re-reads it, so a meeting that ends or is ingested appears without the
+		* user doing anything.
+		*/
+		function StoredMeetingsSection({ stored, translate, view }) {
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+				className: RecordingPanel_module_default.section,
+				"aria-label": translate("panel.section.meetings"),
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: RecordingPanel_module_default.sectionHeading,
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: translate("panel.section.meetings") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+							size: "sm",
+							className: RecordingPanel_module_default.utility,
+							"aria-label": translate("panel.refreshMeetings"),
+							icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconRefreshOutlineRegular, {}),
+							onClick: stored.reload
+						})]
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: RecordingPanel_module_default.meetingList,
+						role: "listbox",
+						"aria-label": translate("panel.section.meetings"),
+						children: [
+							stored.loading && stored.entries.length === 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: RecordingPanel_module_default.hint,
+								children: translate("panel.meetingsLoading")
+							}),
+							stored.error && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: `${RecordingPanel_module_default.hint} ${RecordingPanel_module_default.warning}`,
+								role: "alert",
+								children: translate("panel.meetingsFailed")
+							}),
+							!stored.loading && !stored.error && stored.entries.length === 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: RecordingPanel_module_default.hint,
+								children: translate("panel.meetingsEmpty")
+							}),
+							stored.entries.map((entry) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(MeetingRow, {
+								entry,
+								translate,
+								selected: entry.meeting_id === stored.transcript?.meeting_id,
+								onSelect: () => stored.select(entry.meeting_id)
+							}, entry.meeting_id))
+						]
+					}),
+					view !== null && isActive(view) && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: RecordingPanel_module_default.hint,
+						children: translate("panel.meetingsLiveHint")
+					})
+				]
+			});
+		}
+		function confirmAudioDelete(confirming, translate) {
+			return confirming ? translate("panel.audioDeleteConfirm") : translate("panel.audioDelete");
+		}
+		function ingestionFailureKey(failure) {
+			if (failure === "notConfigured") return "panel.ingestNotConfigured";
+			if (failure === "noTranscript") return "panel.ingestNoTranscript";
+			if (failure === "busy") return "panel.ingestBusy";
+			if (failure === "noModel") return "panel.ingestNoModel";
+			return "panel.ingestFailed";
+		}
+		function FooterStatus({ translate, view }) {
+			const text = isActive(view) ? view?.draftStale ? translate("panel.draftStale") : freshness(view, translate) : view?.finalizationMs === null || view?.finalizationMs === void 0 ? translate("panel.previewHint") : translate("panel.finalization", { seconds: String(Math.round(view.finalizationMs / 100) / 10) });
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+				className: `${RecordingPanel_module_default.hint} ${view?.draftStale ? RecordingPanel_module_default.warning : ""}`,
+				children: text
+			});
+		}
+		function RecordingPanelView(props) {
+			const { translate } = props;
+			const codes = [...new Set([
+				props.failure,
+				props.view?.mic.errorCode,
+				props.view?.system.errorCode
+			].filter((code) => code != null))];
+			const noSignal = codes.length === 1 && codes[0] === "SYSTEM_AUDIO_NO_SIGNAL";
+			const failure = codes.length === 0 ? null : [...new Set(codes.map((code) => recordingErrorCopy(code, translate)))].join("\n");
+			const layout = useHostedPanelLayout();
+			(0, react.useEffect)(() => {
+				if (!layout.expanded || props.prepare === void 0) return;
+				const controller = new AbortController();
+				props.prepare(controller.signal).catch(() => void 0);
+				return () => controller.abort();
+			}, [layout.expanded, props.prepare]);
+			const toggleLabel = translate(layout.expanded ? "panel.collapse" : "panel.expand");
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+				className: RecordingPanel_module_default.panel,
+				"data-expanded": layout.expanded,
+				style: layout.style,
+				"aria-label": translate("panel.aria"),
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("header", {
+					className: RecordingPanel_module_default.header,
+					children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingControls, { ...props }),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { className: RecordingPanel_module_default.spacer }),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecognizerSelect, {
+							revision: props.settingsRevision,
+							settings: props.settings,
+							translate
+						}),
+						failure !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+							label: failure,
+							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+								size: "sm",
+								className: `${RecordingPanel_module_default.errorControl} ${noSignal ? RecordingPanel_module_default.noSignal : ""}`,
+								"aria-label": failure,
+								icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconWarningOutlineRegular, {}),
+								onClick: () => !layout.expanded && layout.toggle()
+							})
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+							className: RecordingPanel_module_default.toggle,
+							"aria-label": toggleLabel,
+							"aria-expanded": layout.expanded,
+							onClick: layout.toggle,
+							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: layout.expanded ? "collapse" : "expand" })
+						})
+					]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: RecordingPanel_module_default.collapsedBody,
+					hidden: !layout.expanded,
+					"aria-hidden": layout.expanded ? void 0 : true,
+					"data-collapsed": !layout.expanded,
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: RecordingPanel_module_default.body,
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingStatus, { ...props }),
+							failure !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: `${RecordingPanel_module_default.error} ${noSignal ? RecordingPanel_module_default.noSignal : ""}`,
+								role: "alert",
+								children: failure
+							}),
+							codes.some((code) => /^[A-Z][A-Z0-9_]{0,99}$/.test(code)) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("details", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("summary", { children: translate("panel.error.details") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", { children: codes.filter((code) => /^[A-Z][A-Z0-9_]{0,99}$/.test(code)).join(" · ") })] }),
+							props.stored !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(StoredMeetingsSection, {
+								stored: props.stored,
+								translate,
+								view: props.view
+							}),
+							props.stored?.transcript != null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(StoredTranscriptHeader, {
+								actions: props.audioActions,
+								stored: props.stored,
+								translate
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Preview, { ...props }),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(SpeakerAttributionSection, {
+								attribution: props.attribution,
+								translate
+							})
+						]
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("footer", {
+						className: RecordingPanel_module_default.footer,
+						children: [
+							props.exportNotice != null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: RecordingPanel_module_default.hint,
+								children: props.exportNotice
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(FooterStatus, { ...props }),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+								label: translate("panel.exportHint"),
+								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+									size: "sm",
+									className: RecordingPanel_module_default.utility,
+									"aria-label": props.pendingAction === "export" ? translate("panel.exporting") : translate("panel.export"),
+									icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: "export" }),
+									"aria-busy": props.pendingAction === "export",
+									disabled: props.exportTranscript === void 0 || props.pending || props.view?.transcriptVersion == null,
+									onClick: (event) => void props.exportTranscript?.(event.altKey)
+								})
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+								label: translate("panel.reset"),
+								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+									size: "sm",
+									className: RecordingPanel_module_default.utility,
+									"aria-label": translate("panel.reset"),
+									icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconRefreshOutlineRegular, {}),
+									onClick: layout.reset
+								})
+							})
+						]
+					})]
+				})]
+			});
+		}
+		//#endregion
+		//#region src/client/recording-events.ts
+		/**
+		* Invalidation events, validated the same way every other host value is: a
+		* malformed event throws instead of reaching the UI as a half-truth.
+		*/
+		const CHANGE_REASONS = [
+			"created",
+			"transcribed",
+			"deleted",
+			"audio-deleted",
+			"ingested"
+		];
+		const UUID_PATTERN$1 = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+		function record$1(value) {
+			if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("INVALID_RESPONSE");
+			return value;
+		}
+		function exact$1(value, keys) {
+			if (Object.keys(value).length !== keys.length || keys.some((key) => !Object.hasOwn(value, key))) throw new Error("INVALID_RESPONSE");
+		}
+		function meetingId(value) {
+			if (typeof value !== "string" || !UUID_PATTERN$1.test(value)) throw new Error("INVALID_RESPONSE");
+			return value;
+		}
+		function parseRecordingEvent(value) {
+			const item = record$1(value);
+			if (item.kind === "resync") {
+				exact$1(item, ["kind"]);
+				return { kind: "resync" };
+			}
+			if (item.kind === "meetings/changed") {
+				exact$1(item, [
+					"kind",
+					"reason",
+					"meeting_id"
+				]);
+				const reason = item.reason;
+				if (typeof reason !== "string" || !CHANGE_REASONS.includes(reason)) throw new Error("INVALID_RESPONSE");
+				return {
+					kind: "meetings/changed",
+					reason,
+					meeting_id: meetingId(item.meeting_id)
+				};
+			}
+			if (item.kind === "recording/changed") {
+				exact$1(item, ["kind", "meeting_id"]);
+				return {
+					kind: "recording/changed",
+					meeting_id: item.meeting_id === null ? null : meetingId(item.meeting_id)
+				};
+			}
+			throw new Error("INVALID_RESPONSE");
+		}
+		/**
+		* Parses an `id:` / `data:` frame. Field names and comment lines are ignored,
+		* and only the last `data:` line of a frame is read, as SSE specifies.
+		*/
+		function parseEventFrame(frame) {
+			let id = null;
+			const data = [];
+			for (const line of frame.split("\n")) {
+				if (line === "" || line.startsWith(":")) continue;
+				const colon = line.indexOf(":");
+				const field = colon === -1 ? line : line.slice(0, colon);
+				const raw = colon === -1 ? "" : line.slice(colon + 1);
+				const text = raw.startsWith(" ") ? raw.slice(1) : raw;
+				if (field === "id" && /^\d{1,15}$/u.test(text)) id = Number(text);
+				if (field === "data") data.push(text);
+			}
+			if (data.length === 0) return null;
+			return {
+				id,
+				event: parseRecordingEvent(JSON.parse(data.join("\n")))
+			};
+		}
+		/** How long the client waits for the channel before deciding it is unavailable. */
+		const EVENT_CHANNEL_OPEN_MS = 5e3;
+		/** Polling cadence while the channel is unavailable or reconnecting. */
+		const EVENT_CHANNEL_POLL_MS = 4e3;
+		/** Reconnect delay after the channel closes; the client polls meanwhile. */
+		const EVENT_CHANNEL_RETRY_MS = 2e3;
+		//#endregion
+		//#region src/client/recording-rpc-client.ts
+		function speakerNameMap(value) {
+			const names = {};
+			for (const [label, name] of Object.entries(record(value))) {
+				if (label === "" || typeof name !== "string" || name === "") throw new Error("INVALID_RESPONSE");
+				names[label] = name;
+			}
+			return names;
+		}
+		const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+		function record(value) {
+			if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("INVALID_RESPONSE");
+			return value;
+		}
+		function exact(value, keys) {
+			if (Object.keys(value).length !== keys.length || keys.some((key) => !Object.hasOwn(value, key))) throw new Error("INVALID_RESPONSE");
+		}
+		function nullableString(value) {
+			if (value === null || typeof value === "string") return value;
+			throw new Error("INVALID_RESPONSE");
+		}
+		function nonnegativeInteger(value) {
+			if (Number.isSafeInteger(value) && Number(value) >= 0) return Number(value);
+			throw new Error("INVALID_RESPONSE");
+		}
+		function nullableNonnegativeInteger(value) {
+			return value === null ? null : nonnegativeInteger(value);
+		}
+		function timestamp(value) {
+			if (typeof value !== "string" || new Date(value).toISOString() !== value) throw new Error("INVALID_RESPONSE");
+			return value;
+		}
+		function nullableTimestamp(value) {
+			return value === null ? null : timestamp(value);
+		}
+		function phase(value) {
+			if ([
+				"starting",
+				"recording",
+				"paused",
+				"finalizing",
+				"completed",
+				"empty",
+				"partial",
+				"failed",
+				"cancelled"
+			].includes(value)) return value;
+			throw new Error("INVALID_RESPONSE");
+		}
+		function referencePhase(value) {
+			return value === "processing" ? value : phase(value);
+		}
+		function resultStatus(value) {
+			if (value === null || value === "completed" || value === "empty" || value === "partial") return value;
+			throw new Error("INVALID_RESPONSE");
+		}
+		function track(value) {
+			const item = record(value);
+			exact(item, [
+				"errorCode",
+				"requested",
+				"state"
+			]);
+			if (typeof item.requested !== "boolean" || item.state !== "off" && item.state !== "on" && item.state !== "failed") throw new Error("INVALID_RESPONSE");
+			return {
+				errorCode: nullableString(item.errorCode),
+				requested: item.requested,
+				state: item.state
+			};
+		}
+		function parseRecordingRpcView(value) {
+			const item = record(value);
+			exact(item, [
+				"meetingId",
+				"jobId",
+				"phase",
+				"mic",
+				"system",
+				"draftRevision",
+				"draftStale",
+				"latestAudioAtMs",
+				"latestDraftAtMs",
+				"recordingStartedAtMs",
+				"recordingEndedAtMs",
+				"recordingElapsedMs",
+				"pausedMs",
+				"durationMs",
+				"transcriptVersion",
+				"resultStatus",
+				"finalizationMs",
+				"errorCode"
+			]);
+			if (typeof item.meetingId !== "string" || !UUID_PATTERN.test(item.meetingId) || typeof item.jobId !== "string" || typeof item.draftStale !== "boolean") throw new Error("INVALID_RESPONSE");
+			const recordingStartedAtMs = nullableNonnegativeInteger(item.recordingStartedAtMs);
+			const recordingEndedAtMs = nullableNonnegativeInteger(item.recordingEndedAtMs);
+			const recordingElapsedMs = nullableNonnegativeInteger(item.recordingElapsedMs);
+			if (recordingStartedAtMs === null && recordingElapsedMs !== null || recordingEndedAtMs !== null && (recordingStartedAtMs === null || recordingEndedAtMs < recordingStartedAtMs || recordingElapsedMs !== recordingEndedAtMs - recordingStartedAtMs)) throw new Error("INVALID_RESPONSE");
+			return {
+				meetingId: item.meetingId,
+				jobId: item.jobId,
+				phase: phase(item.phase),
+				mic: track(item.mic),
+				system: track(item.system),
+				draftRevision: nonnegativeInteger(item.draftRevision),
+				draftStale: item.draftStale,
+				latestAudioAtMs: nullableNonnegativeInteger(item.latestAudioAtMs),
+				latestDraftAtMs: nullableNonnegativeInteger(item.latestDraftAtMs),
+				recordingStartedAtMs,
+				recordingEndedAtMs,
+				recordingElapsedMs,
+				pausedMs: nonnegativeInteger(item.pausedMs),
+				durationMs: nullableNonnegativeInteger(item.durationMs),
+				transcriptVersion: nullableNonnegativeInteger(item.transcriptVersion),
+				resultStatus: resultStatus(item.resultStatus),
+				finalizationMs: nullableNonnegativeInteger(item.finalizationMs),
+				errorCode: nullableString(item.errorCode)
+			};
+		}
+		function segment(value) {
+			const item = record(value);
+			exact(item, [
+				"seq",
+				"startMs",
+				"endMs",
+				"speakerLabel",
+				"text"
+			]);
+			if (typeof item.text !== "string") throw new Error("INVALID_RESPONSE");
+			const seq = nonnegativeInteger(item.seq);
+			const startMs = nonnegativeInteger(item.startMs);
+			const endMs = nonnegativeInteger(item.endMs);
+			if (endMs < startMs) throw new Error("INVALID_RESPONSE");
+			return {
+				seq,
+				startMs,
+				endMs,
+				speakerLabel: nullableString(item.speakerLabel),
+				text: item.text
+			};
+		}
+		function parseState(value) {
+			const item = record(value);
+			exact(item, [
+				"recording",
+				"preview",
+				"hasRecordingHistory"
+			]);
+			if (typeof item.hasRecordingHistory !== "boolean") throw new Error("INVALID_RESPONSE");
+			if (!Array.isArray(item.preview)) throw new Error("INVALID_RESPONSE");
+			return {
+				recording: item.recording === null ? null : parseRecordingRpcView(item.recording),
+				hasRecordingHistory: item.hasRecordingHistory,
+				preview: item.preview.map(segment)
+			};
+		}
+		function referenceCandidate(value) {
+			const item = record(value);
+			exact(item, [
+				"meeting_id",
+				"label",
+				"origin",
+				"phase",
+				"started_at",
+				"created_at",
+				"recording_elapsed_ms",
+				"duration_ms"
+			]);
+			if (typeof item.meeting_id !== "string" || !UUID_PATTERN.test(item.meeting_id) || typeof item.label !== "string" || item.label.length < 1 || item.label.length > 255 || item.origin !== "import" && item.origin !== "recording") throw new Error("INVALID_RESPONSE");
+			return {
+				meeting_id: item.meeting_id,
+				label: item.label,
+				origin: item.origin,
+				phase: referencePhase(item.phase),
+				started_at: nullableTimestamp(item.started_at),
+				created_at: timestamp(item.created_at),
+				recording_elapsed_ms: nullableNonnegativeInteger(item.recording_elapsed_ms),
+				duration_ms: nullableNonnegativeInteger(item.duration_ms)
+			};
+		}
+		function referenceCandidates(value) {
+			if (!Array.isArray(value) || value.length > 20) throw new Error("INVALID_RESPONSE");
+			return value.map(referenceCandidate);
+		}
+		function transcriptExportValue(value) {
+			const item = record(value);
+			exact(item, [
+				"bytes",
+				"format",
+				"meeting_id",
+				"output_path",
+				"segment_count",
+				"transcript_version"
+			]);
+			if (typeof item.meeting_id !== "string" || !UUID_PATTERN.test(item.meeting_id) || typeof item.output_path !== "string" || !item.output_path.startsWith("/") || item.format !== "md" && item.format !== "txt" && item.format !== "srt" && item.format !== "vtt") throw new Error("INVALID_RESPONSE");
+			return {
+				bytes: nonnegativeInteger(item.bytes),
+				format: item.format,
+				meeting_id: item.meeting_id,
+				output_path: item.output_path,
+				segment_count: nonnegativeInteger(item.segment_count),
+				transcript_version: nonnegativeInteger(item.transcript_version)
+			};
+		}
+		function audioDevice(value) {
+			const item = record(value);
+			exact(item, [
+				"uid",
+				"name",
+				"input_channels",
+				"output_channels",
+				"default_input",
+				"default_output"
+			]);
+			if (typeof item.uid !== "string" || item.uid.length === 0 || typeof item.name !== "string" || item.name.length === 0 || typeof item.default_input !== "boolean" || typeof item.default_output !== "boolean") throw new Error("INVALID_RESPONSE");
+			return {
+				uid: item.uid,
+				name: item.name,
+				input_channels: nonnegativeInteger(item.input_channels),
+				output_channels: nonnegativeInteger(item.output_channels),
+				default_input: item.default_input,
+				default_output: item.default_output
+			};
+		}
+		function audioDeviceInventory(value) {
+			const item = record(value);
+			exact(item, [
+				"default_input_uid",
+				"default_output_uid",
+				"devices"
+			]);
+			if (!Array.isArray(item.devices)) throw new Error("INVALID_RESPONSE");
+			return {
+				default_input_uid: nullableString(item.default_input_uid),
+				default_output_uid: nullableString(item.default_output_uid),
+				devices: item.devices.map(audioDevice)
+			};
+		}
+		function storedAudio(value) {
+			const item = record(value);
+			exact(item, [
+				"present",
+				"size_bytes",
+				"removable"
+			]);
+			if (typeof item.present !== "boolean" || typeof item.removable !== "boolean") throw new Error("INVALID_RESPONSE");
+			return {
+				present: item.present,
+				size_bytes: nonnegativeInteger(item.size_bytes),
+				removable: item.removable && item.present
+			};
+		}
+		const INGESTION_STATES = [
+			"idle",
+			"running",
+			"succeeded",
+			"failed"
+		];
+		function ingestionState(value) {
+			if (typeof value !== "string" || !INGESTION_STATES.includes(value)) throw new Error("INVALID_RESPONSE");
+			return value;
+		}
+		function storedIngestion(value) {
+			const item = record(value);
+			exact(item, [
+				"state",
+				"transcript_version",
+				"error_code",
+				"started_at_ms",
+				"finished_at_ms"
+			]);
+			const startedAtMs = nullableNonnegativeInteger(item.started_at_ms);
+			const finishedAtMs = nullableNonnegativeInteger(item.finished_at_ms);
+			if (startedAtMs !== null && finishedAtMs !== null && finishedAtMs < startedAtMs) throw new Error("INVALID_RESPONSE");
+			return {
+				state: ingestionState(item.state),
+				transcript_version: nullableNonnegativeInteger(item.transcript_version),
+				error_code: nullableString(item.error_code),
+				started_at_ms: startedAtMs,
+				finished_at_ms: finishedAtMs
+			};
+		}
+		function okfIngestValue(value) {
+			const item = record(value);
+			exact(item, [
+				"job_id",
+				"state",
+				"transcript_version",
+				"error_code",
+				"message",
+				"started_at_ms"
+			]);
+			if (item.job_id !== null && (typeof item.job_id !== "string" || item.job_id === "")) throw new Error("INVALID_RESPONSE");
+			return {
+				job_id: item.job_id,
+				state: ingestionState(item.state),
+				transcript_version: nullableNonnegativeInteger(item.transcript_version),
+				error_code: nullableString(item.error_code),
+				message: nullableString(item.message),
+				started_at_ms: nullableNonnegativeInteger(item.started_at_ms)
+			};
+		}
+		function storedMeeting(value) {
+			const item = record(value);
+			exact(item, [
+				"meeting_id",
+				"title",
+				"started_at",
+				"duration_ms",
+				"transcript_version",
+				"status",
+				"ingested_transcript_version",
+				"transcribing",
+				"recording",
+				"audio",
+				"ingestion"
+			]);
+			if (typeof item.meeting_id !== "string" || !UUID_PATTERN.test(item.meeting_id) || typeof item.status !== "string" || item.status !== "completed" && item.status !== "partial" || typeof item.transcribing !== "boolean" || typeof item.recording !== "boolean" || typeof item.title !== "string") throw new Error("INVALID_RESPONSE");
+			const audio = storedAudio(item.audio);
+			const ingestion = storedIngestion(item.ingestion);
+			const transcriptVersion = nonnegativeInteger(item.transcript_version);
+			const ingested = nullableNonnegativeInteger(item.ingested_transcript_version);
+			if (ingested !== null && ingested > transcriptVersion) throw new Error("INVALID_RESPONSE");
+			if (ingestion.transcript_version !== null && ingestion.transcript_version > transcriptVersion) throw new Error("INVALID_RESPONSE");
+			return {
+				meeting_id: item.meeting_id,
+				title: item.title,
+				started_at: nullableTimestamp(item.started_at),
+				duration_ms: nullableNonnegativeInteger(item.duration_ms),
+				transcript_version: transcriptVersion,
+				status: item.status,
+				ingested_transcript_version: ingested,
+				transcribing: item.transcribing,
+				recording: item.recording,
+				audio,
+				ingestion
+			};
+		}
+		function storedMeetings(value) {
+			const item = record(value);
+			exact(item, ["items"]);
+			if (!Array.isArray(item.items)) throw new Error("INVALID_RESPONSE");
+			return { items: item.items.map(storedMeeting) };
+		}
+		function storedTranscript(value, meetingId) {
+			const item = record(value);
+			exact(item, [
+				"meeting_id",
+				"title",
+				"transcript_version",
+				"duration_ms",
+				"started_at",
+				"audio",
+				"ingestion",
+				"segments"
+			]);
+			if (typeof item.meeting_id !== "string" || item.meeting_id !== meetingId || typeof item.title !== "string") throw new Error("INVALID_RESPONSE");
+			if (!Array.isArray(item.segments)) throw new Error("INVALID_RESPONSE");
+			const segments = item.segments.map(segment);
+			if (segments.some((entry, index) => index > 0 && entry.seq <= segments[index - 1].seq)) throw new Error("INVALID_RESPONSE");
+			const transcriptVersion = nonnegativeInteger(item.transcript_version);
+			const ingestion = storedIngestion(item.ingestion);
+			if (ingestion.transcript_version !== null && ingestion.transcript_version > transcriptVersion) throw new Error("INVALID_RESPONSE");
+			return {
+				meeting_id: item.meeting_id,
+				title: item.title,
+				transcript_version: transcriptVersion,
+				duration_ms: nullableNonnegativeInteger(item.duration_ms),
+				started_at: nullableTimestamp(item.started_at),
+				audio: storedAudio(item.audio),
+				ingestion,
+				segments
+			};
+		}
+		function syncValue(value) {
+			const item = record(value);
+			exact(item, ["removed", "kept"]);
+			return {
+				removed: nonnegativeInteger(item.removed),
+				kept: nonnegativeInteger(item.kept)
+			};
+		}
+		function audioDeletedValue(value, meetingId) {
+			const item = record(value);
+			exact(item, ["meeting_id", "freed_bytes"]);
+			if (item.meeting_id !== meetingId) throw new Error("INVALID_RESPONSE");
+			return {
+				meeting_id: meetingId,
+				freed_bytes: nonnegativeInteger(item.freed_bytes)
+			};
+		}
+		async function call(rpc, endpoint, payload, signal) {
+			const result = await callRecordingRpc(rpc, endpoint, payload, signal);
+			if (!result.ok) throw new Error(result.error.message);
+			return result.value;
+		}
+		/** The event channel lives under the recording mount, not on the RPC channel. */
+		const EVENT_CHANNEL_PATH = "/dsh-asr-recording/events";
+		function textOf(data) {
+			if (typeof data === "string") return data;
+			throw new Error("INVALID_RESPONSE");
+		}
+		var RecordingRpcClient = class {
+			/**
+			* @param rpc - the unary channel.
+			* @param events - the live channel; without it every subscription polls.
+			*/
+			constructor(rpc, events) {
+				this.rpc = rpc;
+				this.events = events;
+			}
+			async prepareModels(signal) {
+				if (await call(this.rpc, "models/prepare", {}, signal) !== null) throw new Error("INVALID_RESPONSE");
+			}
+			async state(signal) {
+				return parseState(await call(this.rpc, "state", {}, signal));
+			}
+			async referenceCandidates(payload, signal) {
+				return referenceCandidates(await call(this.rpc, "references/candidates", payload, signal));
+			}
+			async resolveMeetingReference(payload, signal) {
+				return referenceCandidate(await call(this.rpc, "references/resolve", payload, signal));
+			}
+			async control(payload, signal) {
+				return parseRecordingRpcView(await call(this.rpc, "control", payload, signal));
+			}
+			async exportTranscript(payload, signal) {
+				return transcriptExportValue(await call(this.rpc, "transcripts/export", payload, signal));
+			}
+			/** Speaker label to display name for one meeting; unnamed labels are absent. */
+			async speakerNames(payload, signal) {
+				const value = record(await call(this.rpc, "transcripts/speaker-names", payload, signal));
+				exact(value, ["speaker_names"]);
+				return { speaker_names: speakerNameMap(value.speaker_names) };
+			}
+			/** Replaces the stored attribution for one meeting; an empty map clears it. */
+			async saveSpeakerNames(payload, signal) {
+				const value = record(await call(this.rpc, "transcripts/save-speaker-names", payload, signal));
+				exact(value, ["speaker_names"]);
+				return { speaker_names: speakerNameMap(value.speaker_names) };
+			}
+			/** Lists CoreAudio devices through the signed helper. */
+			async listDevices(signal) {
+				return audioDeviceInventory(await call(this.rpc, "devices/list", {}, signal));
+			}
+			/** Resolves the folder the user picked, or null when the dialog was cancelled. */
+			async chooseTranscriptDirectory(signal) {
+				const value = await call(this.rpc, "transcripts/choose-directory", {}, signal);
+				if (value === null) return null;
+				if (typeof value !== "string" || !value.startsWith("/")) throw new Error("INVALID_RESPONSE");
+				return value;
+			}
+			/** Resolves the Open knowledge base folder the user picked, or null when cancelled. */
+			async chooseOkfDirectory(signal) {
+				const value = await call(this.rpc, "okf/choose-directory", {}, signal);
+				if (value === null) return null;
+				if (typeof value !== "string" || !value.startsWith("/")) throw new Error("INVALID_RESPONSE");
+				return value;
+			}
+			/** Stored meetings, newest first, as the panel list shows them. */
+			async listMeetings(payload = {}, signal) {
+				return storedMeetings(await call(this.rpc, "meetings/list", payload, signal));
+			}
+			/** One meeting's committed transcript with its audio and ingestion facts. */
+			async meetingTranscript(payload, signal) {
+				return storedTranscript(await call(this.rpc, "meetings/transcript", payload, signal), payload.meeting_id);
+			}
+			/**
+			* Asks the shell to reveal one meeting's audio. Resolves true when it was
+			* revealed; false means the panel should offer its own open action instead.
+			*/
+			async revealMeetingAudio(payload, signal) {
+				const value = await call(this.rpc, "meetings/audio/reveal", payload, signal);
+				if (value === null) return false;
+				if (value !== payload.meeting_id) throw new Error("INVALID_RESPONSE");
+				return true;
+			}
+			/** Deletes one meeting's managed audio. Irreversible, so `confirm` is required. */
+			async deleteMeetingAudio(payload, signal) {
+				if (payload.confirm !== true) throw new Error("CONFIRMATION_REQUIRED");
+				return audioDeletedValue(await call(this.rpc, "meetings/audio/delete", payload, signal), payload.meeting_id);
+			}
+			/** Counts, or with `apply` drops, meetings whose knowledge-base file vanished. */
+			async syncMeetings(payload = {}, signal) {
+				return syncValue(await call(this.rpc, "meetings/sync", payload, signal));
+			}
+			/** Starts one ingestion; the returned state is already the queued attempt. */
+			async ingestMeeting(payload, signal) {
+				return okfIngestValue(await call(this.rpc, "okf/ingest", payload, signal));
+			}
+			/**
+			* The recovery path for ingestion status: the event channel reports change,
+			* this reports the state after a missed event or a reload.
+			*/
+			async ingestionStatus(meetingId, signal) {
+				return okfIngestValue(await call(this.rpc, "okf/ingest/status", { meeting_id: meetingId }, signal));
+			}
+			/**
+			* Subscribes to invalidation events.
+			*
+			* Events push on the Connection's own socket; while that channel is missing,
+			* closing, or reconnecting the subscription polls `onPoll` instead, so the
+			* panel keeps up on every DSH series. A malformed event ends the channel
+			* rather than reaching the listener. Unsubscribing is idempotent.
+			*/
+			subscribeEvents(listener, onPoll, events = this.events) {
+				let stopped = false;
+				let socket;
+				let polling;
+				let reconnect;
+				let watchdog;
+				let attempt = 0;
+				const poll = () => {
+					try {
+						onPoll();
+					} catch {}
+				};
+				const startPolling = () => {
+					if (stopped || polling !== void 0) return;
+					poll();
+					polling = setInterval(poll, EVENT_CHANNEL_POLL_MS);
+				};
+				const stopPolling = () => {
+					clearInterval(polling);
+					polling = void 0;
+				};
+				/** Drop the current socket without unsubscribing, and fall back to polling. */
+				const lose = (closeCode) => {
+					if (stopped) return;
+					clearTimeout(watchdog);
+					watchdog = void 0;
+					const lost = socket;
+					socket = void 0;
+					if (closeCode !== void 0 && lost !== void 0) try {
+						lost.close(closeCode, "dropped");
+					} catch {}
+					startPolling();
+					if (closeCode === void 0) scheduleReconnect();
+				};
+				const scheduleReconnect = () => {
+					if (stopped || reconnect !== void 0) return;
+					attempt += 1;
+					reconnect = setTimeout(() => {
+						reconnect = void 0;
+						open();
+					}, Math.min(EVENT_CHANNEL_RETRY_MS * attempt, EVENT_CHANNEL_POLL_MS));
+				};
+				const open = () => {
+					if (stopped) return;
+					if (events === void 0) {
+						startPolling();
+						return;
+					}
+					let candidate;
+					try {
+						candidate = events.openWebSocket(EVENT_CHANNEL_PATH);
+					} catch {
+						startPolling();
+						scheduleReconnect();
+						return;
+					}
+					socket = candidate;
+					let opened = false;
+					watchdog = setTimeout(() => {
+						if (!opened) lose();
+					}, EVENT_CHANNEL_OPEN_MS);
+					candidate.addEventListener("open", () => {
+						if (stopped || socket !== candidate) return;
+						opened = true;
+						clearTimeout(watchdog);
+						watchdog = void 0;
+						attempt = 0;
+						stopPolling();
+						poll();
+					});
+					candidate.addEventListener("message", (message) => {
+						if (stopped || socket !== candidate) return;
+						let frame;
+						try {
+							frame = parseEventFrame(textOf(message.data));
+						} catch {
+							lose(1002);
+							return;
+						}
+						if (frame !== null) listener(frame.event);
+					});
+					candidate.addEventListener("error", () => {
+						if (!opened) lose();
+					});
+					candidate.addEventListener("close", () => {
+						if (socket === candidate) lose();
+					});
+				};
+				open();
+				return { unsubscribe: () => {
+					if (stopped) return;
+					stopped = true;
+					stopPolling();
+					clearTimeout(reconnect);
+					clearTimeout(watchdog);
+					reconnect = void 0;
+					watchdog = void 0;
+					const closing = socket;
+					socket = void 0;
+					try {
+						closing?.close(1e3, "unsubscribed");
+					} catch {}
+				} };
+			}
+		};
+		//#endregion
+		//#region src/client/RecordingPanel.tsx
+		function recordOrEmpty(value) {
+			return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+		}
+		const POLL_MS = 2e3;
+		const SPEAKER_SAVE_DELAY_MS = 400;
+		function trackError(view) {
+			if (view?.mic.errorCode !== null && view?.mic.errorCode !== void 0) return view.mic.errorCode;
+			if (view?.system.errorCode !== null && view?.system.errorCode !== void 0) return view.system.errorCode;
+			return view?.errorCode ?? null;
+		}
+		function useRecordingSnapshot(client, references, onSnapshot) {
+			const mounted = (0, react.useRef)(true);
+			const [view, setView] = (0, react.useState)(null);
+			const [hasRecordingHistory, setHasRecordingHistory] = (0, react.useState)(false);
+			const [preview, setPreview] = (0, react.useState)([]);
+			const [error, setError] = (0, react.useState)(null);
+			const [readError, setReadError] = (0, react.useState)(null);
+			const latestRefresh = (0, react.useRef)(0);
+			const refresh = (0, react.useCallback)(async (signal) => {
+				const request = ++latestRefresh.current;
+				const state = await client.state(signal);
+				if (!mounted.current || request !== latestRefresh.current) return;
+				setReadError(null);
+				setView(state.recording);
+				setPreview(state.preview);
+				setHasRecordingHistory(state.hasRecordingHistory);
+				references.observeRecording(state.recording);
+				onSnapshot?.(state.recording);
+			}, [
+				client,
+				onSnapshot,
+				references
+			]);
+			(0, react.useEffect)(() => {
+				mounted.current = true;
+				const controller = new AbortController();
+				const tick = () => void refresh(controller.signal).catch((cause) => {
+					if (mounted.current && !controller.signal.aborted) setReadError(cause instanceof Error ? cause.message : "ENGINE_FAILURE");
+				});
+				tick();
+				const timer = setInterval(tick, POLL_MS);
+				return () => {
+					mounted.current = false;
+					controller.abort();
+					clearInterval(timer);
+				};
+			}, [refresh]);
+			return {
+				error: error ?? readError,
+				hasRecordingHistory,
+				mounted,
+				preview,
+				refresh,
+				setError,
+				setView,
+				view
+			};
+		}
+		/**
+		* Delete-audio needs two presses. The first only changes the label; the second
+		* runs. A new meeting resets it, so a confirmation never carries across rows.
+		*/
+		function useAudioActions(stored, confirmingDelete, setConfirmingDelete, translate) {
+			return {
+				confirmingDelete,
+				deleteLabel: translate(confirmingDelete ? "panel.audioDeleteConfirm" : "panel.audioDelete"),
+				requestDelete: () => {
+					if (!confirmingDelete) {
+						setConfirmingDelete(true);
+						return;
+					}
+					setConfirmingDelete(false);
+					stored.deleteAudio();
+				}
+			};
+		}
+		function useRecordingControl(options) {
+			const generation = (0, react.useRef)(0);
+			return (0, react.useCallback)(async (payload) => {
+				const request = ++generation.current;
+				let settled = false;
+				const { client, currentSessionId, mounted, references, refresh } = options;
+				const startSessionId = payload.action === "start" ? currentSessionId() : void 0;
+				options.setPending(payload.action);
+				options.setError(null);
+				try {
+					const next = await client.control(payload);
+					if (!mounted.current) return;
+					options.setView(next);
+					options.setPending(null);
+					settled = true;
+					if (payload.action === "start") await references.recordingStarted(next, startSessionId);
+					else references.observeRecording(next);
+					await refresh();
+				} catch (cause) {
+					if (mounted.current && generation.current === request) options.setError(cause instanceof Error ? cause.message : "ENGINE_FAILURE");
+				} finally {
+					if (mounted.current && !settled && generation.current === request) options.setPending(null);
+				}
+			}, [options]);
+		}
+		function useJoinReference(options) {
+			return (0, react.useCallback)(async () => {
+				options.setPending("join");
+				options.setError(null);
+				try {
+					await options.references.join(options.view);
+				} catch (cause) {
+					if (options.mounted.current) {
+						const code = cause instanceof Error ? cause.message : "ENGINE_FAILURE";
+						options.setError(code === "NO_SESSION_AVAILABLE" ? options.translate("panel.noSession") : code);
+					}
+				} finally {
+					if (options.mounted.current) options.setPending(null);
+				}
+			}, [options]);
+		}
+		function errorCode(cause) {
+			return cause instanceof Error ? cause.message : "ENGINE_FAILURE";
+		}
+		function sameSpeakerNames(left, right) {
+			const keys = Object.keys(left);
+			return keys.length === Object.keys(right).length && keys.every((key) => left[key] === right[key]);
+		}
+		/** Distinct speaker labels of the visible draft, in first-appearance order. */
+		function speakerLabels(preview) {
+			const seen = /* @__PURE__ */ new Set();
+			const labels = [];
+			for (const segment of preview) {
+				const label = segment.speakerLabel;
+				if (label === null || label === "" || seen.has(label)) continue;
+				seen.add(label);
+				labels.push(label);
+			}
+			return labels;
+		}
+		/**
+		* A stored name wins over the local text unless the local text is an unsaved
+		* edit, so a reload triggered by new segments cannot discard typing.
+		*/
+		function mergeStoredSpeakerNames(stored, local, saved, labels) {
+			const merged = {};
+			for (const label of labels) {
+				const current = local[label] ?? "";
+				const value = current !== "" && normalizeSpeakerName(current) !== (saved[label] ?? "") ? current : stored[label] ?? "";
+				if (value !== "") merged[label] = value;
+			}
+			return merged;
+		}
+		/**
+		* Keeps the names typed for the current draft in sync with the stored
+		* attribution: loads on a new meeting or new labels and saves edits after a
+		* short pause, so typing does not produce one request per keystroke.
+		*/
+		function useSpeakerAttribution(options) {
+			const { client, labels, meetingId, mounted } = options;
+			const labelsKey = labels.join("\0");
+			const loadKey = meetingId === null ? null : `${meetingId}\u0000${labelsKey}`;
+			const [names, setNames] = (0, react.useState)({});
+			const [saving, setSaving] = (0, react.useState)(false);
+			const [failure, setFailure] = (0, react.useState)(null);
+			const [readyKey, setReadyKey] = (0, react.useState)(null);
+			const lastSaved = (0, react.useRef)({});
+			const lastMeetingId = (0, react.useRef)(null);
+			(0, react.useEffect)(() => {
+				if (meetingId === null || loadKey === null) {
+					lastMeetingId.current = null;
+					lastSaved.current = {};
+					setNames({});
+					setSaving(false);
+					setFailure(null);
+					setReadyKey(null);
+					return;
+				}
+				const controller = new AbortController();
+				if (lastMeetingId.current !== meetingId) {
+					lastMeetingId.current = meetingId;
+					lastSaved.current = {};
+					setNames({});
+				}
+				setReadyKey(null);
+				client.speakerNames({ meeting_id: meetingId }, controller.signal).then((result) => {
+					if (!mounted.current || controller.signal.aborted) return;
+					const previous = lastSaved.current;
+					lastSaved.current = assignedSpeakerNames(labels, result.speaker_names);
+					setNames((current) => mergeStoredSpeakerNames(result.speaker_names, current, previous, labels));
+					setFailure(null);
+					setReadyKey(loadKey);
+				}).catch((cause) => {
+					if (!mounted.current || controller.signal.aborted) return;
+					setFailure({
+						action: "load",
+						code: errorCode(cause)
+					});
+					setReadyKey(loadKey);
+				});
+				return () => controller.abort();
+			}, [
+				client,
+				labelsKey,
+				loadKey,
+				meetingId,
+				mounted
+			]);
+			const assigned = (0, react.useMemo)(() => assignedSpeakerNames(labels, names), [labelsKey, names]);
+			(0, react.useEffect)(() => {
+				if (meetingId === null || loadKey === null || readyKey !== loadKey) return void 0;
+				if (sameSpeakerNames(assigned, lastSaved.current)) return void 0;
+				const controller = new AbortController();
+				setFailure((current) => current?.action === "save" ? null : current);
+				const timer = setTimeout(() => {
+					if (!mounted.current || controller.signal.aborted) return;
+					setSaving(true);
+					client.saveSpeakerNames({
+						meeting_id: meetingId,
+						speaker_names: assigned
+					}, controller.signal).then((result) => {
+						if (!mounted.current || controller.signal.aborted) return;
+						lastSaved.current = assignedSpeakerNames(labels, result.speaker_names);
+						setSaving(false);
+						setFailure(null);
+					}).catch((cause) => {
+						if (!mounted.current || controller.signal.aborted) return;
+						setSaving(false);
+						setFailure({
+							action: "save",
+							code: errorCode(cause)
+						});
+					});
+				}, SPEAKER_SAVE_DELAY_MS);
+				return () => {
+					clearTimeout(timer);
+					controller.abort();
+					if (mounted.current) setSaving(false);
+				};
+			}, [
+				assigned,
+				client,
+				loadKey,
+				meetingId,
+				mounted,
+				readyKey
+			]);
+			const pendingSave = (0, react.useRef)(null);
+			pendingSave.current = meetingId === null || readyKey !== loadKey ? null : {
+				meetingId,
+				names: assigned
+			};
+			(0, react.useEffect)(() => () => {
+				const pending = pendingSave.current;
+				if (pending === null || sameSpeakerNames(pending.names, lastSaved.current)) return;
+				client.saveSpeakerNames({
+					meeting_id: pending.meetingId,
+					speaker_names: pending.names
+				}).catch(() => void 0);
+			}, [client]);
+			return {
+				labels,
+				names,
+				saving,
+				failure,
+				update: (0, react.useCallback)((label, name) => {
+					setNames((current) => {
+						const next = { ...current };
+						if (name === "") delete next[label];
+						else next[label] = name;
+						return next;
+					});
+				}, [])
+			};
+		}
+		/**
+		* Exports the committed Markdown transcript. The configured folder is used by
+		* default; modifier-click asks for a folder and remembers it, so the first
+		* export also configures the plugin setting. Renamed speakers are sent along,
+		* and an untouched map leaves the payload exactly as before.
+		*/
+		function useTranscriptExport(options) {
+			return (0, react.useCallback)(async (choose) => {
+				const view = options.view;
+				if (view === null) return;
+				const speakerNames = assignedSpeakerNames(options.labels, options.speakerNames);
+				options.setPending("export");
+				options.setError(null);
+				options.setNotice(null);
+				try {
+					const result = await options.client.exportTranscript({
+						destination: choose ? "choose" : "default",
+						format: "md",
+						include_speakers: true,
+						include_timestamps: true,
+						meeting_id: view.meetingId,
+						...Object.keys(speakerNames).length === 0 ? {} : { speaker_names: speakerNames }
+					});
+					if (!options.mounted.current) return;
+					options.setNotice(options.translate("panel.exportSaved", { path: result.output_path }));
+				} catch (cause) {
+					if (!options.mounted.current) return;
+					const code = cause instanceof Error ? cause.message : "ENGINE_FAILURE";
+					options.setError(code);
+				} finally {
+					if (options.mounted.current) options.setPending(null);
+				}
+			}, [options]);
+		}
+		function RecordingPanel(props) {
+			const { currentSessionId, locale, onSnapshot, references, rpc, settings, translate } = props;
+			(0, react.useSyncExternalStore)((listener) => locale.subscribe(listener), () => locale.getSnapshot());
+			const client = (0, react.useMemo)(() => new RecordingRpcClient(rpc), [rpc]);
+			const snapshot = useRecordingSnapshot(client, references, onSnapshot);
+			const prepare = (0, react.useCallback)((signal) => client.prepareModels(signal), [client]);
+			const [pendingAction, setPending] = (0, react.useState)(null);
+			const [exportNotice, setExportNotice] = (0, react.useState)(null);
+			(0, react.useEffect)(() => {
+				if (pendingAction !== "stop") return;
+				const controller = new AbortController();
+				const timer = setInterval(() => void snapshot.refresh(controller.signal).catch(() => void 0), 200);
+				return () => {
+					controller.abort();
+					clearInterval(timer);
+				};
+			}, [pendingAction, snapshot.refresh]);
+			const run = useRecordingControl({
+				client,
+				currentSessionId,
+				mounted: snapshot.mounted,
+				references,
+				refresh: snapshot.refresh,
+				setError: snapshot.setError,
+				setPending,
+				setView: snapshot.setView
+			});
+			const join = useJoinReference({
+				mounted: snapshot.mounted,
+				references,
+				setError: snapshot.setError,
+				setPending,
+				translate,
+				view: snapshot.view?.recordingStartedAtMs === null ? null : snapshot.view
+			});
+			const settingsSnapshot = (0, react.useSyncExternalStore)((0, react.useCallback)((listener) => settings?.subscribe(listener) ?? (() => void 0), [settings]), (0, react.useCallback)(() => settings?.getSnapshot() ?? null, [settings]));
+			const [devices, setDevices] = (0, react.useState)(null);
+			const refreshDevices = (0, react.useCallback)(async () => {
+				try {
+					setDevices(await client.listDevices());
+				} catch {
+					setDevices(null);
+				}
+			}, [client]);
+			(0, react.useEffect)(() => {
+				refreshDevices();
+			}, [refreshDevices]);
+			const selectDevice = (0, react.useCallback)(async (track, uid) => {
+				const current = settings?.getSnapshot();
+				if (settings === void 0 || current === null || current === void 0) return;
+				await settings.mutate([{
+					op: "set",
+					path: [track === "mic" ? "mic_device_uid" : "system_device_uid"],
+					value: uid
+				}], current.revision);
+			}, [settings]);
+			const configValues = recordOrEmpty(settingsSnapshot?.value);
+			const selectedDevices = (0, react.useMemo)(() => ({
+				mic: typeof configValues.mic_device_uid === "string" ? configValues.mic_device_uid : "",
+				system: typeof configValues.system_device_uid === "string" ? configValues.system_device_uid : ""
+			}), [configValues]);
+			const labels = (0, react.useMemo)(() => speakerLabels(snapshot.preview), [snapshot.preview]);
+			const attribution = useSpeakerAttribution({
+				client,
+				labels,
+				meetingId: snapshot.view?.meetingId ?? null,
+				mounted: snapshot.mounted
+			});
+			const exportTranscript = useTranscriptExport({
+				client,
+				labels,
+				mounted: snapshot.mounted,
+				setError: snapshot.setError,
+				setNotice: setExportNotice,
+				setPending,
+				settings,
+				speakerNames: attribution.names,
+				translate,
+				view: snapshot.view
+			});
+			const failure = snapshot.error ?? trackError(snapshot.view);
+			const stored = useStoredMeetings({
+				client,
+				mounted: snapshot.mounted,
+				active: true,
+				recordingPhase: snapshot.view?.phase ?? null,
+				translate
+			});
+			const [confirmingDelete, setConfirmingDelete] = (0, react.useState)(false);
+			(0, react.useEffect)(() => {
+				setConfirmingDelete(false);
+			}, [stored.transcript?.meeting_id]);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingPanelView, {
+				audioActions: useAudioActions(stored, confirmingDelete, setConfirmingDelete, translate),
+				stored,
+				devices,
+				exportNotice,
+				exportTranscript,
+				refreshDevices,
+				selectDevice,
+				selectedDevices,
+				failure,
+				join,
+				pending: pendingAction !== null,
+				pendingAction,
+				attribution,
+				hasRecordingHistory: snapshot.hasRecordingHistory,
+				prepare,
+				preview: snapshot.preview,
+				run,
+				settings,
+				settingsRevision: settingsSnapshot?.revision,
+				translate,
+				view: snapshot.view
+			});
+		}
+		//#endregion
+		//#region src/client/panel-host.module.css
+		var panel_host_module_default = {
+			"seat": "YDK66W_seat",
+			"toggleButton": "YDK66W_toggleButton",
+			"toggleIcon": "YDK66W_toggleIcon"
+		};
+		/**
+		* Decide the composition for one frame width in the fallback column seat. A
+		* track needs room beside the centre; below that, or whenever the frame cannot
+		* fit its minimum column, the panel covers the frame rather than becoming a
+		* squeezed sliver. The tab seat never calls this.
+		* @param viewportWidth - the frame's current width in px.
+		* @param canShow - whether the frame can keep its minimum column width.
+		*/
+		function presentationFor(viewportWidth, canShow = true) {
+			const fullscreen = viewportWidth < 1024 || !canShow;
+			return {
+				fullscreen,
+				track: !fullscreen
+			};
+		}
+		/**
+		* Report the panel's composition to the frame. Re-opening is re-reported on
+		* every change so a narrowed frame becomes a fullscreen cover and a widened one
+		* returns to a track; nothing here closes the panel on its own.
+		* @param layout - the layout service face.
+		* @param shown - whether the panel is open.
+		* @param presentation - the composition decided for the current frame.
+		*/
+		function reportPresentation(layout, shown, presentation) {
+			if (!shown) {
+				layout.closeRightbar();
+				return;
+			}
+			layout.openRightbar(presentation.track, presentation.fullscreen);
+		}
+		/** The phases during which a meeting is in progress; a paused one is still open. */
+		const ACTIVE_PHASES = new Set([
+			"starting",
+			"recording",
+			"paused"
+		]);
+		/**
+		* Whether capture is in progress. The panel offers itself while this holds; once
+		* it stops, the panel stays exactly as the user left it.
+		* @param view - the latest panel snapshot, or null before the first read.
+		* @returns whether a recording is starting, running or paused.
+		*/
+		function phaseIsActive(view) {
+			return view !== null && ACTIVE_PHASES.has(view.phase);
+		}
+		/** Create the shown state one panel host owns. */
+		function createPanelVisibility() {
+			let shown = false;
+			let recording = false;
+			const listeners = /* @__PURE__ */ new Set();
+			const publish = (next) => {
+				if (shown === next) return;
+				shown = next;
+				for (const listener of listeners) listener();
+			};
+			return {
+				set: publish,
+				toggle: () => publish(!shown),
+				observe: (view) => {
+					const active = phaseIsActive(view);
+					const opened = active && !recording;
+					recording = active;
+					if (opened) publish(true);
+				},
+				getSnapshot: () => shown,
+				subscribe: (listener) => {
+					listeners.add(listener);
+					return () => {
+						listeners.delete(listener);
+					};
+				}
+			};
+		}
+		/**
+		* Subscribe to the panel's shown state.
+		* @param visibility - the host's shown state.
+		* @returns whether the panel is open.
+		*/
+		function usePanelVisibility(visibility) {
+			return (0, react.useSyncExternalStore)(visibility.subscribe, visibility.getSnapshot, visibility.getSnapshot);
+		}
+		/**
+		* The chords the toggle binds by default. `primary+alt+R` does not collide with
+		* DSH's `mod+B` sidebar toggle, and the alt clears the browser's reload keys.
+		*/
+		const TOGGLE_SHORTCUT_DEFAULTS = {
+			"desktop:macos": {
+				code: "KeyR",
+				modifiers: ["primary", "alt"]
+			},
+			"desktop:windows": {
+				code: "KeyR",
+				modifiers: ["primary", "alt"]
+			},
+			"desktop:linux": {
+				code: "KeyR",
+				modifiers: ["primary", "alt"]
+			},
+			"web:macos": {
+				code: "KeyR",
+				modifiers: [
+					"primary",
+					"alt",
+					"shift"
+				]
+			},
+			"web:windows": {
+				code: "KeyR",
+				modifiers: [
+					"primary",
+					"alt",
+					"shift"
+				]
+			}
+		};
+		/** The command id the toggle registers under. */
+		const TOGGLE_SHORTCUT_ID = "dsh-asr.recording.toggle";
+		/**
+		* Build the toggle's command. The chord performs the same transition as the
+		* header button, and it stays out of modal surfaces.
+		* @param toggle - the transition the chord performs.
+		* @param label - the command's visible label.
+		*/
+		function toggleShortcut(toggle, label) {
+			return {
+				id: TOGGLE_SHORTCUT_ID,
+				label,
+				aliases: ["recording", "toggle recording panel"],
+				defaults: TOGGLE_SHORTCUT_DEFAULTS,
+				regions: ["page"],
+				resolve: ({ modal }) => modal === null ? {
+					status: "handled",
+					run: toggle
+				} : { status: "pass" }
+			};
+		}
+		/**
+		* Report the panel's composition while the seat is mounted, and withdraw the
+		* column when the seat goes away so the frame keeps no track for a panel that
+		* no longer exists.
+		* @param layout - the layout service face.
+		* @param shown - whether the panel is open.
+		* @param frame - the frame's current geometry report.
+		*/
+		function useReportedPresentation(layout, shown, frame) {
+			const { fullscreen, track } = presentationFor(frame.viewportWidth, frame.canShow);
+			(0, react.useEffect)(() => {
+				reportPresentation(layout, shown, {
+					fullscreen,
+					track
+				});
+			});
+			(0, react.useEffect)(() => () => layout.closeRightbar(), [layout]);
+		}
+		/**
+		* Build the root occupant of DSH's `rightbar` slot. It always renders the panel,
+		* so a collapsed column hides the panel instead of destroying it.
+		* @param props - the host state, the frame report and the panel to render.
+		*/
+		function RecordingPanelSeat(props) {
+			const shown = usePanelVisibility(props.visibility);
+			useReportedPresentation(props.layout, shown, props.frame);
+			const observe = (0, react.useCallback)((view) => props.visibility.observe(view), [props.visibility]);
+			const { fullscreen } = presentationFor(props.frame.viewportWidth, props.frame.canShow);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+				className: panel_host_module_default.seat,
+				hidden: !shown,
+				"data-recording-panel": shown ? "open" : "closed",
+				"data-recording-panel-presentation": fullscreen ? "fullscreen" : "track",
+				children: props.panel(observe)
+			});
+		}
+		/** The icon-only way in and out of the panel. */
+		function RecordingPanelToggle(props) {
+			const shown = usePanelVisibility(props.visibility);
+			const label = props.translate(shown ? "panel.collapse" : "panel.expand");
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+				variant: "ghost",
+				size: "sm",
+				"aria-label": label,
+				"aria-pressed": shown,
+				"data-recording-toggle": shown ? "open" : "closed",
+				onClick: () => props.visibility.toggle(),
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
+					"aria-hidden": "true",
+					className: panel_host_module_default.toggleIcon,
+					viewBox: "0 0 20 20",
+					fill: "none",
+					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
+						d: panelToggleIconPath,
+						fill: "currentColor",
+						fillRule: "evenodd",
+						clipRule: "evenodd"
+					})
+				})
+			});
+		}
+		/**
+		* The panel as a right-sidebar tab body.
+		*
+		* The tab's own record decides what is shown, so the plugin tracks no geometry:
+		* the dock owns the track, the resize handle and the narrow/fullscreen rule. The
+		* tab outlives a collapse (`tab.signal` aborts only when the record disappears),
+		* and a recording never closes it — only the user or the dock does.
+		* @param props - the injected tab hook, the shared shown state and the panel.
+		*/
+		function RecordingPanelTab({ panel, useTabInfo, visibility }) {
+			const info = useTabInfo();
+			const observe = (0, react.useCallback)((view) => visibility.observe(view), [visibility]);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+				className: panel_host_module_default.seat,
+				"data-recording-panel": "tab",
+				"data-recording-panel-visible": info.tab.visible ? "true" : "false",
+				"data-recording-panel-presentation": info.sidebar.fullscreen ? "fullscreen" : "track",
+				hidden: !info.tab.visible,
+				children: panel(observe)
+			});
+		}
+		/**
+		* Build the panel body for the column: the recording panel with the host's
+		* snapshot sink added, so a start opens the panel while every visible item
+		* stays the panel's own.
+		* @param options - the host state and the panel's props.
+		*/
+		function recordingPanelBody(options) {
+			return (onSnapshot) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingPanel, {
+				...options.panelProps,
+				onSnapshot
+			});
+		}
+		//#endregion
+		//#region src/client/panel-tab.ts
+		/** The plugin's tab-type identity. A `kind` is shared, an `id` names one implementation. */
+		const RECORDING_TAB_ID = "@huliux/dsh-asr-plugin/recording";
+		/** The page kind this plugin opens and owns. */
+		const RECORDING_TAB_KIND = "dsh-asr.recording";
+		/**
+		* Read the sidebar's faces without requiring them. The sidebar ships in every
+		* profile, but a host that withholds it must leave this plugin working through
+		* its fallback rather than failing to apply, so the lookup is non-strict.
+		* @param ctx - client root context.
+		* @returns whichever faces the profile provides.
+		*/
+		function readSidebarFaces(ctx) {
+			const read = (name) => {
+				try {
+					return ctx.get(name, true);
+				} catch {
+					return;
+				}
+			};
+			return {
+				tabs: read("sidebarRightTabs"),
+				controller: read("sidebarRight")
+			};
+		}
+		/**
+		* Whether the profile offers the tab surface this plugin seats into.
+		* @param faces - the faces read from the context.
+		* @returns whether to use the tab seat rather than the column fallback.
+		*/
+		function hasTabSurface(faces) {
+			return faces.tabs !== void 0 && faces.controller !== void 0;
+		}
+		/** The definition this plugin registers, before its copy is attached. */
+		const RECORDING_TAB_BASE = {
+			id: RECORDING_TAB_ID,
+			kind: RECORDING_TAB_KIND,
+			priority: "extension"
+		};
+		/**
+		* The definition to register, with this plugin's copy and its guide box.
+		* @param copy - the tab and guide text.
+		* @returns the definition.
+		*/
+		function recordingTabDefinition(copy) {
+			return {
+				...RECORDING_TAB_BASE,
+				title: () => copy.title(),
+				guide: [{
+					id: RECORDING_TAB_KIND,
+					order: 100,
+					title: () => copy.guideTitle(),
+					description: () => copy.guideDescription()
+				}]
+			};
+		}
+		/**
+		* Register the two seat stages: the type, then its body and title.
+		* @param ctx - client root context; needs `slots`.
+		* @param faces - the sidebar faces, already known to be present.
+		* @param copy - the tab and guide text.
+		* @param body - the tab body component, which receives `useTabInfo` injected.
+		* @returns a disposer for all three registrations, in reverse order.
+		*/
+		function registerRecordingTab(ctx, faces, copy, body) {
+			const definition = recordingTabDefinition(copy);
+			const slots = ctx.slots;
+			const disposeType = faces.tabs.register(definition);
+			const inject = (name, component) => slots.inject(name, () => slots.register({
+				name,
+				key: definition.id
+			}, component));
+			const disposeBody = inject("sidebar.right.pane.tab", body);
+			const disposeTitle = inject("sidebar.right.pane.tab.title", () => copy.title());
+			return () => {
+				for (const handle of [
+					disposeTitle,
+					disposeBody,
+					disposeType
+				]) if (typeof handle === "function") handle();
+				else if (handle !== void 0 && typeof handle.dispose === "function") handle.dispose();
+			};
+		}
+		//#endregion
+		//#region src/client/panel-seat.tsx
+		/** The fallback column slot, used only when the tab surface is unavailable. */
+		const PANEL_SLOT = "rightbar";
+		/** The conversation header corner DSH's own column expand control lives in. */
+		const TOGGLE_SLOT = "conversation.session.header.corner";
+		/**
+		* Put the recording panel in DSH's right column and give it two ways in: an
+		* icon-only conversation-header toggle and one keyboard command.
+		*
+		* The panel is a tab type of DSH's right sidebar, so the dock owns placement,
+		* the resize handle and the narrow/fullscreen rule, and the plugin reports no
+		* geometry at all. A host that withholds the sidebar service falls back to the
+		* `rightbar` slot, where the plugin does report composition through
+		* `ctx.layout` — the only code path that touches layout.
+		* @param ctx - client root context.
+		* @param options - what the panel renders with, and the shortcut service.
+		* @returns which seat was used.
+		*/
+		function seatRecordingPanel(ctx, options) {
+			const translate = (key) => options.translate(key);
+			const faces = readSidebarFaces(ctx);
+			const visibility = createPanelVisibility();
+			const panel = recordingPanelBody({ panelProps: {
+				currentSessionId: () => currentSessionId(ctx),
+				locale: ctx.locale,
+				references: options.references,
+				rpc: options.connection.rpc,
+				...options.settings === void 0 ? {} : { settings: options.settings },
+				translate
+			} });
+			const seatKind = hasTabSurface(faces) ? "tab" : "column";
+			if (hasTabSurface(faces)) ctx.effect(() => registerRecordingTab(ctx, faces, {
+				title: () => translate("panel.aria"),
+				guideTitle: () => translate("panel.aria"),
+				guideDescription: () => translate("panel.expand")
+			}, (injected) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingPanelTab, {
+				...injected,
+				panel,
+				visibility
+			})), "dsh-asr: recording tab type");
+			else seatFallbackColumn(ctx, faces, panel, visibility);
+			ctx.slots.inject(TOGGLE_SLOT, () => ctx.slots.register({ name: TOGGLE_SLOT }, () => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingPanelToggle, {
+				translate,
+				visibility
+			})));
+			const shortcuts = options.shortcuts;
+			if (shortcuts !== void 0) ctx.effect(() => shortcuts.register(toggleShortcut(() => visibility.toggle(), () => options.translate("panel.toggle"))), "dsh-asr: recording panel toggle shortcut");
+			return seatKind;
+		}
+		/**
+		* The documented fallback: claim the `rightbar` slot directly and report
+		* composition to the frame. Reached only when the profile provides no
+		* `sidebarRight`/`sidebarRightTabs`, which no shipped profile does.
+		* @param ctx - client root context.
+		* @param faces - the faces that were read, for the diagnostic.
+		* @param panel - the panel body.
+		* @param visibility - the shared shown state.
+		*/
+		function seatFallbackColumn(ctx, faces, panel, visibility) {
+			const layout = ctx.layout;
+			console.warn("dsh-asr: right sidebar unavailable, seating the recording panel in the right column", {
+				tabs: faces.tabs !== void 0,
+				controller: faces.controller !== void 0,
+				kind: RECORDING_TAB_KIND
+			});
+			ctx.slots.inject(PANEL_SLOT, () => ctx.slots.register({ name: PANEL_SLOT }, (frame) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingPanelSeat, {
+				frame,
+				layout,
+				panel,
+				visibility
+			})));
+			ctx.effect(() => () => layout.closeRightbar(), "dsh-asr: recording panel release");
+		}
 		//#endregion
 		//#region src/client/index.tsx
 		const inject = [
@@ -4344,7 +5059,8 @@ window.__ModuleLoader__.load({
 			"sessions",
 			"uiWorkspace",
 			"conversation",
-			"configForms"
+			"configForms",
+			"layout"
 		];
 		function hasMeetingReference(ctx, sessionId, meetingId) {
 			const session = ctx.sessions.scope(sessionId);
@@ -4383,31 +5099,25 @@ window.__ModuleLoader__.load({
 				zh: modelZh,
 				en: modelEn
 			}), "dsh-asr: model settings dictionaries");
+			const settings = ctx.configForms.get("dsh-asr");
 			ctx.slots.inject("plugins.bundle.config", () => {
-				const source = ctx.configForms.get("dsh-asr");
 				return ctx.slots.register({
 					name: "plugins.bundle.config",
 					key: "@huliux/dsh-asr-plugin",
 					locale: MODEL_SETTINGS_NAMESPACE
 				}, ({ t, view }) => view === "summary" ? t("summary") : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ModelSettingsBundle, {
-					source,
+					source: settings,
 					rpc: connection.rpc,
 					t
 				}));
 			});
-			ctx.slots.inject("shell.overlay", () => ctx.slots.register({
-				name: "shell.overlay",
-				id: "dsh-asr-recording",
-				order: 100,
-				label: "Recording assistant"
-			}, () => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingPanel, {
-				currentSessionId: () => currentSessionId(ctx),
-				locale: ctx.locale,
+			seatRecordingPanel(ctx, {
+				connection,
 				references,
-				rpc: connection.rpc,
-				settings: ctx.configForms.get("dsh-asr"),
+				...settings === void 0 ? {} : { settings },
+				shortcuts: ctx.shortcuts,
 				translate
-			})));
+			});
 		}
 		//#endregion
 		exports.apply = apply;
@@ -4421,6 +5131,6 @@ if (typeof document !== "undefined" && !document.querySelector("style[data-plugi
         const style = document.createElement("style");
         style.dataset.plugin = "@huliux/dsh-asr-plugin";
         style.dataset.pluginCss = "@huliux/dsh-asr-plugin/client";
-        style.textContent = "._2-6Zyq_page{width:100%;min-width:0;max-width:640px;color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family);gap:12px;font-size:13px;line-height:20px;display:grid}._2-6Zyq_card{border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill);min-width:0;padding:20px}._2-6Zyq_heading,._2-6Zyq_modelRow,._2-6Zyq_modelTitle,._2-6Zyq_runtimeRow,._2-6Zyq_progressHeading,._2-6Zyq_saveRow{align-items:center;gap:12px;display:flex}._2-6Zyq_heading,._2-6Zyq_modelRow,._2-6Zyq_runtimeRow,._2-6Zyq_progressHeading{justify-content:space-between}._2-6Zyq_heading{align-items:flex-start;padding:4px 0 8px}._2-6Zyq_heading>div,._2-6Zyq_modelCopy{min-width:0}._2-6Zyq_heading>button,._2-6Zyq_modelRow>button{flex-shrink:0}._2-6Zyq_title{margin:0 0 4px;font-size:14px;font-weight:600;line-height:22px}._2-6Zyq_label{font-weight:500}._2-6Zyq_description{color:var(--dsw-alias-label-secondary);margin:0;font-size:12px;line-height:18px}._2-6Zyq_modelBlock{padding:2px 0 18px}._2-6Zyq_modelBlock+._2-6Zyq_modelBlock{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:18px}._2-6Zyq_modelTitle{flex-wrap:wrap;gap:8px;margin-bottom:4px}._2-6Zyq_runtimeRow{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:12px}._2-6Zyq_loading,._2-6Zyq_notice,._2-6Zyq_error{color:var(--dsw-alias-label-secondary);align-items:baseline;gap:8px;margin:12px 0 0;font-size:12px;line-height:18px;display:flex}._2-6Zyq_loading>*,._2-6Zyq_notice>*,._2-6Zyq_error>*{flex-shrink:0;align-self:center}._2-6Zyq_error{color:var(--dsw-alias-label-error)}._2-6Zyq_instructions{gap:12px;min-width:0;padding-top:16px;display:grid}._2-6Zyq_command{gap:6px;min-width:0;display:grid}._2-6Zyq_diagnostics{overflow-wrap:anywhere;color:var(--dsw-alias-label-tertiary);margin:0;padding-left:18px;font-size:12px;line-height:18px}._2-6Zyq_diagnostics:empty{display:none}._2-6Zyq_diagnosticGroups{gap:14px;margin:16px 0;display:grid}._2-6Zyq_diagnosticGroup+._2-6Zyq_diagnosticGroup{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:14px}._2-6Zyq_helpHeading{width:fit-content;max-width:100%}._2-6Zyq_connectionSummary{color:var(--dsw-alias-label-secondary);margin-left:12px;font-size:12px}._2-6Zyq_downloadRouting{gap:8px;min-width:0;margin-top:16px;display:grid}._2-6Zyq_downloadRouting label{margin-top:4px}._2-6Zyq_downloadActions{flex-wrap:wrap;gap:8px;display:flex}._2-6Zyq_saveRow{flex-wrap:wrap;margin-top:12px}._2-6Zyq_downloadProgress{gap:8px;min-width:0;margin-top:12px;display:grid}._2-6Zyq_progressHeading>span{align-items:center;gap:8px;display:flex}._2-6Zyq_progressBytes{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;font-size:12px}._2-6Zyq_downloadProgress progress{width:100%;height:4px;accent-color:var(--dsw-alias-label-primary)}@media (width<=600px){._2-6Zyq_card{padding:16px}._2-6Zyq_heading,._2-6Zyq_modelRow{gap:8px}._2-6Zyq_modelTitle{gap:4px}}@media (width<=980px){._2-6Zyq_page{padding-bottom:180px}}._2-6Zyq_proxyOptions{gap:8px;margin-top:4px;display:grid}._2-6Zyq_proxyOptions a{width:fit-content}._2-6Zyq_preparationSteps{color:var(--dsw-alias-label-secondary);gap:8px;margin:4px 0 0;padding:0;font-size:12px;list-style:none;display:grid}._2-6Zyq_preparationSteps li{align-items:center;gap:8px;display:flex}.Expx1a_panel{z-index:1200;box-sizing:border-box;pointer-events:auto;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-settings-card-fill);color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family);border-radius:12px;flex-direction:column;font-size:12px;line-height:18px;display:flex;position:fixed;box-shadow:0 1px 3px #00000008,0 6px 20px -4px #00000012}.Expx1a_panel[data-expanded=true]{border-radius:16px}.Expx1a_header{box-sizing:border-box;flex-shrink:0;align-items:center;gap:4px;height:46px;padding:5px;display:flex}.Expx1a_header>*{flex-shrink:0}.Expx1a_header>.Expx1a_spacer{flex:auto;min-width:0}.Expx1a_panel button{border-radius:8px;padding:0}.Expx1a_panel button:focus-visible{outline:2px solid var(--dsw-alias-label-primary);outline-offset:-2px}.Expx1a_control{flex-shrink:0;width:36px;min-width:24px;height:36px}.Expx1a_split{flex-shrink:0;align-items:center;display:inline-flex;position:relative}.Expx1a_splitMain{border-top-right-radius:0;border-bottom-right-radius:0;width:32px;min-width:22px}.Expx1a_caret{width:16px;min-width:12px;height:36px;color:var(--dsw-alias-label-tertiary);border-top-left-radius:0;border-bottom-left-radius:0}.Expx1a_caret:hover,.Expx1a_caretOpen{color:var(--dsw-alias-label-primary)}.Expx1a_caretIcon{display:block}.Expx1a_menu{z-index:10;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-settings-card-fill);border-radius:10px;flex-direction:column;width:max-content;min-width:180px;max-width:320px;max-height:240px;padding:4px;display:flex;position:absolute;bottom:calc(100% + 6px);left:0;overflow:auto;box-shadow:0 6px 20px -4px #0000001f}.Expx1a_menuItem{width:100%;color:var(--dsw-alias-label-primary);text-align:left;overflow-wrap:anywhere;background:0 0;border-radius:6px;align-items:center;gap:6px;padding:6px 8px;font-size:12px;line-height:18px;display:flex}.Expx1a_menuItem:hover{background:var(--dsw-alias-interactive-bg-hover)}.Expx1a_menu[data-below=true]{top:calc(100% + 6px);bottom:auto}.Expx1a_menuEmpty{color:var(--dsw-alias-label-tertiary);padding:6px 8px;font-size:12px;line-height:18px;display:block}.Expx1a_menuCheck{width:10px;color:var(--dsw-alias-label-primary);display:inline-block}.Expx1a_mainControl{flex-shrink:0;gap:6px;width:60px;min-width:48px;height:36px}.Expx1a_move{cursor:grab;touch-action:none;width:16px;min-width:12px;height:36px;color:var(--dsw-alias-label-tertiary)}.Expx1a_move:active{cursor:grabbing}.Expx1a_toggle{width:28px;min-width:24px;height:36px;color:var(--dsw-alias-label-secondary)}.Expx1a_spacer{flex:1;min-width:0}.Expx1a_icon{background:currentColor;flex-shrink:0;width:20px;height:20px;display:block;mask-position:50%;mask-size:contain;mask-repeat:no-repeat}.Expx1a_play,.Expx1a_actionIcon{width:24px;height:24px}.Expx1a_grip{width:5.4px;height:8.4px}.Expx1a_expand,.Expx1a_collapse,.Expx1a_resize .Expx1a_icon{width:18px;height:18px}.Expx1a_check{width:16px;height:16px;color:var(--dsw-alias-state-success-primary)}.Expx1a_off{color:var(--dsw-alias-label-tertiary)}.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_error,.Expx1a_errorControl{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}.Expx1a_errorControl{width:28px;min-width:28px}.Expx1a_error.Expx1a_noSignal,.Expx1a_errorControl.Expx1a_noSignal{color:var(--dsw-alias-state-warn-label)}.Expx1a_body{border-top:1px solid var(--dsw-alias-border-l2);flex-direction:column;flex:1;min-height:0;display:flex;overflow:auto}.Expx1a_status{flex-shrink:0;justify-content:space-between;align-items:center;gap:8px;padding:16px;display:flex}.Expx1a_phase{align-items:center;gap:8px;font-weight:500;display:inline-flex}.Expx1a_tracks{flex-wrap:wrap;flex-shrink:0;gap:8px;padding:0 16px;display:flex}.Expx1a_chip{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);border-radius:8px;align-items:center;padding:4px 8px;font-size:11px;line-height:17px;display:inline-flex}.Expx1a_chip.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_body>.Expx1a_error{margin:8px 16px 0}.Expx1a_recognizer{align-items:center;gap:4px;min-width:0;display:inline-flex}.Expx1a_recognizerLabel{color:var(--dsw-alias-label-secondary);white-space:nowrap;font-size:11px;line-height:17px}.Expx1a_recognizerSelect{border:1px solid var(--dsw-alias-interactive-border);height:22px;color:var(--dsw-alias-label-secondary);background:0 0;border-radius:6px;padding:0 4px;font-family:inherit;font-size:11px}.Expx1a_recognizerSelect:disabled{opacity:.5}.Expx1a_hint,.Expx1a_segmentMeta{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;font-size:11px;line-height:17px}.Expx1a_hint.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_preview{flex-direction:column;flex:1;min-height:80px;padding:16px;display:flex}.Expx1a_previewHeading{justify-content:space-between;align-items:center;gap:8px;margin-bottom:16px;display:flex}.Expx1a_previewTitle{font-weight:500}.Expx1a_segments{overscroll-behavior:contain;flex:1;min-height:0;overflow:auto}.Expx1a_segment{color:var(--dsw-alias-label-secondary);gap:4px;margin-bottom:12px;display:grid}.Expx1a_segment:last-child{color:var(--dsw-alias-label-primary);margin-bottom:0}.Expx1a_text{overflow-wrap:anywhere;white-space:pre-wrap;user-select:text;font-size:14px;line-height:23px}.Expx1a_footer{border-top:1px solid var(--dsw-alias-border-l2);flex-shrink:0;align-items:center;gap:4px;padding:10px 8px 10px 12px;display:flex}.Expx1a_footer>.Expx1a_hint{overflow-wrap:anywhere;flex:1;min-width:0}.Expx1a_utility{width:24px;min-width:24px;height:24px;color:var(--dsw-alias-label-tertiary)}.Expx1a_resize{cursor:nwse-resize;touch-action:none;width:24px;min-width:24px;height:24px;color:var(--dsw-alias-label-tertiary)}.Expx1a_wave{flex-shrink:0}.Expx1a_wave path{transform-box:fill-box;transform-origin:50%}.Expx1a_wave[data-recording-wave=moving] path{animation:.9s ease-in-out infinite Expx1a_recordingWave}.Expx1a_wave path:nth-child(2){animation-delay:-.45s}.Expx1a_wave path:nth-child(3){animation-delay:-.225s}.Expx1a_wave path:nth-child(4){animation-delay:-.675s}.Expx1a_wave[data-recording-wave=still]{color:var(--dsw-alias-label-tertiary)}.Expx1a_spinner{box-sizing:border-box;border:2px solid var(--dsw-alias-border-l3);border-top-color:var(--dsw-alias-label-primary);border-radius:50%;width:18px;height:18px;animation:1s linear infinite Expx1a_recordingSpin}@keyframes Expx1a_recordingWave{0%,to{transform:scaleY(.35)}50%{transform:scaleY(1)}}@keyframes Expx1a_recordingSpin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.Expx1a_wave[data-recording-wave=moving] path,.Expx1a_spinner{animation:none}}.Expx1a_error{white-space:pre-line}.Expx1a_attribution{border-top:1px solid var(--dsw-alias-border-l2);flex-shrink:0;padding:12px 16px}.Expx1a_attribution p{margin:8px 0 0}.Expx1a_attributionSummary{color:var(--dsw-alias-label-primary);font-weight:500}.Expx1a_attributionSummary:focus-visible,.Expx1a_attributionInput:focus-visible{outline:2px solid var(--dsw-alias-interactive-border);outline-offset:1px;border-radius:4px}.Expx1a_attributionFields{flex-direction:column;gap:8px;margin-top:8px;display:flex}.Expx1a_attributionField{grid-template-columns:minmax(64px,.4fr) 1fr;align-items:center;gap:8px;display:grid}.Expx1a_attributionLabel{color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}.Expx1a_attributionInput{border:1px solid var(--dsw-alias-interactive-border);min-width:0;height:24px;color:var(--dsw-alias-label-primary);font:inherit;background:0 0;border-radius:6px;padding:0 6px}.Expx1a_attributionError{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;margin:6px 16px 0;font-size:11px;line-height:17px}.Expx1a_panel .Expx1a_ingest{min-width:60px;height:24px;color:var(--dsw-alias-label-primary);flex-shrink:0;padding:0 10px;font-size:12px;line-height:18px}.Expx1a_panel .Expx1a_ingest:disabled{color:var(--dsw-alias-label-tertiary);cursor:default}.Expx1a_stored{border-top:1px solid var(--dsw-alias-border-l2);flex-direction:column;flex-shrink:0;gap:8px;padding:12px 16px;display:flex}.Expx1a_storedHeading{align-items:center;gap:8px;display:flex}.Expx1a_storedErrorDetail{color:var(--dsh-text-tertiary,#6b7280);font-family:var(--dsh-font-mono,ui-monospace, SFMono-Regular, Menlo, monospace);word-break:break-word;margin:2px 0 0;font-size:11px;line-height:1.4}.Expx1a_syncButton{flex-shrink:0;margin-left:auto}.Expx1a_syncRow{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.Expx1a_stored .Expx1a_hint,.Expx1a_stored p{margin:0}.Expx1a_stored .Expx1a_spinner{border-width:1.5px;width:14px;height:14px}.Expx1a_storedList{overscroll-behavior:contain;flex-direction:column;gap:2px;max-height:140px;display:flex;overflow:auto}.Expx1a_panel .Expx1a_storedRow{width:100%;color:var(--dsw-alias-label-primary);text-align:left;background:0 0;border-radius:6px;align-items:center;gap:8px;padding:6px 8px;font-size:12px;line-height:18px;display:flex}.Expx1a_panel .Expx1a_storedRow:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}.Expx1a_panel .Expx1a_storedRow[aria-selected=true]{background:var(--dsw-alias-interactive-bg-hover);box-shadow:inset 2px 0 0 var(--dsw-alias-label-primary)}.Expx1a_panel .Expx1a_storedRow:disabled{color:var(--dsw-alias-label-tertiary);cursor:default}.Expx1a_storedTitle{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;overflow:hidden}.Expx1a_storedMeta{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;flex-shrink:0;font-size:11px}.Expx1a_storedError{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;font-size:11px;line-height:17px}\n";
+        style.textContent = "._2-6Zyq_page{width:100%;min-width:0;max-width:640px;color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family);gap:12px;font-size:13px;line-height:20px;display:grid}._2-6Zyq_card{border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill);min-width:0;padding:20px}._2-6Zyq_heading,._2-6Zyq_modelRow,._2-6Zyq_modelTitle,._2-6Zyq_runtimeRow,._2-6Zyq_progressHeading,._2-6Zyq_saveRow{align-items:center;gap:12px;display:flex}._2-6Zyq_heading,._2-6Zyq_modelRow,._2-6Zyq_runtimeRow,._2-6Zyq_progressHeading{justify-content:space-between}._2-6Zyq_heading{align-items:flex-start;padding:4px 0 8px}._2-6Zyq_heading>div,._2-6Zyq_modelCopy{min-width:0}._2-6Zyq_heading>button,._2-6Zyq_modelRow>button{flex-shrink:0}._2-6Zyq_title{margin:0 0 4px;font-size:14px;font-weight:600;line-height:22px}._2-6Zyq_label{font-weight:500}._2-6Zyq_description{color:var(--dsw-alias-label-secondary);margin:0;font-size:12px;line-height:18px}._2-6Zyq_modelBlock{padding:2px 0 18px}._2-6Zyq_modelBlock+._2-6Zyq_modelBlock{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:18px}._2-6Zyq_modelTitle{flex-wrap:wrap;gap:8px;margin-bottom:4px}._2-6Zyq_runtimeRow{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:12px}._2-6Zyq_loading,._2-6Zyq_notice,._2-6Zyq_error{color:var(--dsw-alias-label-secondary);align-items:baseline;gap:8px;margin:12px 0 0;font-size:12px;line-height:18px;display:flex}._2-6Zyq_loading>*,._2-6Zyq_notice>*,._2-6Zyq_error>*{flex-shrink:0;align-self:center}._2-6Zyq_error{color:var(--dsw-alias-label-error)}._2-6Zyq_instructions{gap:12px;min-width:0;padding-top:16px;display:grid}._2-6Zyq_command{gap:6px;min-width:0;display:grid}._2-6Zyq_diagnostics{overflow-wrap:anywhere;color:var(--dsw-alias-label-tertiary);margin:0;padding-left:18px;font-size:12px;line-height:18px}._2-6Zyq_diagnostics:empty{display:none}._2-6Zyq_diagnosticGroups{gap:14px;margin:16px 0;display:grid}._2-6Zyq_diagnosticGroup+._2-6Zyq_diagnosticGroup{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:14px}._2-6Zyq_helpHeading{width:fit-content;max-width:100%}._2-6Zyq_connectionSummary{color:var(--dsw-alias-label-secondary);margin-left:12px;font-size:12px}._2-6Zyq_downloadRouting{gap:8px;min-width:0;margin-top:16px;display:grid}._2-6Zyq_downloadRouting label{margin-top:4px}._2-6Zyq_downloadActions{flex-wrap:wrap;gap:8px;display:flex}._2-6Zyq_saveRow{flex-wrap:wrap;margin-top:12px}._2-6Zyq_downloadProgress{gap:8px;min-width:0;margin-top:12px;display:grid}._2-6Zyq_progressHeading>span{align-items:center;gap:8px;display:flex}._2-6Zyq_progressBytes{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;font-size:12px}._2-6Zyq_downloadProgress progress{width:100%;height:4px;accent-color:var(--dsw-alias-label-primary)}@media (width<=600px){._2-6Zyq_card{padding:16px}._2-6Zyq_heading,._2-6Zyq_modelRow{gap:8px}._2-6Zyq_modelTitle{gap:4px}}@media (width<=980px){._2-6Zyq_page{padding-bottom:180px}}._2-6Zyq_proxyOptions{gap:8px;margin-top:4px;display:grid}._2-6Zyq_proxyOptions a{width:fit-content}._2-6Zyq_preparationSteps{color:var(--dsw-alias-label-secondary);gap:8px;margin:4px 0 0;padding:0;font-size:12px;list-style:none;display:grid}._2-6Zyq_preparationSteps li{align-items:center;gap:8px;display:flex}.Expx1a_panel{box-sizing:border-box;pointer-events:auto;border:0;border-left:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-settings-card-fill);width:100%;height:100%;min-height:0;color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family);border-radius:0;flex-direction:column;font-size:12px;line-height:18px;display:flex}[data-recording-panel-presentation=fullscreen] .Expx1a_panel,[data-recording-panel-presentation=fullscreen]>div{background:var(--dsw-alias-bg-primary,var(--dsw-alias-settings-card-fill))}.Expx1a_collapsedBody{flex-direction:column;flex:1;min-height:0;display:flex}.Expx1a_collapsedBody[hidden]{display:none}.Expx1a_header{box-sizing:border-box;flex-shrink:0;align-items:center;gap:4px;height:46px;padding:5px;display:flex}.Expx1a_header>*{flex-shrink:0}.Expx1a_header>.Expx1a_spacer{flex:auto;min-width:0}.Expx1a_panel button{border-radius:8px;padding:0}.Expx1a_panel button:focus-visible{outline:2px solid var(--dsw-alias-label-primary);outline-offset:-2px}.Expx1a_control{flex-shrink:0;width:36px;min-width:24px;height:36px}.Expx1a_split{flex-shrink:0;align-items:center;display:inline-flex;position:relative}.Expx1a_splitMain{border-top-right-radius:0;border-bottom-right-radius:0;width:32px;min-width:22px}.Expx1a_caret{width:16px;min-width:12px;height:36px;color:var(--dsw-alias-label-tertiary);border-top-left-radius:0;border-bottom-left-radius:0}.Expx1a_caret:hover,.Expx1a_caretOpen{color:var(--dsw-alias-label-primary)}.Expx1a_caretIcon{display:block}.Expx1a_menu{z-index:10;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-settings-card-fill);border-radius:10px;flex-direction:column;width:max-content;min-width:180px;max-width:320px;max-height:240px;padding:4px;display:flex;position:absolute;bottom:calc(100% + 6px);left:0;overflow:auto;box-shadow:0 6px 20px -4px #0000001f}.Expx1a_menuItem{width:100%;color:var(--dsw-alias-label-primary);text-align:left;overflow-wrap:anywhere;background:0 0;border-radius:6px;align-items:center;gap:6px;padding:6px 8px;font-size:12px;line-height:18px;display:flex}.Expx1a_menuItem:hover{background:var(--dsw-alias-interactive-bg-hover)}.Expx1a_menu[data-below=true]{top:calc(100% + 6px);bottom:auto}.Expx1a_menuEmpty{color:var(--dsw-alias-label-tertiary);padding:6px 8px;font-size:12px;line-height:18px;display:block}.Expx1a_menuCheck{width:10px;color:var(--dsw-alias-label-primary);display:inline-block}.Expx1a_mainControl{flex-shrink:0;gap:6px;width:60px;min-width:48px;height:36px}.Expx1a_move{cursor:grab;touch-action:none;width:16px;min-width:12px;height:36px;color:var(--dsw-alias-label-tertiary);display:none}.Expx1a_move:active{cursor:grabbing}.Expx1a_toggle{width:28px;min-width:24px;height:36px;color:var(--dsw-alias-label-secondary)}.Expx1a_spacer{flex:1;min-width:0}.Expx1a_icon{background:currentColor;flex-shrink:0;width:20px;height:20px;display:block;mask-position:50%;mask-size:contain;mask-repeat:no-repeat}.Expx1a_play,.Expx1a_actionIcon{width:24px;height:24px}.Expx1a_grip{width:5.4px;height:8.4px}.Expx1a_expand,.Expx1a_collapse,.Expx1a_resize .Expx1a_icon{width:18px;height:18px}.Expx1a_check{width:16px;height:16px;color:var(--dsw-alias-state-success-primary)}.Expx1a_off{color:var(--dsw-alias-label-tertiary)}.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_error,.Expx1a_errorControl{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}.Expx1a_errorControl{width:28px;min-width:28px}.Expx1a_error.Expx1a_noSignal,.Expx1a_errorControl.Expx1a_noSignal{color:var(--dsw-alias-state-warn-label)}.Expx1a_body{border-top:1px solid var(--dsw-alias-border-l2);flex-direction:column;flex:1;min-height:0;display:flex;overflow:auto}.Expx1a_status{flex-shrink:0;justify-content:space-between;align-items:center;gap:8px;padding:16px;display:flex}.Expx1a_phase{align-items:center;gap:8px;font-weight:500;display:inline-flex}.Expx1a_tracks{flex-wrap:wrap;flex-shrink:0;gap:8px;padding:0 16px;display:flex}.Expx1a_chip{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);border-radius:8px;align-items:center;padding:4px 8px;font-size:11px;line-height:17px;display:inline-flex}.Expx1a_chip.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_body>.Expx1a_error{margin:8px 16px 0}.Expx1a_recognizer{align-items:center;gap:4px;min-width:0;display:inline-flex}.Expx1a_recognizerLabel{color:var(--dsw-alias-label-secondary);white-space:nowrap;font-size:11px;line-height:17px}.Expx1a_recognizerSelect{border:1px solid var(--dsw-alias-interactive-border);height:22px;color:var(--dsw-alias-label-secondary);background:0 0;border-radius:6px;padding:0 4px;font-family:inherit;font-size:11px}.Expx1a_recognizerSelect:disabled{opacity:.5}.Expx1a_hint,.Expx1a_segmentMeta{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;font-size:11px;line-height:17px}.Expx1a_hint.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_preview{flex-direction:column;flex:1;min-height:80px;padding:16px;display:flex}.Expx1a_previewHeading{justify-content:space-between;align-items:center;gap:8px;margin-bottom:16px;display:flex}.Expx1a_previewTitle{font-weight:500}.Expx1a_segments{overscroll-behavior:contain;flex:1;min-height:0;overflow:auto}.Expx1a_segment{color:var(--dsw-alias-label-secondary);gap:4px;margin-bottom:12px;display:grid}.Expx1a_segment:last-child{color:var(--dsw-alias-label-primary);margin-bottom:0}.Expx1a_text{overflow-wrap:anywhere;white-space:pre-wrap;user-select:text;font-size:14px;line-height:23px}.Expx1a_footer{border-top:1px solid var(--dsw-alias-border-l2);flex-shrink:0;align-items:center;gap:4px;padding:10px 8px 10px 12px;display:flex}.Expx1a_footer>.Expx1a_hint{overflow-wrap:anywhere;flex:1;min-width:0}.Expx1a_utility{width:24px;min-width:24px;height:24px;color:var(--dsw-alias-label-tertiary)}.Expx1a_resize{cursor:nwse-resize;touch-action:none;width:24px;min-width:24px;height:24px;color:var(--dsw-alias-label-tertiary)}.Expx1a_wave{flex-shrink:0}.Expx1a_wave path{transform-box:fill-box;transform-origin:50%}.Expx1a_wave[data-recording-wave=moving] path{animation:.9s ease-in-out infinite Expx1a_recordingWave}.Expx1a_wave path:nth-child(2){animation-delay:-.45s}.Expx1a_wave path:nth-child(3){animation-delay:-.225s}.Expx1a_wave path:nth-child(4){animation-delay:-.675s}.Expx1a_wave[data-recording-wave=still]{color:var(--dsw-alias-label-tertiary)}.Expx1a_spinner{box-sizing:border-box;border:2px solid var(--dsw-alias-border-l3);border-top-color:var(--dsw-alias-label-primary);border-radius:50%;width:18px;height:18px;animation:1s linear infinite Expx1a_recordingSpin}@keyframes Expx1a_recordingWave{0%,to{transform:scaleY(.35)}50%{transform:scaleY(1)}}@keyframes Expx1a_recordingSpin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.Expx1a_wave[data-recording-wave=moving] path,.Expx1a_spinner{animation:none}}.Expx1a_error{white-space:pre-line}.Expx1a_attribution{border-top:1px solid var(--dsw-alias-border-l2);flex-shrink:0;padding:12px 16px}.Expx1a_attribution p{margin:8px 0 0}.Expx1a_attributionSummary{color:var(--dsw-alias-label-primary);font-weight:500}.Expx1a_attributionSummary:focus-visible,.Expx1a_attributionInput:focus-visible{outline:2px solid var(--dsw-alias-interactive-border);outline-offset:1px;border-radius:4px}.Expx1a_attributionFields{flex-direction:column;gap:8px;margin-top:8px;display:flex}.Expx1a_attributionField{grid-template-columns:minmax(64px,.4fr) 1fr;align-items:center;gap:8px;display:grid}.Expx1a_attributionLabel{color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}.Expx1a_attributionInput{border:1px solid var(--dsw-alias-interactive-border);min-width:0;height:24px;color:var(--dsw-alias-label-primary);font:inherit;background:0 0;border-radius:6px;padding:0 6px}.Expx1a_attributionError{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;margin:6px 16px 0;font-size:11px;line-height:17px}.Expx1a_section{flex-direction:column;flex-shrink:0;gap:6px;padding:8px 16px 0;display:flex}.Expx1a_sectionHeading{color:var(--dsw-alias-label-secondary);text-transform:uppercase;letter-spacing:.04em;align-items:center;gap:8px;font-size:11px;font-weight:600;line-height:17px;display:flex}.Expx1a_sectionHeading>span:first-child{flex:1;min-width:0}.Expx1a_sectionHeading>.Expx1a_chip{text-transform:none;letter-spacing:0;font-weight:400}.Expx1a_meetingList{flex-direction:column;gap:2px;max-height:232px;display:flex;overflow-y:auto}.Expx1a_meetingRow{color:inherit;font:inherit;text-align:left;cursor:pointer;background:0 0;border:0;border-radius:8px;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 8px;padding:6px 8px;display:grid}.Expx1a_meetingRow:hover{background:var(--dsw-alias-interactive-bg-hover)}.Expx1a_meetingRow[data-selected=true]{background:var(--dsw-alias-interactive-bg-selected)}.Expx1a_meetingRow:focus-visible{outline:2px solid var(--dsw-alias-border-outline);outline-offset:-2px}.Expx1a_meetingTitle{text-overflow:ellipsis;white-space:nowrap;grid-column:1;min-width:0;font-size:12px;line-height:18px;overflow:hidden}.Expx1a_meetingFacts{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;grid-column:1;gap:8px;font-size:11px;line-height:17px;display:flex}.Expx1a_meetingState{color:var(--dsw-alias-label-secondary);white-space:nowrap;grid-area:1/2/span 2;align-self:center;align-items:center;gap:4px;font-size:11px;line-height:17px;display:inline-flex}.Expx1a_meetingState[data-tone=ongoing]{color:var(--dsw-alias-state-info-label,var(--dsw-alias-label-secondary))}.Expx1a_meetingState[data-tone=error]{color:var(--dsw-alias-state-error-primary)}.Expx1a_meetingState[data-tone=done]{color:var(--dsw-alias-state-success-label,var(--dsw-alias-label-secondary))}.Expx1a_audioActions{align-items:center;gap:4px;display:flex}.Expx1a_ingestControl{width:28px;min-width:28px}.YDK66W_toggleIcon{flex-shrink:0;width:18px;height:18px;display:block}.YDK66W_toggleButton[data-recording-toggle=open]{background:var(--dsw-alias-interactive-bg-hover)}.YDK66W_seat{flex-direction:column;height:100%;min-height:0;display:flex;overflow:hidden}.YDK66W_seat[hidden]{display:none}.YDK66W_seat>*{flex:auto;min-height:0}\n";
         document.head.appendChild(style);
       }

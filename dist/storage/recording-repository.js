@@ -27,13 +27,14 @@ export function beginRecordingFinalization(database, input) {
         const update = database.prepare(`
       UPDATE meetings SET status = 'processing',
         recording_ended_at_ms = COALESCE(recording_ended_at_ms, ?),
+        paused_ms = COALESCE(paused_ms, ?),
         updated_at_ms = max(updated_at_ms, ?, ?)
       WHERE meeting_id = ? AND status = 'recording'
         AND active_run_id = ? AND run_kind = 'recording'
         AND recording_started_at_ms IS NOT NULL
         AND ? >= recording_started_at_ms
         AND transcript_version = ?
-    `).run(input.recordingEndedAtMs, input.recordingEndedAtMs, input.nowMs, input.meetingId, input.runId, input.recordingEndedAtMs, input.baseVersion);
+    `).run(input.recordingEndedAtMs, pausedMsOrNull(input.pausedMs), input.recordingEndedAtMs, input.nowMs, input.meetingId, input.runId, input.recordingEndedAtMs, input.baseVersion);
         if (update.changes !== 1) {
             throw new MeetingRepositoryError("RUN_STATE_CONFLICT", "Recording finalization did not start");
         }
@@ -56,17 +57,30 @@ export function createRecording(database, input) {
         return requiredMeeting(database, input.meetingId);
     });
 }
+/**
+ * Zero pause is stored as null so a meeting that never paused carries no
+ * pause row at all, and the column stays meaningful for the duration check.
+ */
+function pausedMsOrNull(pausedMs) {
+    if (pausedMs === undefined || pausedMs === 0)
+        return null;
+    if (!Number.isSafeInteger(pausedMs) || pausedMs < 0 || pausedMs > 14_400_000) {
+        throw new MeetingRepositoryError("INVALID_INPUT", "Recording pause total is invalid");
+    }
+    return pausedMs;
+}
 export function recordRecordingStarted(database, input) {
     validateRecordRecordingStarted(input);
     return inWriteTransaction(database, () => {
         const update = database.prepare(`
       UPDATE meetings SET recording_started_at_ms = ?,
+        paused_ms = ?,
         updated_at_ms = max(updated_at_ms, ?)
       WHERE meeting_id = ? AND status = 'recording'
         AND active_run_id = ? AND run_kind = 'recording'
         AND recording_started_at_ms IS NULL
         AND ? >= created_at_ms
-    `).run(input.startedAtMs, input.startedAtMs, input.meetingId, input.runId, input.startedAtMs);
+    `).run(input.startedAtMs, pausedMsOrNull(input.pausedMs), input.startedAtMs, input.meetingId, input.runId, input.startedAtMs);
         const current = requiredMeeting(database, input.meetingId);
         if (update.changes === 1)
             return current;

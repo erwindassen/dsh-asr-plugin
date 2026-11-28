@@ -57,7 +57,7 @@ function assertOptions(options) {
     }
     assertWorkerLaunch(options.launch);
     assertPositiveTimeout(options.readyTimeoutMs);
-    assertPositiveTimeout(options.finalizeDeadlineMs);
+    assertPositiveTimeout(options.finalizeStallTimeoutMs);
     assertPositiveTimeout(options.terminationTimeoutMs);
 }
 function classifyFailure(failure, settlement, stderr) {
@@ -98,6 +98,7 @@ class ActiveRecordingWorkerSession {
     deadline;
     settled = false;
     localFailure;
+    stallTimer;
     constructor(options, startOptions, handle) {
         this.options = options;
         this.startOptions = startOptions;
@@ -110,7 +111,12 @@ class ActiveRecordingWorkerSession {
             : AbortSignal.any([startOptions.signal, this.stopController.signal]);
         this.deadline = performance.now() + options.readyTimeoutMs;
         this.completion = this.execute();
-        this.completion.then(() => { this.settled = true; }, (error) => { this.settled = true; this.ready.reject(error); });
+        this.completion.then(() => { this.settled = true; }, (error) => { this.settled = true; this.ready.reject(error); }).finally(() => {
+            // A terminal frame can arrive without stdout closing; the stall timer
+            // must not outlive the session.
+            this.stallTimer?.();
+            this.stallTimer = undefined;
+        });
         void this.completion.catch(() => undefined);
     }
     waitUntilReady() {
@@ -129,7 +135,7 @@ class ActiveRecordingWorkerSession {
             throw new RecordingWorkerClientError("WORKER_PROTOCOL_ERROR", "Host FINALIZE violates the recording protocol", { cause: error, stderr: EMPTY_STDERR });
         }
         this.phase = "finalize";
-        this.deadline = performance.now() + this.options.finalizeDeadlineMs;
+        this.deadline = performance.now() + this.options.finalizeStallTimeoutMs;
         const streams = requireWorkerStreams(this.handle);
         const sending = this.sendFinalize(streams, message);
         try {
@@ -194,9 +200,11 @@ class ActiveRecordingWorkerSession {
                 this.ready.resolve(this);
             }
             else if (event.type === "revision") {
+                this.extendFinalizeWindow();
                 this.startOptions.onRevision?.(event.snapshot);
             }
             else if (event.type === "warning") {
+                this.extendFinalizeWindow();
                 this.startOptions.onWarning?.(event.message);
             }
             else if (this.phase !== "finalize") {
@@ -213,6 +221,32 @@ class ActiveRecordingWorkerSession {
         if (outcome.signal !== null)
             throw new WorkerProcessFailure("Recording Worker was signalled");
         return this.state.finish(outcome);
+    }
+    /**
+     * Progress during FINALIZE re-arms the stall window; terminations stay
+     * fixed. The re-armed window is also a real timer, so a finalize that is
+     * still running keeps the event loop alive and one that stalls fails.
+     */
+    extendFinalizeWindow() {
+        if (this.phase !== "finalize")
+            return;
+        this.deadline = performance.now() + this.options.finalizeStallTimeoutMs;
+        this.stallTimer?.();
+        const timer = setTimeout(() => this.failFinalizeStall(), this.options.finalizeStallTimeoutMs);
+        this.stallTimer = () => clearTimeout(timer);
+    }
+    failFinalizeStall() {
+        this.stallTimer = undefined;
+        if (this.settled || this.phase !== "finalize")
+            return;
+        const remaining = this.deadline - performance.now();
+        if (remaining > 1) {
+            const timer = setTimeout(() => this.failFinalizeStall(), remaining);
+            this.stallTimer = () => clearTimeout(timer);
+            return;
+        }
+        this.localFailure ??= new WorkerWaitFailure("timeout", this.phase);
+        this.stopController.abort();
     }
     nextFrame(iterator) {
         const next = iterator.next();

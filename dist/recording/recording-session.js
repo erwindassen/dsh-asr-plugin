@@ -1,6 +1,14 @@
 import { createJobProgressSource } from "../jobs/progress-source.js";
-import { RECORDING_FINALIZATION_DEADLINE_MS, finalizeRecordingRun, waitForRecordingFinalization, } from "../application/recording-finalization.js";
+import { finalizeRecordingRun, recordingFinalizationDeadline, waitForRecordingFinalization, } from "../application/recording-finalization.js";
 const DRAFT_STALE_MS = 10_000;
+/**
+ * Phases in which capture, draft generation and Worker replacement still
+ * happen. A paused meeting is live: the Worker keeps draining the audio it
+ * already has, and a Worker or Helper failure is handled exactly as it is
+ * while recording.
+ */
+const ACTIVE_PHASES = ["starting", "recording", "paused"];
+const CAPTURING_PHASES = ["recording", "paused"];
 function deferred() {
     let settled = false;
     let rejectPromise;
@@ -87,6 +95,14 @@ export class RecordingSession {
     initialization = null;
     jobIdValue = null;
     phase = "starting";
+    /**
+     * Pause accounting, in wall-clock milliseconds: `pausedMs` is the total of
+     * the closed pause spans and `pausedSinceMs` the start of the open one.
+     * Captured duration is wall time minus `pausedMs`, which is what every
+     * elapsed and duration value in this session derives from.
+     */
+    pausedMs = 0;
+    pausedSinceMs = null;
     recordingEndedAtMs = null;
     recordingStartedAtMs = null;
     durationMs = null;
@@ -157,6 +173,7 @@ export class RecordingSession {
             phase: this.phase,
             mic: trackView(helper?.mic ?? fallback),
             system: trackView(helper?.system ?? fallback),
+            pausedMs: this.pausedTotal(),
             recordingStartedAtMs: this.recordingStartedAtMs,
             recordingEndedAtMs: this.recordingEndedAtMs,
             recordingElapsedMs: this.recordingElapsed(),
@@ -174,7 +191,7 @@ export class RecordingSession {
     }
     setTrack(track, requested) {
         return this.enqueue(async () => {
-            if (this.phase !== "recording" || this.helperSession === null) {
+            if (!CAPTURING_PHASES.includes(this.phase) || this.helperSession === null) {
                 throw new RecordingSessionError("INVALID_MEETING_STATE");
             }
             const current = this.helperSession.snapshot()[track];
@@ -186,21 +203,85 @@ export class RecordingSession {
             return this.view();
         });
     }
+    /**
+     * Freezes the recording clock. Pausing keeps the meeting, the transcript
+     * version and the live draft engine: the Helper stops both tracks and stays
+     * alive, the Worker keeps draining audio it already has, and `pausedMs`
+     * grows so the elapsed clock stops without the meeting ending.
+     */
+    pause() {
+        return this.enqueue(async () => {
+            if (this.phase !== "recording" || this.helperSession === null) {
+                throw new RecordingSessionError("INVALID_MEETING_STATE");
+            }
+            const pausedAtMs = this.anchoredWallClock();
+            try {
+                await this.helperSession.pause();
+            }
+            catch (error) {
+                throw error instanceof RecordingSessionError
+                    ? error
+                    : new RecordingSessionError(errorCode(error), { cause: error });
+            }
+            // The span opens only after the Helper stopped, so the capture that
+            // outlived the command is still counted as captured time.
+            this.phase = "paused";
+            this.pausedSinceMs = pausedAtMs;
+            return this.view();
+        });
+    }
+    /** Resumes capture on the same meeting timeline. */
+    resume() {
+        return this.enqueue(async () => {
+            if (this.phase !== "paused" || this.helperSession === null) {
+                throw new RecordingSessionError("INVALID_MEETING_STATE");
+            }
+            try {
+                const snapshot = await this.helperSession.resume();
+                if (snapshot.mic.state !== "on" && snapshot.system.state !== "on") {
+                    throw new RecordingSessionError("ALL_REQUESTED_TRACKS_FAILED");
+                }
+            }
+            catch (error) {
+                throw error instanceof RecordingSessionError
+                    ? error
+                    : new RecordingSessionError(errorCode(error), { cause: error });
+            }
+            this.closePause();
+            this.phase = "recording";
+            return this.view();
+        });
+    }
     stop() {
         return this.enqueue(async () => {
             if (["completed", "empty", "partial", "failed", "cancelled"].includes(this.phase)) {
                 return this.view();
             }
-            if (this.phase !== "recording" || this.helperSession === null) {
+            if (!CAPTURING_PHASES.includes(this.phase) || this.helperSession === null) {
                 throw new RecordingSessionError("INVALID_MEETING_STATE");
             }
             this.phase = "finalizing";
+            this.closePause();
             const started = this.monotonicNow();
-            const deadlineAtMs = started + RECORDING_FINALIZATION_DEADLINE_MS;
+            // One stall window per leg: a leg is bounded only by silence without
+            // progress, never by total elapsed time.
+            const helperDeadline = recordingFinalizationDeadline(() => this.monotonicNow());
             try {
-                const helper = await waitForRecordingFinalization(this.helperSession.stop(), deadlineAtMs, () => this.monotonicNow());
-                this.recordingEndedAtMs = Math.max(this.recordingStartedAtMs ?? this.identity.requestWallClockMs, this.anchoredWallClock());
-                const worker = await waitForRecordingFinalization(this.finalWorker(), deadlineAtMs, () => this.monotonicNow());
+                const helper = await waitForRecordingFinalization(this.helperSession.stop(), helperDeadline);
+                // The stored end is start plus captured time, so the row's wall span
+                // and its duration agree and paused time never becomes meeting time.
+                const endedWallClock = Math.max(this.recordingStartedAtMs ?? this.identity.requestWallClockMs, this.anchoredWallClock());
+                // Captured time is measured to the moment capture stopped, so the
+                // stored end is start plus captured time instead of the wall clock:
+                // paused time never becomes meeting time, and the row keeps
+                // `recordingEndedAtMs - recordingStartedAtMs` as its elapsed clock.
+                const capturedAtStopMs = this.recordingStartedAtMs === null
+                    ? null
+                    : this.capturedDuration(this.recordingStartedAtMs, endedWallClock);
+                this.recordingEndedAtMs = this.recordingStartedAtMs === null
+                    ? endedWallClock
+                    : this.recordingStartedAtMs + (capturedAtStopMs ?? 0);
+                const worker = await waitForRecordingFinalization(this.finalWorker(), recordingFinalizationDeadline(() => this.monotonicNow()));
                 const committed = await finalizeRecordingRun({
                     identity: {
                         meetingId: this.identity.meetingId,
@@ -208,8 +289,8 @@ export class RecordingSession {
                         baseVersion: this.identity.baseVersion,
                         requestId: this.identity.requestId,
                         captureEndUs: helper.captureEndUs,
-                        deadlineAtMs,
                         recordingEndedAtMs: this.recordingEndedAtMs,
+                        ...(this.pausedMs === 0 ? {} : { pausedMs: this.pausedMs }),
                     },
                     dependencies: {
                         audioStore: this.dependencies.audioStore,
@@ -364,6 +445,9 @@ export class RecordingSession {
         return this.settlement;
     }
     async startHelper(layout) {
+        // Capture starts before the Helper reports ready: anchoring here keeps the
+        // row's start honest for whatever the Helper captured while it started.
+        const startedAtMs = this.anchoredWallClock();
         const session = await this.dependencies.helper.start({
             layout,
             meetingId: this.identity.meetingId,
@@ -379,7 +463,8 @@ export class RecordingSession {
             const meeting = this.dependencies.repository.recordRecordingStarted({
                 meetingId: this.identity.meetingId,
                 runId: this.identity.runId,
-                startedAtMs: this.anchoredWallClock(),
+                startedAtMs,
+                ...(this.pausedMs === 0 ? {} : { pausedMs: this.pausedMs }),
             });
             this.adoptRecordingFacts(meeting);
         }
@@ -395,7 +480,7 @@ export class RecordingSession {
     handleHelperFailure(session, error) {
         return this.enqueue(async () => {
             if (this.helperSession !== session || this.settlement !== null ||
-                !["starting", "recording"].includes(this.phase))
+                !ACTIVE_PHASES.includes(this.phase))
                 return;
             if (!this.abort.signal.aborted)
                 this.abort.abort("recording helper failed");
@@ -435,7 +520,7 @@ export class RecordingSession {
     observeWorker(session) {
         const failed = (error) => {
             if (this.workerSession !== session ||
-                !["starting", "recording"].includes(this.phase))
+                !ACTIVE_PHASES.includes(this.phase))
                 return;
             this.workerFailure = error;
             void this.handleWorkerFailure(session, error).catch(() => undefined);
@@ -445,7 +530,7 @@ export class RecordingSession {
     handleWorkerFailure(session, failure) {
         return this.enqueue(async () => {
             if (this.workerSession !== session || this.settlement !== null ||
-                !["starting", "recording"].includes(this.phase))
+                !ACTIVE_PHASES.includes(this.phase))
                 return;
             await session.terminate().catch(() => undefined);
             if (this.workerRestarted || this.workerLayout === null) {
@@ -456,7 +541,7 @@ export class RecordingSession {
             this.workerRestarted = true;
             try {
                 const replacement = await this.launchWorker(this.workerLayout);
-                if (this.settlement !== null || !["starting", "recording"].includes(this.phase)) {
+                if (this.settlement !== null || !ACTIVE_PHASES.includes(this.phase)) {
                     await replacement.terminate().catch(() => undefined);
                     return;
                 }
@@ -496,20 +581,49 @@ export class RecordingSession {
         const elapsed = Math.max(0, this.monotonicNow() - this.identity.requestMonotonicMs);
         return Math.max(this.identity.requestWallClockMs, Math.trunc(this.identity.requestWallClockMs + elapsed));
     }
+    /**
+     * Captured duration: wall time since the meeting started, minus every paused
+     * span. `endedAtMs` is the wall clock at which capture stopped; it is only a
+     * cut-off, never a source of duration, so pausing never shortens or lengthens
+     * the meeting.
+     */
+    capturedDuration(startedAtMs, endedAtMs) {
+        const throughMs = endedAtMs ?? this.anchoredWallClock();
+        return Math.max(0, throughMs - startedAtMs - this.pausedTotal());
+    }
+    pausedTotal() {
+        if (this.pausedSinceMs === null)
+            return this.pausedMs;
+        return this.pausedMs + Math.max(0, this.anchoredWallClock() - this.pausedSinceMs);
+    }
+    /** Closes the open pause span so nothing after it counts as paused time. */
+    closePause() {
+        if (this.pausedSinceMs === null)
+            return;
+        const span = Math.max(0, this.anchoredWallClock() - this.pausedSinceMs);
+        this.pausedMs += span;
+        this.pausedSinceMs = null;
+    }
     recordingElapsed() {
         if (this.recordingStartedAtMs === null)
             return null;
         if (this.recordingEndedAtMs !== null) {
             return this.recordingEndedAtMs - this.recordingStartedAtMs;
         }
-        if (!["starting", "recording", "finalizing"].includes(this.phase))
+        if (!["starting", "recording", "paused", "finalizing"].includes(this.phase))
             return null;
-        return Math.max(0, this.anchoredWallClock() - this.recordingStartedAtMs);
+        return this.capturedDuration(this.recordingStartedAtMs, null);
     }
     adoptRecordingFacts(meeting) {
         this.recordingStartedAtMs = meeting.recordingStartedAtMs;
         this.recordingEndedAtMs = meeting.recordingEndedAtMs;
         this.durationMs = meeting.committedStatus === null ? null : meeting.durationMs;
+        if (meeting.pausedMs !== null) {
+            // A stored pause total wins over local spans: it survives a restart and
+            // is what the row was committed with.
+            this.pausedMs = meeting.pausedMs;
+            this.pausedSinceMs = null;
+        }
     }
     monotonicNow() {
         return this.dependencies.monotonicNow?.() ?? performance.now();

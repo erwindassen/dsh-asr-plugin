@@ -34,6 +34,11 @@ export class RecordingApplication {
         // An accepted stop belongs to the recording job, not the requesting connection.
         if (input.action === "stop")
             return session.stop();
+        // Pause and resume belong to the live session for the same reason stop does.
+        if (input.action === "pause")
+            return session.pause();
+        if (input.action === "resume")
+            return session.resume();
         const [track, requested] = input.action.endsWith("_on")
             ? [input.action.startsWith("mic") ? "mic" : "system", true]
             : [input.action.startsWith("mic") ? "mic" : "system", false];

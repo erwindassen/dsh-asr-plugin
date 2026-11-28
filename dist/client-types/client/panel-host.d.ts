@@ -1,0 +1,211 @@
+import { type ReactNode } from "react";
+import type { RecordingRpcView } from "../recording/rpc-contract.js";
+import type { MeetingReferenceLocaleKey } from "./meeting-reference-locales.js";
+import { RecordingPanel as RecordingAssistant } from "./RecordingPanel.js";
+/** What the frame reports to the right column's occupant. */
+export interface RecordingPanelFrame {
+    /** Resolved normal column width in px; zero while the frame cannot fit one. */
+    readonly width: number;
+    /** Current frame width in px. */
+    readonly viewportWidth: number;
+    /** Whether a normal column can keep its minimum width beside the centre. */
+    readonly canShow: boolean;
+}
+/** The layout service face the host uses; the rest of `ctx.layout` stays DSH's business. */
+export interface PresentationLayout {
+    openRightbar(track: boolean, fullscreen: boolean): void;
+    closeRightbar(): void;
+}
+/**
+ * Below this frame width the fallback column covers the frame instead of taking
+ * a track. It applies to the column seat only: a sidebar tab is sized by the
+ * dock, which applies the frame's own fullscreen rule, so the tab seat reports
+ * no width at all.
+ */
+export declare const FULLSCREEN_BELOW = 1024;
+/** The composition the panel asks the frame for. */
+export interface Presentation {
+    /** The frame reserves a normal column and draws its own resize handle. */
+    readonly track: boolean;
+    /** The panel covers the frame; no normal track is drawn for it. */
+    readonly fullscreen: boolean;
+}
+/**
+ * Decide the composition for one frame width in the fallback column seat. A
+ * track needs room beside the centre; below that, or whenever the frame cannot
+ * fit its minimum column, the panel covers the frame rather than becoming a
+ * squeezed sliver. The tab seat never calls this.
+ * @param viewportWidth - the frame's current width in px.
+ * @param canShow - whether the frame can keep its minimum column width.
+ */
+export declare function presentationFor(viewportWidth: number, canShow?: boolean): Presentation;
+/**
+ * Report the panel's composition to the frame. Re-opening is re-reported on
+ * every change so a narrowed frame becomes a fullscreen cover and a widened one
+ * returns to a track; nothing here closes the panel on its own.
+ * @param layout - the layout service face.
+ * @param shown - whether the panel is open.
+ * @param presentation - the composition decided for the current frame.
+ */
+export declare function reportPresentation(layout: PresentationLayout, shown: boolean, presentation: Presentation): void;
+/** The part of a snapshot the host cares about. */
+export type PanelSnapshot = Pick<RecordingRpcView, "phase"> | null;
+/**
+ * Whether capture is in progress. The panel offers itself while this holds; once
+ * it stops, the panel stays exactly as the user left it.
+ * @param view - the latest panel snapshot, or null before the first read.
+ * @returns whether a recording is starting, running or paused.
+ */
+export declare function phaseIsActive(view: PanelSnapshot): boolean;
+/**
+ * One panel host's shown state, readable outside React. A plain store keeps one
+ * authority shared by the header toggle, the shortcut and the column seat, and
+ * keeps it alive across every render of the panel and the column.
+ */
+export interface PanelVisibility {
+    /** Open or close the panel. */
+    set(shown: boolean): void;
+    /** Flip the panel between open and closed. */
+    toggle(): void;
+    /**
+     * Publish the panel's latest snapshot. A recording start opens the panel; an
+     * end, a failure or a pause leaves the panel exactly as the user left it.
+     * @param view - the panel's latest snapshot, or null before the first read.
+     */
+    observe(view: PanelSnapshot): void;
+    getSnapshot(): boolean;
+    subscribe(listener: () => void): () => void;
+}
+/** Create the shown state one panel host owns. */
+export declare function createPanelVisibility(): PanelVisibility;
+/**
+ * Subscribe to the panel's shown state.
+ * @param visibility - the host's shown state.
+ * @returns whether the panel is open.
+ */
+export declare function usePanelVisibility(visibility: PanelVisibility): boolean;
+/** The shortcut chord: a physical key plus its modifiers. */
+export interface ShortcutChord {
+    readonly code: string;
+    readonly modifiers: readonly string[];
+}
+/**
+ * The chords the toggle binds by default. `primary+alt+R` does not collide with
+ * DSH's `mod+B` sidebar toggle, and the alt clears the browser's reload keys.
+ */
+export declare const TOGGLE_SHORTCUT_DEFAULTS: Readonly<Record<string, ShortcutChord>>;
+/** The command id the toggle registers under. */
+export declare const TOGGLE_SHORTCUT_ID = "dsh-asr.recording.toggle";
+/** One shortcut definition, in the shape the host's shortcuts face accepts. */
+export interface ToggleShortcutDefinition {
+    readonly id: string;
+    readonly label: () => string;
+    readonly aliases: readonly string[];
+    readonly defaults: Readonly<Record<string, ShortcutChord>>;
+    readonly regions: readonly string[];
+    readonly resolve: (context: {
+        readonly modal: string | null;
+    }) => {
+        readonly status: "handled";
+        readonly run: () => void;
+    } | {
+        readonly status: "pass";
+    };
+}
+/** The host's shortcuts face, narrowed to the one registration this plugin makes. */
+export interface ShortcutRegistration {
+    register(definition: ToggleShortcutDefinition): () => void;
+}
+/**
+ * Build the toggle's command. The chord performs the same transition as the
+ * header button, and it stays out of modal surfaces.
+ * @param toggle - the transition the chord performs.
+ * @param label - the command's visible label.
+ */
+export declare function toggleShortcut(toggle: () => void, label: () => string): ToggleShortcutDefinition;
+/**
+ * Register the toggle with the host's shortcuts face for the life of the
+ * caller's fiber.
+ * @param shortcuts - the host's `ctx.shortcuts`, when the profile provides it.
+ * @param toggle - the transition the chord performs.
+ * @param label - the command's visible label.
+ */
+export declare function useToggleShortcut(shortcuts: ShortcutRegistration | undefined, toggle: () => void, label: () => string): void;
+/**
+ * Report the panel's composition while the seat is mounted, and withdraw the
+ * column when the seat goes away so the frame keeps no track for a panel that
+ * no longer exists.
+ * @param layout - the layout service face.
+ * @param shown - whether the panel is open.
+ * @param frame - the frame's current geometry report.
+ */
+export declare function useReportedPresentation(layout: PresentationLayout, shown: boolean, frame: RecordingPanelFrame): void;
+/** The panel the seat renders; the host hands it the snapshot sink. */
+export type PanelBody = (onSnapshot: (view: PanelSnapshot) => void) => ReactNode;
+/** The root occupant of DSH's right column. */
+export interface RecordingPanelSeatProps {
+    readonly visibility: PanelVisibility;
+    readonly frame: RecordingPanelFrame;
+    readonly layout: PresentationLayout;
+    readonly panel: PanelBody;
+}
+/**
+ * Build the root occupant of DSH's `rightbar` slot. It always renders the panel,
+ * so a collapsed column hides the panel instead of destroying it.
+ * @param props - the host state, the frame report and the panel to render.
+ */
+export declare function RecordingPanelSeat(props: RecordingPanelSeatProps): import("react/jsx-runtime").JSX.Element;
+/** The icon-only way in and out of the panel. */
+export declare function RecordingPanelToggle(props: {
+    readonly visibility: PanelVisibility;
+    readonly translate: (key: MeetingReferenceLocaleKey) => string;
+}): import("react/jsx-runtime").JSX.Element;
+/** What the sidebar injects into a tab body: the framework's tab hook. */
+export interface TabHookInjected {
+    readonly useTabInfo: () => {
+        readonly sidebar: {
+            readonly expanded: boolean;
+            readonly fullscreen: boolean;
+        };
+        readonly panel: {
+            readonly isFloating: boolean;
+        };
+        readonly tab: {
+            readonly visible: boolean;
+            readonly id: string;
+            readonly kind?: string;
+        };
+    };
+}
+/** The body a tab type renders inside the sidebar's pane. */
+export interface RecordingPanelTabProps extends TabHookInjected {
+    readonly visibility: PanelVisibility;
+    readonly panel: PanelBody;
+}
+/**
+ * The panel as a right-sidebar tab body.
+ *
+ * The tab's own record decides what is shown, so the plugin tracks no geometry:
+ * the dock owns the track, the resize handle and the narrow/fullscreen rule. The
+ * tab outlives a collapse (`tab.signal` aborts only when the record disappears),
+ * and a recording never closes it — only the user or the dock does.
+ * @param props - the injected tab hook, the shared shown state and the panel.
+ */
+export declare function RecordingPanelTab({ panel, useTabInfo, visibility }: RecordingPanelTabProps): import("react/jsx-runtime").JSX.Element;
+/** The recording panel's public props; `onSnapshot` is the host's own addition. */
+export type PanelProps = Omit<Parameters<typeof RecordingAssistant>[0], "onSnapshot">;
+/** The panel seat options the plugin body passes down. */
+export interface SeatRecordingPanelOptions {
+    readonly visibility: PanelVisibility;
+    readonly layout: PresentationLayout;
+    readonly translate: (key: MeetingReferenceLocaleKey) => string;
+    /** The panel's own props, unchanged: the host only adds the snapshot sink. */
+    readonly panelProps: PanelProps;
+}
+/**
+ * Build the panel body for the column: the recording panel with the host's
+ * snapshot sink added, so a start opens the panel while every visible item
+ * stays the panel's own.
+ * @param options - the host state and the panel's props.
+ */
+export declare function recordingPanelBody(options: Pick<SeatRecordingPanelOptions, "panelProps">): PanelBody;

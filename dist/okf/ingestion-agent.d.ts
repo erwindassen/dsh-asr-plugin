@@ -1,8 +1,14 @@
 import type { CreateAgentOptions } from "@deepseek-ai/dsh-agent";
-import { type OkfAgentPort } from "./contracts.js";
+import type { OkfAgentPort } from "./contracts.js";
 /** Skill the child agent must load before it writes any page. */
 export declare const OKF_INGEST_SKILL_NAME = "okf";
-/** Upper bound for one meeting ingestion; the host may shorten it. */
+/**
+ * Longest silence tolerated while one meeting is ingested; the host may shorten
+ * it. It is a stall window, not a ceiling: an ingestion that keeps making
+ * progress is never cut short, however long a large meeting takes.
+ */
+export declare const DEFAULT_OKF_AGENT_STALL_TIMEOUT_MS: number;
+/** @deprecated Use `DEFAULT_OKF_AGENT_STALL_TIMEOUT_MS`; the value is a stall window. */
 export declare const DEFAULT_OKF_AGENT_TIMEOUT_MS: number;
 /**
  * The subset of an agent the ingestion needs. The real `AgentHandle` wraps an
@@ -12,23 +18,25 @@ export declare const DEFAULT_OKF_AGENT_TIMEOUT_MS: number;
 export interface OkfAgentHandle {
     followup(message: string): void;
     whenIdle(): Promise<void>;
+    /**
+     * Optional: resolves when the child shows new progress (a tool call, a
+     * message, a page write). Every event re-arms the stall window.
+     */
+    whenProgress?(): Promise<void>;
     /** Optional: stop the child when the request is aborted. */
     interrupt?(): void;
     /** Optional: release the child once the ingestion settles. */
     dispose?(): Promise<void>;
 }
-/** What the host needs to lend the child its one write authority. */
-export interface OkfAgentSeed {
-    readonly meetingId: string;
-    readonly directory: string;
-}
 export interface OkfAgentFactory {
-    create(options: CreateAgentOptions, seed: OkfAgentSeed): Promise<OkfAgentHandle>;
+    create(options: CreateAgentOptions): Promise<OkfAgentHandle>;
 }
 export interface OkfIngestionAgentDeps {
     readonly agents: OkfAgentFactory;
     readonly skillAvailable: (name: string) => boolean;
     readonly sessionId: () => string;
+    /** Stall window override; `timeoutMs` is accepted as its former name. */
+    readonly stallTimeoutMs?: number;
     readonly timeoutMs?: number;
 }
 /**

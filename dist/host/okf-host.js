@@ -8,83 +8,25 @@ import { OkfError } from "../okf/contracts.js";
 import { createOkfGitPort } from "../okf/git-port.js";
 import { createOkfGitTransaction } from "../okf/git-transaction.js";
 import { createOkfIngestionAgent, } from "../okf/ingestion-agent.js";
-import { createPageWriteRegistry } from "../okf/write-session.js";
 import { userTextMessage } from "../okf/user-message.js";
 import { createOkfIngestionService, } from "../okf/ingestion-service.js";
-/** Reads the default model selection DSH settings own, plus the composed preset. */
-function agentRoute(context) {
-    const defaults = context.get("agentDefaultModel");
-    let selection;
-    try {
-        selection = defaults?.currentSelection?.();
-    }
-    catch {
-        selection = undefined;
-    }
-    const fields = (typeof selection === "object" && selection !== null ? selection : {});
-    const route = (typeof fields.route === "object" && fields.route !== null ? fields.route : {});
-    const provider = typeof fields.provider === "string" ? fields.provider : route.provider;
-    const model = typeof fields.model === "string" ? fields.model : route.model;
-    if (typeof provider !== "string" || provider === "" || typeof model !== "string" || model === "") {
-        throw new OkfError("OKF_NO_MODEL", "Choose a model in DSH settings before summarising a meeting");
-    }
-    const reasoningEffort = fields.reasoningEffort ?? route.reasoningEffort;
-    const agentOptions = {
-        provider,
-        model,
-        ...(typeof reasoningEffort === "string" ? { reasoningEffort } : {}),
-    };
-    const presets = context.get("agentPresets");
-    let agentPreset;
-    try {
-        agentPreset = presets?.composedPreset?.(context);
-    }
-    catch {
-        agentPreset = undefined;
-    }
-    return agentPreset === undefined ? { agentOptions } : { agentOptions, agentPreset };
-}
-/** Exported for tests: the adapter owns the model route and the write session. */
-export function okfAgentFactory(context, pages) {
-    // Cordis resolves a service proxy against the fiber that reads it, and the
-    // plugin root never injected `agents`, so `context.agents` threw "cannot get
-    // property \"agents\" without inject" the moment a summarising child was
-    // created. Hold a context that declared the injection and create through it.
-    let agentsContext;
-    context.inject(["agents"], (agentsCtx) => {
-        agentsContext = agentsCtx;
-        return () => {
-            if (agentsContext === agentsCtx)
-                agentsContext = undefined;
-        };
-    });
+import { startOkfIngestion, withTranscriptCommitHook } from "../okf/trigger.js";
+/**
+ * `AgentHandle` from the registry wraps the driver; the ingestion agent expects
+ * the flattened shape, so this adapter owns the one place that difference lives.
+ */
+function agentFactory(context) {
     return {
-        async create(options, seed) {
-            const route = agentRoute(context);
-            const meta = route.agentPreset === undefined
-                ? options.meta
-                : { ...options.meta, agentPreset: route.agentPreset };
-            const agents = agentsContext?.agents;
-            if (agents === undefined) {
-                throw new OkfError("OKF_AGENT_FAILED", "The agent service is not available yet; reopen the application and try again");
-            }
-            const handle = await agents.create({
-                ...options,
-                agentOptions: route.agentOptions,
-                ...(meta === undefined ? {} : { meta }),
-            });
-            // The child's tool set has no filesystem tools, so the plugin lends it one
-            // writer for this bundle only, for as long as the child lives.
-            const sessionId = String(options.sessionId);
-            pages.open(sessionId, { root: seed.directory, meetingId: seed.meetingId });
+        async create(options) {
+            const handle = await context.agents.create(options);
             return {
                 followup: (text) => handle.agent.followup(userTextMessage(text)),
                 whenIdle: () => handle.agent.whenIdle(),
+                // Ingestion is bounded by silence, not by wall time: every turn the
+                // child completes proves it is still working and re-arms the window.
+                whenProgress: async () => { await handle.agent.whenIdle(); },
                 interrupt: () => handle.agent.cancel({ kind: "parent" }),
-                dispose: async () => {
-                    pages.close(sessionId);
-                    await handle.dispose();
-                },
+                dispose: async () => { await handle.dispose(); },
             };
         },
     };
@@ -131,7 +73,6 @@ export function installOkfHost(context, options) {
     const database = openMeetingDatabase(options.databasePath);
     const attempts = createOkfIngestionRepository(database);
     const speakerNames = createSpeakerNameRepository(database);
-    const pages = createPageWriteRegistry();
     const service = createOkfIngestionService({
         repository: options.repository,
         attempts,
@@ -139,7 +80,7 @@ export function installOkfHost(context, options) {
         git: createOkfGitTransaction(createOkfGitPort(context)),
         lock: createOkfBundleLock(),
         agent: createOkfIngestionAgent({
-            agents: okfAgentFactory(context, pages),
+            agents: agentFactory(context),
             skillAvailable: skillProbe(context),
             sessionId: () => `okf-ingest-${randomUUID()}`,
         }),
@@ -147,9 +88,17 @@ export function installOkfHost(context, options) {
         jobs: context.jobs,
         logger: (line) => { context.logger("dsh-asr").info(line); },
     });
-    // Ingestion is user-driven: the panel button and `/asr-ingest` are the only
-    // entry points, so committing a transcript never starts work on its own.
-    const repository = options.repository;
+    const repository = withTranscriptCommitHook(options.repository, {
+        onCommitted: (meetingId) => {
+            const record = options.repository.getMeeting(meetingId);
+            startOkfIngestion(service, {
+                settings: options.settings,
+                ...(record?.committedStatus === null || record?.committedStatus === undefined
+                    ? {}
+                    : { committedStatus: record.committedStatus }),
+            }, meetingId);
+        },
+    });
     const definition = createAsrIngestCommand({
         directory: () => options.settings().directory,
         // No session-scoped reference is available to a plugin command yet.
@@ -174,9 +123,7 @@ export function installOkfHost(context, options) {
     return {
         repository,
         service,
-        attempts,
         speakerNames,
-        pages,
         hasCommand,
         async dispose() {
             // Abort in-flight ingestions first: closing the connection underneath a

@@ -3,6 +3,7 @@ import { assertPositiveTimeout, assertWorkerLaunch, closeWorkerInput, EMPTY_STDE
 import { WorkerHostState, WorkerProtocolError } from "./host-state.js";
 import { parseRunMessage, parseWorkerMessage, WorkerSchemaError } from "./messages.js";
 import { drainStderrTail } from "./stderr-tail.js";
+import { WorkerRunStallPolicy } from "./timeouts.js";
 export class WorkerClientError extends Error {
     code;
     outcome;
@@ -33,7 +34,7 @@ function assertOptions(options) {
     }
     assertWorkerLaunch(options.launch);
     assertPositiveTimeout(options.readyTimeoutMs);
-    assertPositiveTimeout(options.runDeadlineMs);
+    assertPositiveTimeout(options.runStallTimeoutMs);
     assertPositiveTimeout(options.terminationTimeoutMs);
 }
 async function sendRun(stream, run) {
@@ -119,7 +120,12 @@ export class WorkerClient {
         });
         let phase = "ready";
         let deadline = performance.now() + this.options.readyTimeoutMs;
-        for await (const frame of this.readFrames(streams.stdout, runOptions.signal, () => ({ phase, deadline }))) {
+        let stall;
+        const timing = () => ({
+            phase,
+            deadline: stall === undefined ? deadline : stall.deadlineAtMs(),
+        });
+        for await (const frame of this.readFrames(streams.stdout, runOptions.signal, timing)) {
             const message = parseWorkerMessage(frame, this.options.kind);
             const event = state.receive(message);
             if (event.type === "send_run") {
@@ -127,14 +133,22 @@ export class WorkerClient {
                     throw new WorkerProtocolError();
                 runOptions.onReady?.(message);
                 phase = "run";
-                deadline = performance.now() + this.options.runDeadlineMs;
-                await waitBounded(sendRun(streams.stdin, run), runOptions.signal, deadline, phase);
+                stall = new WorkerRunStallPolicy({
+                    now: () => performance.now(),
+                    windowMs: this.options.runStallTimeoutMs,
+                });
+                await waitBounded(sendRun(streams.stdin, run), runOptions.signal, stall.deadlineAtMs(), phase);
             }
-            else if (event.type === "progress")
-                runOptions.onProgress?.(event.message);
+            else {
+                // Any later frame proves the Worker is still making progress.
+                stall?.report();
+                if (event.type === "progress")
+                    runOptions.onProgress?.(event.message);
+            }
         }
-        const outcome = await waitBounded(handle.done, runOptions.signal, deadline, phase);
-        await requireWorkerTreeExit(handle, runOptions.signal, deadline, phase, this.options.terminationTimeoutMs);
+        const settled = timing();
+        const outcome = await waitBounded(handle.done, runOptions.signal, settled.deadline, settled.phase);
+        await requireWorkerTreeExit(handle, runOptions.signal, settled.deadline, settled.phase, this.options.terminationTimeoutMs);
         if (outcome.signal !== null)
             throw new WorkerProcessFailure("Worker was killed by a signal");
         return state.finish(outcome);

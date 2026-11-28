@@ -26,7 +26,11 @@ export interface WorkerClientOptions {
     readonly spawner: WorkerSpawner;
     readonly launch: WorkerLaunchSpec;
     readonly readyTimeoutMs: number;
-    readonly runDeadlineMs: number;
+    /**
+     * Longest silence tolerated during RUN. Any frame from the Worker re-arms
+     * it; there is no fixed run ceiling, only a stall window.
+     */
+    readonly runStallTimeoutMs: number;
     readonly terminationTimeoutMs: number;
 }
 export interface WorkerRunOptions {

@@ -7,7 +7,7 @@ import type { DraftTranscriptSnapshot, RecordingWarningMessage } from "./worker-
 import type { RecordingWorkerSession } from "./worker-client.js";
 export type RecordingHelperTrackState = "off" | "starting" | "on" | "failed";
 export type RecordingTrack = "mic" | "system";
-export type RecordingSessionPhase = "starting" | "recording" | "finalizing" | "completed" | "empty" | "partial" | "failed" | "cancelled";
+export type RecordingSessionPhase = "starting" | "recording" | "paused" | "finalizing" | "completed" | "empty" | "partial" | "failed" | "cancelled";
 export interface RecordingHelperTrackSnapshot {
     readonly errorCode: string | null;
     readonly requested: boolean;
@@ -22,6 +22,8 @@ export interface RecordingHelperSession {
     readonly completion: Promise<void>;
     snapshot(): RecordingHelperSnapshot;
     setTrack(track: RecordingTrack, requested: boolean): Promise<RecordingHelperSnapshot>;
+    pause(): Promise<RecordingHelperSnapshot>;
+    resume(): Promise<RecordingHelperSnapshot>;
     stop(): Promise<RecordingHelperSnapshot>;
     terminate(): Promise<void>;
 }
@@ -75,6 +77,8 @@ export interface RecordingSessionView {
     readonly latestDraftAtMs: number | null;
     readonly meetingId: string;
     readonly mic: RecordingTrackView;
+    /** Total time this meeting spent paused; zero when it never paused. */
+    readonly pausedMs: number;
     readonly phase: RecordingSessionPhase;
     readonly recordingEndedAtMs: number | null;
     readonly recordingElapsedMs: number | null;
@@ -107,6 +111,14 @@ export declare class RecordingSession {
     private initialization;
     private jobIdValue;
     private phase;
+    /**
+     * Pause accounting, in wall-clock milliseconds: `pausedMs` is the total of
+     * the closed pause spans and `pausedSinceMs` the start of the open one.
+     * Captured duration is wall time minus `pausedMs`, which is what every
+     * elapsed and duration value in this session derives from.
+     */
+    private pausedMs;
+    private pausedSinceMs;
     private recordingEndedAtMs;
     private recordingStartedAtMs;
     private durationMs;
@@ -125,6 +137,15 @@ export declare class RecordingSession {
     snapshot(): DraftTranscriptSnapshot;
     view(): RecordingSessionView;
     setTrack(track: RecordingTrack, requested: boolean): Promise<RecordingSessionView>;
+    /**
+     * Freezes the recording clock. Pausing keeps the meeting, the transcript
+     * version and the live draft engine: the Helper stops both tracks and stays
+     * alive, the Worker keeps draining audio it already has, and `pausedMs`
+     * grows so the elapsed clock stops without the meeting ending.
+     */
+    pause(): Promise<RecordingSessionView>;
+    /** Resumes capture on the same meeting timeline. */
+    resume(): Promise<RecordingSessionView>;
     stop(): Promise<RecordingSessionView>;
     private failStop;
     private initialize;
@@ -144,6 +165,16 @@ export declare class RecordingSession {
     private enqueue;
     private timestamp;
     private anchoredWallClock;
+    /**
+     * Captured duration: wall time since the meeting started, minus every paused
+     * span. `endedAtMs` is the wall clock at which capture stopped; it is only a
+     * cut-off, never a source of duration, so pausing never shortens or lengthens
+     * the meeting.
+     */
+    private capturedDuration;
+    private pausedTotal;
+    /** Closes the open pause span so nothing after it counts as paused time. */
+    private closePause;
     private recordingElapsed;
     private adoptRecordingFacts;
     private monotonicNow;

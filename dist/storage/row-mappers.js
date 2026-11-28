@@ -54,6 +54,8 @@ export function parseMeetingRow(value) {
         updatedAtMs: requireInteger(row.updated_at_ms, "updated_at_ms"),
         recordingStartedAtMs: nullableInteger(row.recording_started_at_ms, "recording_started_at_ms"),
         recordingEndedAtMs: nullableInteger(row.recording_ended_at_ms, "recording_ended_at_ms"),
+        pausedMs: nullableInteger(row.paused_ms, "paused_ms"),
+        audioDeletedAtMs: nullableInteger(row.audio_deleted_at_ms, "audio_deleted_at_ms"),
     };
 }
 export function parseSegmentRow(value) {

@@ -15,14 +15,27 @@ function assertRange(start, end, frameCount) {
         start < 0 || end < start || end > frameCount || end - start > MAX_PCM_RANGE_FRAMES)
         invalid("Recording timeline PCM range is invalid");
 }
+function positionKey(chunk) {
+    return `${chunk.id}:${chunk.startFrame}:${chunk.endFrame}`;
+}
 export class RecordingTimelineReader {
     timeline;
     readChunk;
+    /**
+     * Frame positions already handed to a consumer. Compaction moves later
+     * chunks backwards after a pause, so "new chunk before the watermark" is no
+     * longer a corruption signal on its own; reusing a frame range that was
+     * already read is. Known chunks are remembered with their position so a
+     * chunk can be moved exactly once and never twice.
+     */
+    placed = new Set();
     closed = false;
     reading = false;
     constructor(timeline, readChunk) {
         this.timeline = timeline;
         this.readChunk = readChunk;
+        for (const chunk of timeline.chunks)
+            this.placed.add(positionKey(chunk));
     }
     get metadata() {
         const frameCount = this.timeline.frameCount;
@@ -47,10 +60,24 @@ export class RecordingTimelineReader {
         if (timeline.frameCount < this.timeline.frameCount)
             invalid("Recording timeline became shorter");
         const known = new Set(this.timeline.chunks.map((chunk) => chunk.id));
-        if (timeline.chunks.some((chunk) => !known.has(chunk.id) && chunk.startFrame < immutableThroughFrame)) {
-            invalid("Recording timeline history changed");
+        for (const chunk of timeline.chunks) {
+            if (this.placed.has(positionKey(chunk)))
+                continue;
+            if (known.has(chunk.id) && chunk.endFrame <= immutableThroughFrame) {
+                // A chunk that was already final cannot lose or gain audio; only the
+                // space before it may disappear.
+                const previous = this.timeline.chunks.find((value) => value.id === chunk.id);
+                if (chunk.frameCount !== previous.frameCount) {
+                    invalid("Recording timeline history changed");
+                }
+            }
+            else if (chunk.startFrame < immutableThroughFrame) {
+                invalid("Recording timeline history changed");
+            }
         }
         this.timeline = timeline;
+        for (const chunk of timeline.chunks)
+            this.placed.add(positionKey(chunk));
     }
     async close() {
         this.closed = true;

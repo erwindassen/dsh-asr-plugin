@@ -206,6 +206,34 @@ class FileManagedAudioStore {
             throw storageFailure("Managed audio work could not be cleaned", error);
         }
     }
+    async inspect(meetingId, options = {}) {
+        const paths = managedPaths(this.dataRoot, meetingId, "wav");
+        const nothing = join(this.dataRoot, "work", ".inspect-none");
+        const [meetingBytes, workBytes] = await Promise.all([
+            managedTreeBytes(paths.meetingDirectory, nothing),
+            managedTreeBytes(paths.workDirectory, nothing),
+        ]).catch((error) => {
+            throw storageFailure("Managed audio could not be inspected", error);
+        });
+        const present = meetingBytes > 0;
+        return {
+            present,
+            sizeBytes: meetingBytes + workBytes,
+            removable: present && options.active !== true,
+        };
+    }
+    async removeAudio(meetingId) {
+        const paths = managedPaths(this.dataRoot, meetingId, "wav");
+        try {
+            const freedBytes = await managedTreeBytes(paths.meetingDirectory, paths.workDirectory);
+            await rm(paths.meetingDirectory, { force: true, recursive: true });
+            await rm(paths.workDirectory, { force: true, recursive: true });
+            return { freedBytes };
+        }
+        catch (error) {
+            throw storageFailure("Managed meeting audio could not be deleted", error);
+        }
+    }
     async deleteMeeting(meetingId) {
         const paths = managedPaths(this.dataRoot, meetingId, "wav");
         try {

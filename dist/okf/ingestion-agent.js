@@ -1,12 +1,18 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { OkfError } from "./contracts.js";
+import { startProgressDeadline, } from "../worker/progress-deadline.js";
 /** Prompt asset shared with the `okf` skill conventions. */
 const INGEST_INSTRUCTION_URL = new URL("../../assets/prompts/okf-ingest.md", import.meta.url);
 /** Skill the child agent must load before it writes any page. */
 export const OKF_INGEST_SKILL_NAME = "okf";
-/** Upper bound for one meeting ingestion; the host may shorten it. */
-export const DEFAULT_OKF_AGENT_TIMEOUT_MS = 10 * 60 * 1000;
+/**
+ * Longest silence tolerated while one meeting is ingested; the host may shorten
+ * it. It is a stall window, not a ceiling: an ingestion that keeps making
+ * progress is never cut short, however long a large meeting takes.
+ */
+export const DEFAULT_OKF_AGENT_STALL_TIMEOUT_MS = 10 * 60 * 1000;
+/** @deprecated Use `DEFAULT_OKF_AGENT_STALL_TIMEOUT_MS`; the value is a stall window. */
+export const DEFAULT_OKF_AGENT_TIMEOUT_MS = DEFAULT_OKF_AGENT_STALL_TIMEOUT_MS;
 const CANCELLED_MESSAGE = "Open knowledge base ingestion was cancelled.";
 const TIMEOUT_MESSAGE = "Open knowledge base ingestion timed out.";
 const WRITER_FAILED_MESSAGE = "The Open knowledge base writer failed.";
@@ -19,20 +25,6 @@ function failed(message) {
 }
 function isAborted(signal) {
     return signal !== undefined && signal.aborted;
-}
-/**
- * Explain why the child agent could not be created.
- *
- * The agent factory fails for reasons the user can act on (an unknown model
- * route, a session backend refusing the id, a missing workspace), and the
- * fixed sentence we used to report hid all of them behind "could not start".
- * The cause is folded to one line with the bundle path removed.
- */
-function startFailure(error, directory) {
-    const name = error instanceof Error && error.name !== "" ? error.name : "Error";
-    const detail = error instanceof Error ? error.message : String(error);
-    const folded = detail.split(directory).join("<bundle>");
-    return `${WRITER_START_FAILED_MESSAGE} ${name}: ${singleLine(folded, 300)}`;
 }
 function singleLine(value, limit = 200) {
     const line = value.replace(/\s+/gu, " ").trim();
@@ -101,7 +93,7 @@ async function buildInstruction(request) {
     const prompt = await readFile(fileURLToPath(INGEST_INSTRUCTION_URL), "utf8");
     return `${prompt.trim()}\n\n${taskBlock(request)}\n`;
 }
-function waitForIdle(idle, signal) {
+function waitForIdle(idle, signal, deadline) {
     if (signal.aborted)
         return Promise.resolve("aborted");
     let detach = () => { };
@@ -111,7 +103,48 @@ function waitForIdle(idle, signal) {
         detach = () => signal.removeEventListener("abort", onAbort);
     });
     const settled = idle.then(() => "idle", () => "failed");
-    return Promise.race([settled, aborted]).finally(detach);
+    // Only a *fired* window is an outcome; a cancelled deadline means the leg is
+    // being torn down, so this race stays undecided and the caller decides.
+    const stalled = deadline.fired().then((fired) => (fired ? "stalled" : new Promise(() => { })));
+    return Promise.race([settled, aborted, stalled]).finally(detach);
+}
+/**
+ * Re-arms the stall window on each child progress event. The loop ends when the
+ * child settles, the leg ends, or the window fires, so no listener outlives it.
+ */
+function pumpProgress(handle, deadline, settled, signal) {
+    const progress = handle.whenProgress;
+    if (progress === undefined || signal.aborted)
+        return Promise.resolve();
+    const stop = () => new Promise((resolve) => {
+        if (signal.aborted) {
+            resolve("end");
+            return;
+        }
+        const done = () => {
+            signal.removeEventListener("abort", done);
+            resolve("end");
+        };
+        signal.addEventListener("abort", done, { once: true });
+        void settled.then(done, done);
+        void deadline.fired().then(done, done);
+    });
+    return (async () => {
+        try {
+            while (true) {
+                const event = await Promise.race([
+                    progress.call(handle).then(() => "progress", () => "end"),
+                    stop(),
+                ]);
+                if (event === "end")
+                    return;
+                deadline.report();
+            }
+        }
+        catch {
+            // A failing progress probe is not progress; the stall window decides.
+        }
+    })();
 }
 function interrupt(handle) {
     try {
@@ -138,9 +171,10 @@ async function dispose(handle) {
  * drives the child and maps its outcome.
  */
 export function createOkfIngestionAgent(deps) {
-    const timeoutMs = deps.timeoutMs !== undefined && deps.timeoutMs > 0
-        ? deps.timeoutMs
-        : DEFAULT_OKF_AGENT_TIMEOUT_MS;
+    const configured = deps.stallTimeoutMs ?? deps.timeoutMs;
+    const stallTimeoutMs = configured !== undefined && configured > 0
+        ? configured
+        : DEFAULT_OKF_AGENT_STALL_TIMEOUT_MS;
     return {
         async ingest(request) {
             if (isAborted(request.signal))
@@ -167,11 +201,15 @@ export function createOkfIngestionAgent(deps) {
                 return failed(CANCELLED_MESSAGE);
             const controller = new AbortController();
             let timedOut = false;
-            const timer = setTimeout(() => {
+            const deadline = startProgressDeadline(stallTimeoutMs, {
+                now: () => performance.now(),
+            });
+            void deadline.fired().then((stalled) => {
+                if (!stalled)
+                    return;
                 timedOut = true;
                 controller.abort();
-            }, timeoutMs);
-            timer.unref();
+            });
             const onAbort = () => controller.abort();
             request.signal?.addEventListener("abort", onAbort, { once: true });
             let handle;
@@ -181,23 +219,26 @@ export function createOkfIngestionAgent(deps) {
                         sessionId: deps.sessionId(),
                         meta: { cwd: request.directory, origin: "subagent" },
                         signal: controller.signal,
-                    }, { meetingId: request.meeting.meetingId, directory: request.directory });
+                    });
                 }
-                catch (error) {
-                    // A typed refusal (no model route, no folder) keeps its code so the
-                    // panel can name the problem instead of "could not start".
-                    if (error instanceof OkfError)
-                        throw error;
+                catch {
                     return failed(timedOut
                         ? TIMEOUT_MESSAGE
-                        : controller.signal.aborted ? CANCELLED_MESSAGE : startFailure(error, request.directory));
+                        : controller.signal.aborted ? CANCELLED_MESSAGE : WRITER_START_FAILED_MESSAGE);
                 }
                 if (controller.signal.aborted) {
                     return failed(timedOut ? TIMEOUT_MESSAGE : CANCELLED_MESSAGE);
                 }
                 handle.followup(instruction);
-                const outcome = await waitForIdle(handle.whenIdle(), controller.signal);
-                if (outcome === "aborted" || controller.signal.aborted) {
+                deadline.report();
+                const idle = handle.whenIdle();
+                // Re-arms the stall window on child progress; never outlives the leg.
+                const pumping = pumpProgress(handle, deadline, idle, controller.signal);
+                const outcome = await waitForIdle(idle, controller.signal, deadline);
+                // The pump observes the same deadline/settlement promises, so it settles
+                // once the idle outcome does; await it to leave nothing running.
+                await pumping;
+                if (outcome === "aborted" || outcome === "stalled" || controller.signal.aborted) {
                     interrupt(handle);
                     return failed(timedOut ? TIMEOUT_MESSAGE : CANCELLED_MESSAGE);
                 }
@@ -205,17 +246,13 @@ export function createOkfIngestionAgent(deps) {
                     return failed(WRITER_FAILED_MESSAGE);
                 return { kind: "ingested" };
             }
-            catch (error) {
-                // Typed refusals travel to the caller so the panel can name the cause;
-                // anything else is an unidentified writer failure and must leak nothing.
-                if (error instanceof OkfError)
-                    throw error;
+            catch {
                 return failed(timedOut
                     ? TIMEOUT_MESSAGE
                     : controller.signal.aborted ? CANCELLED_MESSAGE : WRITER_FAILED_MESSAGE);
             }
             finally {
-                clearTimeout(timer);
+                deadline.cancel();
                 request.signal?.removeEventListener("abort", onAbort);
                 if (handle !== undefined)
                     await dispose(handle);

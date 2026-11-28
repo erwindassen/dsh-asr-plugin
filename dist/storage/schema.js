@@ -1,4 +1,16 @@
-export const SCHEMA_VERSION = 6;
+import { MAX_AUDIO_DURATION_MS } from "../audio/audio-limits.js";
+export const SCHEMA_VERSION = 9;
+/**
+ * `duration_ms` is stored as a single bounded read, never as a meeting-length
+ * ceiling: the bound is the shared `MAX_AUDIO_DURATION_MS` window. The captured
+ * audio is the authority on how long a meeting is, and it can run a millisecond
+ * past the wall clock that timed the recording (or measure nothing at all when
+ * capture stopped immediately). The bound therefore only has to be a wide sanity
+ * range; the schema must never cost a user a finished recording.
+ */
+const DURATION_CHECK_SQL = `duration_ms BETWEEN 0 AND ${MAX_AUDIO_DURATION_MS}`;
+/** The v1 bound, kept verbatim so historical migrations stay reproducible. */
+const V1_DURATION_CHECK_SQL = "duration_ms BETWEEN 0 AND 14400000";
 const MEETINGS_V2_TEMPLATE = `
 CREATE TABLE __MEETINGS_TABLE__ (
   meeting_id          TEXT PRIMARY KEY,
@@ -21,7 +33,7 @@ CREATE TABLE __MEETINGS_TABLE__ (
                       ),
   duration_ms         INTEGER
                       CHECK (duration_ms IS NULL OR
-                             duration_ms BETWEEN 0 AND 14400000),
+                             __DURATION_CHECK__),
 
   status              TEXT NOT NULL
                       CHECK (status IN (
@@ -143,9 +155,10 @@ CREATE TRIGGER segments_au AFTER UPDATE ON segments BEGIN
   INSERT INTO segments_fts(rowid, text) VALUES (new.segment_pk, new.text);
 END;
 `;
-function meetingsTableSql(tableName, includeRecordingTimes = false) {
+function meetingsTableSql(tableName, includeRecordingTimes = false, durationCheck = DURATION_CHECK_SQL) {
     return MEETINGS_V2_TEMPLATE
         .replace("__MEETINGS_TABLE__", tableName)
+        .replace("__DURATION_CHECK__", durationCheck)
         .replace("__RECORDING_TIME_COLUMNS__", includeRecordingTimes ? RECORDING_TIME_COLUMNS_SQL : "");
 }
 export const SCHEMA_V2_SQL = `
@@ -161,7 +174,7 @@ ${TRANSCRIPT_SCHEMA_SQL}
 PRAGMA user_version = 3;
 `;
 export const MIGRATE_SCHEMA_V1_TO_V2_SQL = `
-${meetingsTableSql("meetings_v2")}
+${meetingsTableSql("meetings_v2", false, V1_DURATION_CHECK_SQL)}
 
 INSERT INTO meetings_v2 (
   meeting_id, origin, title, source_name, source_format, source_size_bytes,
@@ -254,4 +267,76 @@ ${SPEAKER_NAMES_SCHEMA_SQL}
 PRAGMA user_version = 6;
 `;
 export const SCHEMA_V6_SQL = `${SCHEMA_V5_SQL}${MIGRATE_SCHEMA_V5_TO_V6_SQL}`;
+/**
+ * The `meetings` columns that the v2 table body declares, in v6 order. The
+ * `run_identity` / `transcript_identity` columns arrive later by `ALTER TABLE`
+ * (v4) and are carried across by the migration below.
+ */
+const MEETINGS_BODY_COLUMN_LIST_SQL = `
+  meeting_id, origin, title, source_name, source_format, source_size_bytes,
+  source_sha256, duration_ms, status, committed_status, transcript_version,
+  result_reason, engine_fingerprint, active_run_id, run_kind, error_code,
+  error_stage, created_at_ms, updated_at_ms,
+  recording_started_at_ms, recording_ended_at_ms`;
+/**
+ * Widens the `duration_ms` bound with one table rebuild. Columns, indexes and
+ * rows survive; only the CHECK that encoded the old four-hour ceiling changes.
+ */
+export const MIGRATE_SCHEMA_V6_TO_V7_SQL = `
+${meetingsTableSql("meetings_v7", true)}${MIGRATE_SCHEMA_V3_TO_V4_SQL.replace(/ALTER TABLE meetings /g, "ALTER TABLE meetings_v7 ")
+    .replace("PRAGMA user_version = 4;", "")}
+INSERT INTO meetings_v7 (${MEETINGS_BODY_COLUMN_LIST_SQL}, run_identity, transcript_identity)
+SELECT ${MEETINGS_BODY_COLUMN_LIST_SQL}, run_identity, transcript_identity
+FROM meetings;
+
+DROP TABLE meetings;
+ALTER TABLE meetings_v7 RENAME TO meetings;
+
+${MEETING_INDEXES_V2_SQL}
+PRAGMA user_version = 7;
+`;
+export const SCHEMA_V7_SQL = `${SCHEMA_V6_SQL}${MIGRATE_SCHEMA_V6_TO_V7_SQL}`;
+/**
+ * Total time a recording spent paused. The stored recording span is captured
+ * time, so the paused total is what explains the wall time the meeting did not
+ * use; it is bounded by the maximum recording duration, not by the span,
+ * because a pause long enough to exceed the span is still a real pause.
+ */
+export const MIGRATE_SCHEMA_V7_TO_V8_SQL = `
+ALTER TABLE meetings ADD COLUMN paused_ms INTEGER
+  CHECK (
+    paused_ms IS NULL OR
+    (origin = 'recording' AND recording_started_at_ms IS NOT NULL AND
+     paused_ms BETWEEN 0 AND ${MAX_AUDIO_DURATION_MS})
+  );
+PRAGMA user_version = 8;
+`;
+/**
+ * A fresh database runs the same tail migrations a stored one does, so the
+ * `paused_ms` column is added exactly once, by MIGRATE_SCHEMA_V7_TO_V8_SQL,
+ * and a V7 table never has to be rebuilt.
+ */
+export const SCHEMA_V8_SQL = `${SCHEMA_V7_SQL}${MIGRATE_SCHEMA_V7_TO_V8_SQL}`;
+const AUDIO_DELETED_AT_COLUMN_SQL = `
+ALTER TABLE meetings ADD COLUMN audio_deleted_at_ms INTEGER
+  CHECK (
+    audio_deleted_at_ms IS NULL OR
+    (audio_deleted_at_ms > 0 AND audio_deleted_at_ms >= created_at_ms)
+  )
+`;
+/**
+ * Recording the removal of managed audio is a fact the rows must keep telling
+ * after the bytes are gone: without it a retranscription would fail with a
+ * generic storage error, and a panel could not distinguish "never had audio"
+ * from "audio was deleted on purpose".
+ */
+export const MIGRATE_SCHEMA_V8_TO_V9_SQL = `
+${AUDIO_DELETED_AT_COLUMN_SQL};
+PRAGMA user_version = 9;
+`;
+/**
+ * Fresh install from the last shipped schema: every later step runs in order,
+ * so a new database and a migrating one end on the identical table.
+ */
+export const SCHEMA_V9_SQL = `${SCHEMA_V6_SQL}${MIGRATE_SCHEMA_V6_TO_V7_SQL}${MIGRATE_SCHEMA_V7_TO_V8_SQL}${MIGRATE_SCHEMA_V8_TO_V9_SQL}`;
 //# sourceMappingURL=schema.js.map

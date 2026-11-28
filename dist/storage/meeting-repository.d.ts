@@ -1,4 +1,4 @@
-import type { BeginDeletionInput, BeginDeletionResult, BeginRecordingFinalizationInput, BeginRetranscriptionInput, BeginRetranscriptionResult, CompleteDeletionInput, CommitTranscriptInput, CommitTranscriptResult, CommittedTranscriptSlice, CommittedTranscriptSnapshot, CreateImportInput, CreateRecordingInput, FinishRunInput, FinishRunResult, GetCommittedTranscriptSliceInput, GetMeetingPageInput, ListMeetingReferenceRecordsInput, MeetingPage, MeetingRecord, RecordDeletionFailureInput, RecordManagedSourceInput, RecordManagedSourceResult, RecordRecordingStartedInput, RecordRecoveredRecordingSourceInput, RecordRecordingRecoveryFailureInput, SearchMeetingsInput, SearchMeetingsPage } from "./types.js";
+import type { BeginDeletionInput, BeginDeletionResult, BeginRecordingFinalizationInput, BeginRetranscriptionInput, BeginRetranscriptionResult, CompleteDeletionInput, CommitTranscriptInput, CommitTranscriptResult, CommittedTranscriptSlice, CommittedTranscriptSnapshot, CreateImportInput, CreateRecordingInput, FinishRunInput, FinishRunResult, GetCommittedTranscriptSliceInput, GetMeetingPageInput, ListMeetingReferenceRecordsInput, MeetingPage, MeetingRecord, RecordAudioDeletionInput, RecordDeletionFailureInput, RecordManagedSourceInput, RecordManagedSourceResult, RecordRecordingStartedInput, RecordRecoveredRecordingSourceInput, RecordRecordingRecoveryFailureInput, SearchMeetingsInput, SearchMeetingsPage } from "./types.js";
 export interface MeetingRepository {
     beginDeletion(input: BeginDeletionInput): BeginDeletionResult;
     beginRecordingFinalization(input: BeginRecordingFinalizationInput): MeetingRecord;
@@ -15,7 +15,6 @@ export interface MeetingRepository {
     getCommittedTranscriptSnapshot(meetingId: string): CommittedTranscriptSnapshot;
     getMeetingPage(input: GetMeetingPageInput): MeetingPage;
     listMeetingReferenceRecords(input: ListMeetingReferenceRecordsInput): readonly MeetingRecord[];
-    listStoredMeetings(limit: number): readonly MeetingRecord[];
     listDeletingMeetings(): readonly MeetingRecord[];
     listRecordingsNeedingRecovery(): readonly MeetingRecord[];
     recordDeletionFailure(input: RecordDeletionFailureInput): MeetingRecord;
@@ -23,6 +22,8 @@ export interface MeetingRepository {
     recordRecoveredRecordingSource(input: RecordRecoveredRecordingSourceInput): MeetingRecord;
     recordRecordingRecoveryFailure(input: RecordRecordingRecoveryFailureInput): MeetingRecord;
     recordRecordingStarted(input: RecordRecordingStartedInput): MeetingRecord;
+    recordAudioDeletion(input: RecordAudioDeletionInput): MeetingRecord;
+    listAudioRemovalCandidates(limit: number): readonly MeetingRecord[];
     reconcileOrphanedRuns(nowMs: number): number;
     searchMeetings(input: SearchMeetingsInput): SearchMeetingsPage;
 }

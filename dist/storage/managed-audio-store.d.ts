@@ -18,10 +18,32 @@ export interface VerifiedAudioInput {
     close(): Promise<void>;
     persist(meetingId: string): Promise<ManagedSource>;
 }
+/** What the managed store holds for one meeting; never carries a path. */
+export interface ManagedAudioPresence {
+    readonly present: boolean;
+    readonly sizeBytes: number;
+    /** `true` only for stored audio that is still the source of its transcript. */
+    readonly removable: boolean;
+}
 export interface ManagedAudioStore {
     assertManagedSource(meetingId: string, sourceFormat: AudioSourceFormat, origin: MeetingOrigin): Promise<void>;
     cleanupAllWork(): Promise<void>;
     cleanupWork(meetingId: string): Promise<void>;
+    /**
+     * Size of the meeting's managed tree and whether its bytes still back a
+     * transcript. `removable` is false while nothing is stored or while a run
+     * still records into the tree, so a caller cannot free live audio.
+     */
+    inspect(meetingId: string, options?: {
+        readonly active?: boolean;
+    }): Promise<ManagedAudioPresence>;
+    /**
+     * Irreversible removal of the meeting's managed tree. The SQLite rows are
+     * untouched; recording that the audio is gone is the caller's transaction.
+     */
+    removeAudio(meetingId: string): Promise<{
+        readonly freedBytes: number;
+    }>;
     deleteMeeting(meetingId: string): Promise<{
         readonly freedBytes: number;
     }>;

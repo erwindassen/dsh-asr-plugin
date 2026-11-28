@@ -24,6 +24,11 @@ interface RecordingPanelProps {
     readonly rpc: ClientConnectionRpc;
     readonly settings?: ConfigForm<Record<string, unknown>>;
     readonly translate: Translate;
+    /**
+     * Receives the panel's latest snapshot. The host uses it to open DSH's right
+     * column when a recording starts; it never changes what the panel renders.
+     */
+    readonly onSnapshot?: (view: RecordingRpcView | null) => void;
 }
 export interface SpeakerAttributionFailure {
     readonly action: "load" | "save";

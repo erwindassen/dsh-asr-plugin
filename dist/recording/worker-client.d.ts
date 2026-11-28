@@ -25,7 +25,12 @@ export interface RecordingWorkerClientOptions {
     readonly spawner: WorkerSpawner;
     readonly launch: WorkerLaunchSpec;
     readonly readyTimeoutMs: number;
-    readonly finalizeDeadlineMs: number;
+    /**
+     * Longest silence tolerated while FINALIZE runs. Every revision or warning
+     * frame re-arms it, so a long meeting is bounded only by the absence of
+     * progress rather than by a fixed wall-clock ceiling.
+     */
+    readonly finalizeStallTimeoutMs: number;
     readonly terminationTimeoutMs: number;
 }
 export interface RecordingWorkerStartOptions {

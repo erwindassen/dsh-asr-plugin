@@ -1,6 +1,6 @@
 import type { RecordingSessionView } from "../recording/recording-session.js";
 import type { MeetingRecord } from "../storage/meeting-repository.js";
-export type MeetingReferencePhase = "starting" | "recording" | "finalizing" | "processing" | "completed" | "empty" | "partial" | "failed" | "cancelled";
+export type MeetingReferencePhase = "starting" | "recording" | "paused" | "finalizing" | "processing" | "completed" | "empty" | "partial" | "failed" | "cancelled";
 export interface MeetingReferenceCandidate {
     readonly meetingId: string;
     readonly label: string;

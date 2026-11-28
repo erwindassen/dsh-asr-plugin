@@ -1,8 +1,8 @@
 import { isAbsolute } from "node:path";
+import { MAX_AUDIO_DURATION_MS } from "../audio/audio-limits.js";
 import { MeetingRepositoryError } from "./errors.js";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MAX_SOURCE_BYTES = 500 * 1024 * 1024;
-const MAX_AUDIO_DURATION_MS = 14_400_000;
 const MAX_SEGMENTS = 20_000;
 const MAX_TEXT_LENGTH = 20_000;
 const MAX_TOTAL_TEXT_WIRE_BYTES = 24 * 1024 * 1024;
@@ -68,6 +68,11 @@ export function validateBeginRecordingFinalization(input) {
     }
     validateNow(input.recordingEndedAtMs);
     validateNow(input.nowMs);
+    if (input.pausedMs !== undefined &&
+        (!Number.isSafeInteger(input.pausedMs) || input.pausedMs < 0 ||
+            input.pausedMs > MAX_AUDIO_DURATION_MS)) {
+        invalidInput("Recording pause total is invalid");
+    }
 }
 export function validateRecordManagedSource(input) {
     validateIds(input.meetingId, input.runId);
@@ -253,5 +258,10 @@ export function validateFinishOkfIngestion(input) {
     if (input.errorCode !== undefined || input.errorMessage !== undefined) {
         invalidInput("Succeeded OKF ingestion cannot carry error details");
     }
+}
+export function validateRecordAudioDeletion(input) {
+    if (!UUID_PATTERN.test(input.meetingId))
+        invalidInput("Meeting id is invalid");
+    validateNow(input.nowMs);
 }
 //# sourceMappingURL=validation.js.map

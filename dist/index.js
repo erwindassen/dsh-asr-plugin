@@ -1,11 +1,14 @@
 import { ModelDownloadController } from "./assets/model-download-controller.js";
 import { readModelSettings } from "./assets/model-settings.js";
 import { chmod, mkdir } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dshHomePath, expandHomePath } from "@deepseek-ai/dsh-home-paths";
 import z from "@deepseek-ai/schemastery";
 import { MeetingApplication, } from "./application/meeting-application.js";
+import { createStoredMeetingPanel } from "./application/stored-meeting-panel.js";
+import { createStoredMeetingSync } from "./application/stored-meeting-sync.js";
 import { resolveConfiguredRuntimeAssets, resolveRuntimeAssets } from "./assets/runtime-assets.js";
 import { fingerprintAssetManifest } from "./assets/verify-assets.js";
 import { createDshRecordingHelperSignatureInspector } from "./assets/recording-helper-signature.js";
@@ -14,24 +17,28 @@ import { createProductRecordingFactories } from "./recording/product-factories.j
 import { RecordingModelWorker } from "./recording/model-worker.js";
 import { registerRecordingHostRpc } from "./recording/host-rpc.js";
 import { createMacDirectoryPicker } from "./transcripts/directory-picker.js";
+import { createMacSaveFilePicker } from "./transcripts/save-file-picker.js";
 import { createTranscriptExportControl } from "./transcripts/transcript-export-control.js";
 import { installOkfHost } from "./host/okf-host.js";
-import { createStoredMeetingPanel } from "./application/stored-meeting-panel.js";
-import { createStoredMeetingSync } from "./application/stored-meeting-sync.js";
-import { panelIngestion } from "./okf/panel-ingestion.js";
 import { admittingThrough, recordingHttpConnection } from "./recording/http-connection.js";
 import { acquireDataRootLease } from "./storage/data-root-lease.js";
+import { openMeetingDatabase } from "./storage/database.js";
 import { openManagedAudioStore } from "./storage/managed-audio-store.js";
 import { openMeetingRepository, } from "./storage/meeting-repository.js";
 import { registerMeetingTools } from "./tools/meeting-tools.js";
-import { registerOkfTools } from "./tools/okf-tools.js";
 import { createDshWorkerSpawner } from "./worker/dsh-spawner.js";
 import { createPackagedWorkerLaunch } from "./worker/launch.js";
-import { WORKER_READY_TIMEOUT_MS, WORKER_TERMINATION_GRACE_MS, WORKER_TERMINATION_TIMEOUT_MS, workerRunDeadlineMs, } from "./worker/timeouts.js";
+import { WORKER_READY_TIMEOUT_MS, WORKER_TERMINATION_GRACE_MS, WORKER_RUN_STALL_TIMEOUT_MS, WORKER_TERMINATION_TIMEOUT_MS, } from "./worker/timeouts.js";
 import { WorkerClient } from "./worker/worker-client.js";
 export const name = "dsh-asr";
 export const inject = ["tools", "jobs", "subprocess"];
 const DEFAULT_DATA_DIRECTORY = dshHomePath("dsh-asr-plugin");
+/**
+ * Bundle root inside the plugin data directory. The bundle is a normal OKF
+ * directory that survives plugin updates; pointing `okf_directory` elsewhere
+ * still works, and clearing it is the way to switch ingestion off.
+ */
+const DEFAULT_OKF_DIRECTORY = join(DEFAULT_DATA_DIRECTORY, "okf");
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const MANIFEST_PATH = fileURLToPath(new URL("./assets/manifest.json", import.meta.url));
 export const Config = z.object({
@@ -43,12 +50,10 @@ export const Config = z.object({
     hf_proxy_url: z.string().default("").volatile(),
     hf_proxy_kind: z.union(["mirror", "http"]).volatile(),
     data_dir: z.string().default(DEFAULT_DATA_DIRECTORY),
-    transcript_directory: z.string().default("").volatile()
-        .description("Default folder for exported transcripts; empty asks on export"),
-    okf_directory: z.string().default("").volatile()
-        .description("Folder holding the Open knowledge base bundle; empty disables ingestion"),
+    okf_directory: z.string().default(DEFAULT_OKF_DIRECTORY).volatile()
+        .description("Open knowledge base bundle; defaults inside the plugin data directory"),
     okf_ingest: z.boolean().default(true).volatile()
-        .description("Legacy setting; ingestion now starts from the recording panel or /asr-ingest"),
+        .description("Summarise each committed transcript into the Open knowledge base automatically"),
     mic_device_uid: z.string().default("").volatile()
         .description("Microphone device UID; empty follows the macOS default input"),
     system_device_uid: z.string().default("").volatile()
@@ -88,7 +93,12 @@ async function disposeHost(lifetime) {
             await lifetime.models?.dispose();
         }
         finally {
-            await lifetime.lease[Symbol.asyncDispose]();
+            try {
+                lifetime.storedDatabase?.close();
+            }
+            finally {
+                await lifetime.lease[Symbol.asyncDispose]();
+            }
         }
     }
 }
@@ -126,7 +136,7 @@ function createWorkerRunner(context, kind, fingerprint, paths, runtimeAssets, mo
                     graceMs: WORKER_TERMINATION_GRACE_MS,
                 }),
                 readyTimeoutMs: WORKER_READY_TIMEOUT_MS,
-                runDeadlineMs: workerRunDeadlineMs(run.payload.duration_ms),
+                runStallTimeoutMs: WORKER_RUN_STALL_TIMEOUT_MS,
                 terminationTimeoutMs: WORKER_TERMINATION_TIMEOUT_MS,
             });
             return worker.run(run, options);
@@ -172,6 +182,7 @@ export async function apply(context, config) {
     const lifetime = {
         downloads: undefined,
         okf: undefined,
+        storedDatabase: undefined,
         models: undefined,
         application: undefined,
         lease: await acquireDataRootLease(paths.dataRoot),
@@ -189,8 +200,10 @@ export async function apply(context, config) {
         lifetime.repository = stored;
         const okfSettings = () => {
             const current = effectiveConfig(context);
+            // A profile that never set a value keeps the schema default; an explicitly
+            // blank value stays blank, which switches ingestion off on purpose.
             return {
-                directory: readVolatile(current.okf_directory) ?? "",
+                directory: (readVolatile(current.okf_directory) ?? DEFAULT_OKF_DIRECTORY).trim(),
                 ingest: readVolatile(current.okf_ingest) ?? true,
             };
         };
@@ -256,7 +269,6 @@ export async function apply(context, config) {
                 };
             },
         });
-        registerOkfTools(context, { pages: okf.pages });
         const downloads = new ModelDownloadController({ dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT,
             jobs: context.jobs, transport: context.subprocess, settings: () => {
                 const current = effectiveConfig(context);
@@ -269,40 +281,37 @@ export async function apply(context, config) {
         lifetime.downloads = downloads;
         const directoryPicker = createMacDirectoryPicker({ subprocess: context.subprocess });
         const transcripts = createTranscriptExportControl({
-            directory: () => readVolatile(effectiveConfig(context).transcript_directory) ?? "",
             meeting: application,
-            picker: directoryPicker,
-            pickerPrompt: () => "Choose a folder for exported transcripts",
+            picker: createMacSaveFilePicker({ subprocess: context.subprocess }),
+            pickerPrompt: () => "Save the transcript",
+            defaultDirectory: () => join(homedir(), "Documents"),
         });
         const chooseOkfDirectory = (signal) => directoryPicker.choose({
             prompt: "Choose a folder for the Open knowledge base",
             ...(signal === undefined ? {} : { signal }),
         });
+        // The stored-meeting panel reads the same live handles the RPC layer uses, so
+        // a row never reports audio or a run that the application disagrees with.
+        // Audio presence is measured from the managed store on every call: the
+        // database records only that a meeting lost its audio, never a path.
+        const storedDatabase = openMeetingDatabase(paths.databasePath);
+        lifetime.storedDatabase = storedDatabase;
+        const storedMeetings = createStoredMeetingPanel({
+            database: () => storedDatabase,
+            audio: (meetingId, options) => application.storedMeetingAudio(meetingId, options.active),
+            activeJobIdFor: meeting => application.activeJobIdFor(meeting),
+        });
+        const storedMeetingSync = createStoredMeetingSync({
+            database: () => storedDatabase,
+            bundle: () => {
+                const directory = okfSettings().directory;
+                return { directory: directory === "" ? null : directory, hasArtifact: async () => true };
+            },
+        });
         // DSH 0.2.3 resolves the credential verifier through the fiber that calls
         // `connection.admit`, so the call has to come from a context that injected
         // `connection.authentication`. 0.2.2 has no such service, never runs the
         // nested inject, and keeps admitting through the connection it always used.
-        const ingestion = lifetime.okf === undefined ? undefined : panelIngestion(lifetime.okf.service);
-        const panelPorts = lifetime.okf === undefined || ingestion === undefined ? undefined : {
-            meetings: createStoredMeetingPanel({
-                meetings: repository,
-                ingestion: lifetime.okf.attempts,
-                speakerNames: lifetime.okf.speakerNames,
-            }),
-            ingestion,
-            // The folder is what the user can see, so Syncing it removes the stored
-            // meetings it does not hold — the same deletion the delete tool performs.
-            sync: async (apply) => {
-                const reconciliation = createStoredMeetingSync({
-                    repository,
-                    remove: async (meetingId, expectedVersion) => {
-                        await application.deleteMeeting({ meetingId, expectedVersion });
-                    },
-                    directory: () => okfSettings().directory,
-                });
-                return apply ? reconciliation.run() : reconciliation.preview();
-            },
-        };
         let authenticated;
         context.inject(["connection", "connection.authentication"], (authContext) => {
             authenticated = authContext;
@@ -312,7 +321,7 @@ export async function apply(context, config) {
         context.inject(["connection", "webServer"], (webContext) => {
             const connection = recordingHttpConnection(admittingThrough(() => authenticated?.connection, webContext.connection), webContext.get("webServer"));
             webContext.jobs.attachController("dsh-asr-recording-web");
-            const removeRpc = registerRecordingHostRpc(connection, application, signal => readModelSettings({ dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, engine: selectedEngine(context), signal }), downloads, recording.permissions, signal => application.prepareRecording(signal), transcripts, recording.devices, chooseOkfDirectory, lifetime.okf?.speakerNames, panelPorts);
+            const removeRpc = registerRecordingHostRpc(connection, application, signal => readModelSettings({ dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, engine: selectedEngine(context), signal }), downloads, recording.permissions, signal => application.prepareRecording(signal), transcripts, recording.devices, chooseOkfDirectory, lifetime.okf?.speakerNames, { panel: storedMeetings, sync: storedMeetingSync });
             webContext.effect(() => removeRpc, "dsh-asr: recording client RPC");
         });
     }
