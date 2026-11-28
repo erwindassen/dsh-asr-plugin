@@ -272,6 +272,78 @@ static void TestInvalidOnlineChunkKeepsHealthyTrackRunning(NSString *binaryRoot)
   [NSFileManager.defaultManager removeItemAtPath:root.stringByDeletingLastPathComponent error:nil];
 }
 
+static NSTask *StartSessionWithClockOrigin(NSString *root, NSString *binaryRoot,
+                                            NSString *clockOrigin) {
+  NSTask *task = [[NSTask alloc] init];
+  task.executableURL = [NSURL fileURLWithPath:NSProcessInfo.processInfo.arguments[0]];
+  task.arguments = @[@"__session_child", root, binaryRoot];
+  NSMutableDictionary *environment = [NSProcessInfo.processInfo.environment mutableCopy];
+  environment[@"RH_FAKE_CLOCK_ORIGIN"] = clockOrigin;
+  task.environment = environment;
+  NSError *error = nil;
+  Require([task launchAndReturnError:&error], error.localizedDescription ?: @"session must start");
+  return task;
+}
+
+static NSArray<NSNumber *> *ChunkStarts(NSString *root, NSString *track) {
+  NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
+  for (NSDictionary *event in Events(root)) {
+    if (![event[@"type"] isEqualToString:@"chunk_closed"]) continue;
+    if (![event[@"track"] isEqualToString:track]) continue;
+    [starts addObject:event[@"start_us"]];
+  }
+  return starts;
+}
+
+/**
+ * A pause stops both tracks, and the resumed children restart their clocks at
+ * zero. Every chunk must stay on the meeting timeline: the first track to
+ * publish fixes the origin, and nothing may start before it.
+ */
+static void TestPauseResumeKeepsOneTimeline(NSString *binaryRoot) {
+  NSString *root = MeetingRoot();
+  // Both children start their clocks in the same second, as two captures of one
+  // meeting would.
+  NSTask *helper = StartSessionWithClockOrigin(root, binaryRoot, @"1000");
+  Require(WaitForEvent(root, @"helper_ready", nil, 3) != nil, @"helper must become ready");
+  Require(WaitForTrackState(root, @"mic", @"on", 3) != nil, @"mic must start capturing");
+  Require(WaitForTrackState(root, @"system", @"on", 3) != nil, @"system must start capturing");
+
+  Command(root, 1, @"pause");
+  NSDictionary *paused = WaitForEvent(root, @"command_applied", @1, 5);
+  Require(paused != nil, @"pause must be acknowledged");
+  Require([paused[@"result"] isEqualToString:@"ok"], @"pause must succeed");
+  Require([paused[@"tracks"][@"mic"][@"state"] isEqualToString:@"off"],
+          @"pause must stop the microphone");
+  Require([paused[@"tracks"][@"system"][@"state"] isEqualToString:@"off"],
+          @"pause must stop system audio");
+  Require(WaitForEvent(root, @"helper_stopped", nil, 0.2) == nil,
+          @"pause must keep the session alive");
+
+  Command(root, 2, @"resume");
+  NSDictionary *resumed = WaitForEvent(root, @"command_applied", @2, 5);
+  Require([resumed[@"result"] isEqualToString:@"ok"], @"resume must succeed");
+  Require(WaitForTrackState(root, @"mic", @"on", 5) != nil, @"mic must capture again");
+  Require(WaitForTrackState(root, @"system", @"on", 5) != nil, @"system must capture again");
+
+  Command(root, 3, @"stop");
+  Require(WaitForEvent(root, @"helper_stopped", nil, 5) != nil,
+          @"stop must publish terminal event");
+  [helper waitUntilExit];
+  Require(helper.terminationStatus == 0, @"pause must not break the normal stop");
+
+  NSArray<NSNumber *> *starts = ChunkStarts(root, @"mic");
+  Require(starts.count >= 2, @"paused capture must publish audio before and after the pause");
+  long long origin = starts.firstObject.longLongValue;
+  Require(origin > 0, @"the first chunk must fix a positive origin");
+  for (NSNumber *value in starts) {
+    Require(value.longLongValue >= origin,
+            @"resumed audio must never start before the meeting origin");
+  }
+  [NSFileManager.defaultManager removeItemAtPath:root.stringByDeletingLastPathComponent
+                                           error:nil];
+}
+
 int main(int argc, const char *argv[]) {
   @autoreleasepool {
     if (argc == 4 && strcmp(argv[1], "__session_child") == 0) {
@@ -286,6 +358,7 @@ int main(int argc, const char *argv[]) {
     TestSequenceGapFailsClosed(binaryRoot);
     TestStopTailFailureIsNotNormalStop(binaryRoot);
     TestInvalidOnlineChunkKeepsHealthyTrackRunning(binaryRoot);
+    TestPauseResumeKeepsOneTimeline(binaryRoot);
     puts("{\"session_tests\":\"passed\"}");
     return 0;
   }

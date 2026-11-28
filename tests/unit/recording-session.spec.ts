@@ -81,6 +81,16 @@ function helper(completion: Promise<void> = new Promise(() => undefined)): Recor
       else system = value;
       return { mic, system, captureEndUs: 5_000_000 };
     }),
+    pause: vi.fn(async () => {
+      mic = { requested: true, state: "off", errorCode: null };
+      system = { requested: true, state: "off", errorCode: null };
+      return { mic, system, captureEndUs: 5_000_000 };
+    }),
+    resume: vi.fn(async () => {
+      mic = { requested: true, state: "on", errorCode: null };
+      system = { requested: true, state: "on", errorCode: null };
+      return { mic, system, captureEndUs: 5_000_000 };
+    }),
     stop: vi.fn(async () => ({ mic, system, captureEndUs: 5_000_000 })),
     terminate: vi.fn(async () => undefined),
   };
@@ -384,4 +394,113 @@ it("terminates a helper that started before the Worker failed", async () => {
   await expect(session.started).rejects.toMatchObject({ code: "ENGINE_FAILURE" });
   await expect(session.hooks.done).resolves.toMatchObject({ status: "failed" });
   expect(helperSession.terminate).toHaveBeenCalledOnce();
+});
+
+it("freezes the recording clock while paused and resumes the same meeting", async () => {
+  let monotonicMs = 10;
+  const value = await fixture({ monotonicNow: () => monotonicMs });
+
+  monotonicMs = 10 + 4_000;
+  const paused = await value.session.pause();
+
+  expect(paused).toMatchObject({
+    phase: "paused",
+    recordingElapsedMs: 4_000,
+    pausedMs: 0,
+    transcriptVersion: null,
+  });
+  expect(value.helperSession.pause).toHaveBeenCalledOnce();
+  expect(value.repository.getMeeting(meetingId(1))).toMatchObject({
+    status: "recording",
+    transcriptVersion: 0,
+    recordingEndedAtMs: null,
+  });
+
+  // A minute of paused wall time must not become meeting time.
+  monotonicMs = 10 + 64_000;
+  expect(value.session.view()).toMatchObject({
+    phase: "paused",
+    recordingElapsedMs: 4_000,
+    pausedMs: 60_000,
+  });
+
+  const resumed = await value.session.resume();
+  expect(resumed).toMatchObject({
+    phase: "recording",
+    recordingElapsedMs: 4_000,
+    pausedMs: 60_000,
+  });
+
+  monotonicMs = 10 + 70_000;
+  expect(value.session.view().recordingElapsedMs).toBe(10_000);
+  expect(value.repository.getMeeting(meetingId(1))?.meetingId).toBe(meetingId(1));
+  expect(value.workerSession.terminate).not.toHaveBeenCalled();
+});
+
+it("stores captured duration, not wall time, as a paused meeting duration", async () => {
+  let monotonicMs = 10;
+  const value = await fixture({ monotonicNow: () => monotonicMs });
+
+  monotonicMs = 10 + 2_000;
+  await value.session.pause();
+  monotonicMs = 10 + 32_000;
+  await value.session.resume();
+  monotonicMs = 10 + 36_000;
+
+  const stopped = await value.session.stop();
+
+  expect(stopped).toMatchObject({
+    phase: "completed",
+    pausedMs: 30_000,
+    transcriptVersion: 1,
+  });
+  expect(stopped.recordingStartedAtMs).not.toBeNull();
+  expect(stopped.recordingEndedAtMs).toBe(
+    (stopped.recordingStartedAtMs ?? 0) + (stopped.recordingElapsedMs ?? 0),
+  );
+  expect(stopped.recordingElapsedMs).toBe(6_000);
+  const row = value.repository.getMeeting(meetingId(1));
+  expect(row).toMatchObject({ recordingStartedAtMs: 1_000, pausedMs: 30_000 });
+  // The stored span is captured time only: the 30 s pause is not meeting time.
+  expect(row?.recordingEndedAtMs).toBe(
+    (row?.recordingStartedAtMs ?? 0) + (stopped.recordingElapsedMs ?? 0),
+  );
+});
+
+it("stops a paused meeting without resuming capture", async () => {
+  const value = await fixture();
+
+  await value.session.pause();
+  const stopped = await value.session.stop();
+
+  expect(value.helperSession.resume).not.toHaveBeenCalled();
+  expect(stopped.phase).toBe("completed");
+  expect(stopped.pausedMs).toBeGreaterThanOrEqual(0);
+});
+
+it("rejects pause and resume outside their phases", async () => {
+  const value = await fixture();
+
+  await value.session.pause();
+  await expect(value.session.pause()).rejects.toMatchObject({
+    code: "INVALID_MEETING_STATE",
+  });
+  await value.session.resume();
+  await expect(value.session.resume()).rejects.toMatchObject({
+    code: "INVALID_MEETING_STATE",
+  });
+});
+
+it("keeps the helper failure path live while paused", async () => {
+  let failHelper!: () => void;
+  const helperSession = helper(new Promise<void>((_resolve, reject) => {
+    failHelper = () => reject(new Error("helper died"));
+  }));
+  const value = await fixture({ helperSession });
+
+  await value.session.pause();
+  failHelper();
+
+  await expect(value.session.hooks.done).resolves.toMatchObject({ status: "failed" });
+  expect(value.repository.getMeeting(meetingId(1))).toMatchObject({ status: "failed" });
 });

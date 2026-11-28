@@ -8,7 +8,9 @@ import {
   MIGRATE_SCHEMA_V3_TO_V4_SQL,
   MIGRATE_SCHEMA_V4_TO_V5_SQL,
   MIGRATE_SCHEMA_V5_TO_V6_SQL,
-  SCHEMA_V6_SQL,
+  MIGRATE_SCHEMA_V6_TO_V7_SQL,
+  MIGRATE_SCHEMA_V7_TO_V8_SQL,
+  SCHEMA_V8_SQL,
   SCHEMA_VERSION,
 } from "./schema.js";
 
@@ -62,10 +64,20 @@ function migrateV2ToV3(database: DatabaseSync): void {
   executeSchemaTransaction(database, MIGRATE_SCHEMA_V2_TO_V3_SQL);
 }
 
+function migrateV6ToV7(database: DatabaseSync): void {
+  verifyDatabase(database);
+  database.exec("PRAGMA foreign_keys = OFF");
+  try {
+    executeSchemaTransaction(database, MIGRATE_SCHEMA_V6_TO_V7_SQL);
+  } finally {
+    database.exec("PRAGMA foreign_keys = ON");
+  }
+}
+
 function initializeSchema(database: DatabaseSync): void {
   let version = userVersion(database);
   if (version === 0) {
-    executeSchemaTransaction(database, SCHEMA_V6_SQL);
+    executeSchemaTransaction(database, SCHEMA_V8_SQL);
     return;
   }
   if (version === 1) {
@@ -87,6 +99,14 @@ function initializeSchema(database: DatabaseSync): void {
   }
   if (version === 5) {
     executeSchemaTransaction(database, MIGRATE_SCHEMA_V5_TO_V6_SQL);
+    version = userVersion(database);
+  }
+  if (version === 6) {
+    migrateV6ToV7(database);
+    version = userVersion(database);
+  }
+  if (version === 7) {
+    executeSchemaTransaction(database, MIGRATE_SCHEMA_V7_TO_V8_SQL);
     version = userVersion(database);
   }
   if (version === SCHEMA_VERSION) return;

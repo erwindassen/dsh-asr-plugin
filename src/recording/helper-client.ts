@@ -204,6 +204,31 @@ class ActiveRecordingHelperSession implements RecordingHelperSession {
     });
   }
 
+  pause(): Promise<RecordingHelperSnapshot> {
+    return this.enqueue(async () => {
+      await this.issue("pause");
+      await this.waitFor(
+        () => this.mic.state === "off" && this.system.state === "off",
+        this.options.commandTimeoutMs,
+        "HELPER_COMMAND_TIMEOUT",
+      );
+      return this.snapshot();
+    });
+  }
+
+  resume(): Promise<RecordingHelperSnapshot> {
+    return this.enqueue(async () => {
+      await this.issue("resume");
+      await this.waitFor(
+        () => ["on", "failed"].includes(this.mic.state) &&
+          ["on", "failed"].includes(this.system.state),
+        this.options.commandTimeoutMs,
+        "HELPER_COMMAND_TIMEOUT",
+      );
+      return this.snapshot();
+    });
+  }
+
   stop(): Promise<RecordingHelperSnapshot> {
     return this.enqueue(async () => {
       if (!this.stopped) await this.issue("stop");

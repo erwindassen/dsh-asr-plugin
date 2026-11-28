@@ -98,6 +98,11 @@ export function validateBeginRecordingFinalization(
   }
   validateNow(input.recordingEndedAtMs);
   validateNow(input.nowMs);
+  if (input.pausedMs !== undefined &&
+    (!Number.isSafeInteger(input.pausedMs) || input.pausedMs < 0 ||
+      input.pausedMs > MAX_AUDIO_DURATION_MS)) {
+    invalidInput("Recording pause total is invalid");
+  }
 }
 
 export function validateRecordManagedSource(input: RecordManagedSourceInput): void {

@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 8;
 
 const MEETINGS_V2_TEMPLATE = `
 CREATE TABLE __MEETINGS_TABLE__ (
@@ -22,7 +22,9 @@ CREATE TABLE __MEETINGS_TABLE__ (
                       ),
   duration_ms         INTEGER
                       CHECK (duration_ms IS NULL OR
-                             duration_ms BETWEEN 0 AND 14400000),
+                             (duration_ms BETWEEN 0 AND 14400000 AND
+                              (origin = 'import' OR duration_ms <=
+                               recording_ended_at_ms - recording_started_at_ms))),
 
   status              TEXT NOT NULL
                       CHECK (status IN (
@@ -278,3 +280,58 @@ PRAGMA user_version = 6;
 `;
 
 export const SCHEMA_V6_SQL = `${SCHEMA_V5_SQL}${MIGRATE_SCHEMA_V5_TO_V6_SQL}`;
+
+/**
+ * Recording limits rebuild the meetings table so `duration_ms` keeps its own
+ * CHECK: captured time must stay inside one recording, and the span plus pause
+ * total must agree with the wall clock the recording actually covered.
+ */
+export const MIGRATE_SCHEMA_V6_TO_V7_SQL = `
+${meetingsTableSql("meetings_v2", true)}
+
+INSERT INTO meetings_v2 (
+  meeting_id, origin, title, source_name, source_format, source_size_bytes,
+  source_sha256, duration_ms, status, committed_status, transcript_version,
+  result_reason, engine_fingerprint, active_run_id, run_kind, error_code,
+  error_stage, created_at_ms, updated_at_ms, run_identity, transcript_identity,
+  recording_started_at_ms, recording_ended_at_ms
+)
+SELECT
+  meeting_id, origin, title, source_name, source_format, source_size_bytes,
+  source_sha256, duration_ms, status, committed_status, transcript_version,
+  result_reason, engine_fingerprint, active_run_id, run_kind, error_code,
+  error_stage, created_at_ms, updated_at_ms, run_identity, transcript_identity,
+  recording_started_at_ms, recording_ended_at_ms
+FROM meetings;
+
+DROP TABLE meetings;
+ALTER TABLE meetings_v2 RENAME TO meetings;
+
+${MEETING_INDEXES_V2_SQL}
+PRAGMA user_version = 7;
+`;
+
+export const SCHEMA_V7_SQL = `${SCHEMA_V6_SQL}${MIGRATE_SCHEMA_V6_TO_V7_SQL}`;
+
+/**
+ * Total time a recording spent paused. The stored recording span is captured
+ * time, so the paused total is what explains the wall time the meeting did not
+ * use; it is bounded by the maximum recording duration, not by the span,
+ * because a pause long enough to exceed the span is still a real pause.
+ */
+export const MIGRATE_SCHEMA_V7_TO_V8_SQL = `
+ALTER TABLE meetings ADD COLUMN paused_ms INTEGER
+  CHECK (
+    paused_ms IS NULL OR
+    (origin = 'recording' AND recording_started_at_ms IS NOT NULL AND
+     paused_ms BETWEEN 0 AND 14400000)
+  );
+PRAGMA user_version = 8;
+`;
+
+/**
+ * A fresh database runs the same tail migrations a stored one does, so the
+ * `paused_ms` column is added exactly once, by MIGRATE_SCHEMA_V7_TO_V8_SQL,
+ * and a V7 table never has to be rebuilt.
+ */
+export const SCHEMA_V8_SQL = `${SCHEMA_V7_SQL}${MIGRATE_SCHEMA_V7_TO_V8_SQL}`;

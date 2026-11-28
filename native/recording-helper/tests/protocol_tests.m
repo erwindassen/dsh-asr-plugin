@@ -30,6 +30,13 @@ static void TestCommandContract(void) {
   Require([code isEqualToString:@"COMMAND_SEQUENCE_INVALID"],
           @"jumped command must have stable error code");
 
+  for (NSString *action in @[@"pause", @"resume"]) {
+    NSData *control = JSON(@{@"schema_version": @1, @"command_id": @2, @"action": action});
+    Require(RHParseCommandData(control, 2, &command, &code) == RHCommandDispositionApply,
+            @"pause and resume must be valid control commands");
+    Require([command.action isEqualToString:action], @"control action must be preserved");
+  }
+
   NSData *unknown = JSON(@{
     @"schema_version": @1, @"command_id": @2, @"action": @"stop", @"extra": @1
   });

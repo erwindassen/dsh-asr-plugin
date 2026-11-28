@@ -40,6 +40,8 @@ export interface MeetingRecord {
   readonly updatedAtMs: number;
   readonly recordingStartedAtMs: number | null;
   readonly recordingEndedAtMs: number | null;
+  /** Total time the recording spent paused; null when it never paused. */
+  readonly pausedMs: number | null;
 }
 
 export interface CreateImportInput {
@@ -65,6 +67,8 @@ export interface RecordRecordingStartedInput {
   readonly meetingId: string;
   readonly runId: string;
   readonly startedAtMs: number;
+  /** Known paused time when capture first starts; omitted or zero means never. */
+  readonly pausedMs?: number;
 }
 
 export interface BeginRecordingFinalizationInput {
@@ -72,6 +76,8 @@ export interface BeginRecordingFinalizationInput {
   readonly runId: string;
   readonly baseVersion: number;
   readonly recordingEndedAtMs: number;
+  /** Paused time accumulated before capture stopped; omitted or zero means never. */
+  readonly pausedMs?: number;
   readonly nowMs: number;
 }
 

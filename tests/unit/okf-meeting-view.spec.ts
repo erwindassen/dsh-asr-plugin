@@ -39,6 +39,7 @@ function meetingRecord(overrides: Partial<MeetingRecord> = {}): MeetingRecord {
     updatedAtMs: UPDATED_AT_MS,
     recordingStartedAtMs: null,
     recordingEndedAtMs: null,
+    pausedMs: null,
     ...overrides,
   };
 }

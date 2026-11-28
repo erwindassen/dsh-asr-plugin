@@ -53,6 +53,16 @@ function helperFactory(): {
     completion: new Promise(() => undefined),
     snapshot: () => ({ mic, system, captureEndUs: 5_000_000 }),
     setTrack,
+    pause: vi.fn(async () => {
+      mic = { requested: true, state: "off", errorCode: null };
+      system = { requested: true, state: "off", errorCode: null };
+      return { mic, system, captureEndUs: 5_000_000 };
+    }),
+    resume: vi.fn(async () => {
+      mic = { requested: true, state: "on", errorCode: null };
+      system = { requested: true, state: "on", errorCode: null };
+      return { mic, system, captureEndUs: 5_000_000 };
+    }),
     stop: vi.fn(async () => ({ mic, system, captureEndUs: 5_000_000 })),
     terminate: vi.fn(async () => undefined),
   };

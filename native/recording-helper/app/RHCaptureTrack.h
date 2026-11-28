@@ -25,8 +25,12 @@ typedef void (^RHTrackStateHandler)(NSDictionary<NSString *, id> *snapshot);
                          chunkHandler:(nullable RHChunkHandler)chunkHandler
                          stateHandler:(nullable RHTrackStateHandler)stateHandler
                                 error:(NSError **)error;
+/** First timestamp this track may publish; 0 keeps the capture clock as is. */
+@property(nonatomic) long long originUs;
 - (BOOL)requestOn:(NSError **)error;
 - (BOOL)requestOff:(NSError **)error;
+/** Restarts capture for a track that is still wanted; a failed track stays failed. */
+- (BOOL)resumeRequested:(NSError **)error;
 - (BOOL)refresh:(NSError **)error;
 - (NSDictionary<NSString *, id> *)snapshot;
 - (void)markRequestedFailure:(NSString *)errorCode;
