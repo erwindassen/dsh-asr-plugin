@@ -31,7 +31,12 @@ export interface PresentationLayout {
   closeRightbar(): void;
 }
 
-/** Below this frame width the panel covers the frame instead of taking a track. */
+/**
+ * Below this frame width the fallback column covers the frame instead of taking
+ * a track. It applies to the column seat only: a sidebar tab is sized by the
+ * dock, which applies the frame's own fullscreen rule, so the tab seat reports
+ * no width at all.
+ */
 export const FULLSCREEN_BELOW = 1024;
 
 /** The composition the panel asks the frame for. */
@@ -43,9 +48,10 @@ export interface Presentation {
 }
 
 /**
- * Decide the composition for one frame width. A track needs room beside the
- * centre; below that, or whenever the frame cannot fit its minimum column, the
- * panel covers the frame rather than becoming a squeezed sliver.
+ * Decide the composition for one frame width in the fallback column seat. A
+ * track needs room beside the centre; below that, or whenever the frame cannot
+ * fit its minimum column, the panel covers the frame rather than becoming a
+ * squeezed sliver. The tab seat never calls this.
  * @param viewportWidth - the frame's current width in px.
  * @param canShow - whether the frame can keep its minimum column width.
  */
@@ -272,6 +278,41 @@ export function RecordingPanelToggle(props: {
       <path d={panelToggleIconPath} fill="currentColor" fillRule="evenodd" clipRule="evenodd" />
     </svg>
   </Button>;
+}
+
+/** What the sidebar injects into a tab body: the framework's tab hook. */
+export interface TabHookInjected {
+  readonly useTabInfo: () => {
+    readonly sidebar: { readonly expanded: boolean; readonly fullscreen: boolean };
+    readonly panel: { readonly isFloating: boolean };
+    readonly tab: { readonly visible: boolean; readonly id: string; readonly kind?: string };
+  };
+}
+
+/** The body a tab type renders inside the sidebar's pane. */
+export interface RecordingPanelTabProps extends TabHookInjected {
+  readonly visibility: PanelVisibility;
+  readonly panel: PanelBody;
+}
+
+/**
+ * The panel as a right-sidebar tab body.
+ *
+ * The tab's own record decides what is shown, so the plugin tracks no geometry:
+ * the dock owns the track, the resize handle and the narrow/fullscreen rule. The
+ * tab outlives a collapse (`tab.signal` aborts only when the record disappears),
+ * and a recording never closes it — only the user or the dock does.
+ * @param props - the injected tab hook, the shared shown state and the panel.
+ */
+export function RecordingPanelTab({ panel, useTabInfo, visibility }: RecordingPanelTabProps) {
+  const info = useTabInfo();
+  const observe = useCallback((view: PanelSnapshot) => visibility.observe(view), [visibility]);
+  return <div className={styles.seat} data-recording-panel="tab"
+    data-recording-panel-visible={info.tab.visible ? "true" : "false"}
+    data-recording-panel-presentation={info.sidebar.fullscreen ? "fullscreen" : "track"}
+    hidden={!info.tab.visible}>
+    {panel(observe)}
+  </div>;
 }
 
 /** The recording panel's public props; `onSnapshot` is the host's own addition. */

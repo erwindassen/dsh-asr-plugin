@@ -71,6 +71,15 @@ describe("panel presentation", () => {
     expect(host.presentationFor(1440, false)).toEqual({ track: false, fullscreen: true });
   });
 
+  it("keeps the width rule in the fallback column seat only", () => {
+    // The tab seat is sized by the dock, so it must never consult the width
+    // rule: a narrow frame there becomes the frame's own fullscreen, not ours.
+    const tabSource = host.RecordingPanelTab.toString();
+    expect(tabSource).not.toContain("presentationFor");
+    expect(tabSource).not.toContain("FULLSCREEN_BELOW");
+    expect(tabSource).toContain("sidebar.fullscreen");
+  });
+
   it("opens with the decided composition and closes with no argument", () => {
     const face = layout();
     host.reportPresentation(face, true, host.presentationFor(1440, true));

@@ -1,7 +1,12 @@
 import type { UserConfig } from "tsdown";
 
 const CLIENT_ID = "@huliux/dsh-asr-plugin";
-const EXTERNALS = new Set(["react", "react/jsx-runtime", "@deepseek-ai/dsh-client-ui-primitives"]);
+const EXTERNALS = new Set([
+  "react", "react/jsx-runtime", "@deepseek-ai/dsh-client-ui-primitives",
+  // The sidebar owns the tab registry; bundling a copy would give this plugin a
+  // private registry that never sees the tabs DSH opened.
+  "@deepseek-ai/dsh-client-ui-sidebar-right",
+]);
 
 const config: UserConfig = {
   name: `${CLIENT_ID}/client`,

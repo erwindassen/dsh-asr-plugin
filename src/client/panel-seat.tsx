@@ -6,6 +6,7 @@ import type { MeetingReferenceCoordinator } from "./meeting-reference-coordinato
 import type { Translate } from "./RecordingPanel.js";
 import {
   RecordingPanelSeat,
+  RecordingPanelTab,
   RecordingPanelToggle,
   createPanelVisibility,
   recordingPanelBody,
@@ -14,12 +15,18 @@ import {
   type RecordingPanelFrame,
   type ShortcutRegistration,
 } from "./panel-host.js";
+import {
+  RECORDING_TAB_KIND,
+  hasTabSurface,
+  readSidebarFaces,
+  registerRecordingTab,
+  type SidebarFaces,
+} from "./panel-tab.js";
 
-/** DSH's right column: the single slot a column occupant claims. */
+/** The fallback column slot, used only when the tab surface is unavailable. */
 export const PANEL_SLOT = "rightbar";
 /** The conversation header corner DSH's own column expand control lives in. */
 export const TOGGLE_SLOT = "conversation.session.header.corner";
-export const PANEL_SLOT_ID = "dsh-asr-recording";
 export const TOGGLE_SLOT_ID = "dsh-asr-recording-toggle";
 
 /** What the panel is rendered with; its public props are unchanged. */
@@ -33,16 +40,27 @@ export interface SeatedPanelOptions {
   readonly shortcuts?: ShortcutRegistration | undefined;
 }
 
+/** Which seat a panel run actually used. */
+export type SeatKind = "tab" | "column";
+
 /**
- * Seat the recording panel in DSH's right column and give it the two ways in:
- * an icon-only header toggle and one keyboard command. Composition goes to the
- * frame through `ctx.layout` and nothing else.
- * @param ctx - client root context; needs `slots` and `layout`.
- * @param options - what the panel is rendered with, and the shortcut service.
+ * Put the recording panel in DSH's right column and give it two ways in: an
+ * icon-only conversation-header toggle and one keyboard command.
+ *
+ * The panel is a tab type of DSH's right sidebar, so the dock owns placement,
+ * the resize handle and the narrow/fullscreen rule, and the plugin reports no
+ * geometry at all. A host that withholds the sidebar service falls back to the
+ * `rightbar` slot, where the plugin does report composition through
+ * `ctx.layout` — the only code path that touches layout.
+ * @param ctx - client root context.
+ * @param options - what the panel renders with, and the shortcut service.
+ * @returns which seat was used.
  */
-export function seatRecordingPanel(ctx: ClientContext, options: SeatedPanelOptions): void {
-  const layout = ctx.layout as PresentationLayout;
+export function seatRecordingPanel(ctx: ClientContext, options: SeatedPanelOptions): SeatKind {
   const translate: Translate = key => options.translate(key);
+  const faces = readSidebarFaces(ctx);
+  // One authority for "the panel is open", read by the toggle, the shortcut and
+  // whichever seat is in force.
   const visibility = createPanelVisibility();
   const panel = recordingPanelBody({
     panelProps: {
@@ -54,12 +72,17 @@ export function seatRecordingPanel(ctx: ClientContext, options: SeatedPanelOptio
       translate,
     },
   });
-  // Both slots are single-occupant, so the plugin registers one occupant each
-  // without an id; the plugin name is the registrant.
-  ctx.slots.inject(PANEL_SLOT, () => ctx.slots.register({
-    name: PANEL_SLOT,
-  }, (frame: RecordingPanelFrame) => <RecordingPanelSeat frame={frame} layout={layout}
-    panel={panel} visibility={visibility} />));
+  const seatKind: SeatKind = hasTabSurface(faces) ? "tab" : "column";
+  if (hasTabSurface(faces)) {
+    ctx.effect(() => registerRecordingTab(ctx, faces, {
+      title: () => translate("panel.aria"),
+      guideTitle: () => translate("panel.aria"),
+      guideDescription: () => translate("panel.expand"),
+    }, (injected: Parameters<typeof RecordingPanelTab>[0]) => <RecordingPanelTab {...injected}
+      panel={panel} visibility={visibility} />), "dsh-asr: recording tab type");
+  } else {
+    seatFallbackColumn(ctx, faces, panel, visibility);
+  }
   ctx.slots.inject(TOGGLE_SLOT, () => ctx.slots.register({
     name: TOGGLE_SLOT,
   }, () => <RecordingPanelToggle translate={translate} visibility={visibility} />));
@@ -69,6 +92,29 @@ export function seatRecordingPanel(ctx: ClientContext, options: SeatedPanelOptio
       () => visibility.toggle(), () => options.translate("panel.aria"))),
       "dsh-asr: recording panel toggle shortcut");
   }
+  return seatKind;
+}
+
+/**
+ * The documented fallback: claim the `rightbar` slot directly and report
+ * composition to the frame. Reached only when the profile provides no
+ * `sidebarRight`/`sidebarRightTabs`, which no shipped profile does.
+ * @param ctx - client root context.
+ * @param faces - the faces that were read, for the diagnostic.
+ * @param panel - the panel body.
+ * @param visibility - the shared shown state.
+ */
+function seatFallbackColumn(
+  ctx: ClientContext, faces: SidebarFaces, panel: Parameters<typeof RecordingPanelSeat>[0]["panel"],
+  visibility: Parameters<typeof RecordingPanelSeat>[0]["visibility"],
+): void {
+  const layout = (ctx as unknown as { layout: PresentationLayout }).layout;
+  console.warn("dsh-asr: right sidebar unavailable, seating the recording panel in the right column",
+    { tabs: faces.tabs !== undefined, controller: faces.controller !== undefined, kind: RECORDING_TAB_KIND });
+  ctx.slots.inject(PANEL_SLOT, () => ctx.slots.register({
+    name: PANEL_SLOT,
+  }, (frame: RecordingPanelFrame) => <RecordingPanelSeat frame={frame} layout={layout}
+    panel={panel} visibility={visibility} />));
   // The frame keeps no track for a panel that no longer exists.
   ctx.effect(() => () => layout.closeRightbar(), "dsh-asr: recording panel release");
 }
