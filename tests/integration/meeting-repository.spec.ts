@@ -105,6 +105,7 @@ it("持久化并读回新导入的 processing 会议", async () => {
     updatedAtMs: 1_000,
     recordingStartedAtMs: null,
     recordingEndedAtMs: null,
+    audioDeletedAtMs: null,
   });
 });
 

@@ -9,7 +9,13 @@ export type MeetingRepositoryErrorCode =
   | "DATA_ROOT_IN_USE"
   | "SCHEMA_VERSION_UNSUPPORTED"
   | "DATABASE_INTEGRITY_FAILED"
-  | "STORAGE_FAILURE";
+  | "STORAGE_FAILURE"
+  /** The managed audio of this meeting was deleted on purpose. */
+  | "AUDIO_DELETED"
+  /** A permanent action arrived without its explicit confirmation flag. */
+  | "CONFIRMATION_REQUIRED"
+  /** The meeting exists, but its managed audio is already gone. */
+  | "AUDIO_NOT_FOUND";
 
 export class MeetingRepositoryError extends Error {
   constructor(

@@ -40,6 +40,7 @@ function meetingRecord(overrides: Partial<MeetingRecord> = {}): MeetingRecord {
     recordingStartedAtMs: null,
     recordingEndedAtMs: null,
     pausedMs: null,
+    audioDeletedAtMs: null,
     ...overrides,
   };
 }

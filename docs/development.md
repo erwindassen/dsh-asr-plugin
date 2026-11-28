@@ -82,7 +82,12 @@ a file, and the renderer substitutes only the label surface. See
 
 Meeting references contain explicit IDs in individual messages. Transcript
 projections read a fixed version with stable cursors. Exports are deterministic
-derivatives of committed text and require host approval for file writes.
+derivatives of committed text and require host approval for file writes. There is
+one export action: the current meeting is saved as a single Markdown file, and the
+destination always comes from the native save dialog (`transcripts/save-file-picker.ts`,
+an AppleScript `choose file name` behind the subprocess seam), never from a stored
+folder setting.
+
 Draft revisions are replaceable and separate from committed transcript versions.
 
 ## Model and recording lifecycle

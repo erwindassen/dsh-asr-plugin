@@ -1,15 +1,16 @@
 import { MAX_AUDIO_DURATION_MS } from "../audio/audio-limits.js";
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /**
  * `duration_ms` is stored as a single bounded read, never as a meeting-length
- * ceiling: the bound is the shared `MAX_AUDIO_DURATION_MS` window. A recording
- * additionally cannot have captured more time than it actually spanned.
+ * ceiling: the bound is the shared `MAX_AUDIO_DURATION_MS` window. The captured
+ * audio is the authority on how long a meeting is, and it can run a millisecond
+ * past the wall clock that timed the recording (or measure nothing at all when
+ * capture stopped immediately). The bound therefore only has to be a wide sanity
+ * range; the schema must never cost a user a finished recording.
  */
-const DURATION_CHECK_SQL = `duration_ms BETWEEN 0 AND ${MAX_AUDIO_DURATION_MS}
-                             AND (origin = 'import' OR duration_ms <=
-                                  recording_ended_at_ms - recording_started_at_ms)`;
+const DURATION_CHECK_SQL = `duration_ms BETWEEN 0 AND ${MAX_AUDIO_DURATION_MS}`;
 
 /** The v1 bound, kept verbatim so historical migrations stay reproducible. */
 const V1_DURATION_CHECK_SQL = "duration_ms BETWEEN 0 AND 14400000";
@@ -349,3 +350,27 @@ PRAGMA user_version = 8;
  * and a V7 table never has to be rebuilt.
  */
 export const SCHEMA_V8_SQL = `${SCHEMA_V7_SQL}${MIGRATE_SCHEMA_V7_TO_V8_SQL}`;
+const AUDIO_DELETED_AT_COLUMN_SQL = `
+ALTER TABLE meetings ADD COLUMN audio_deleted_at_ms INTEGER
+  CHECK (
+    audio_deleted_at_ms IS NULL OR
+    (audio_deleted_at_ms > 0 AND audio_deleted_at_ms >= created_at_ms)
+  )
+`;
+
+/**
+ * Recording the removal of managed audio is a fact the rows must keep telling
+ * after the bytes are gone: without it a retranscription would fail with a
+ * generic storage error, and a panel could not distinguish "never had audio"
+ * from "audio was deleted on purpose".
+ */
+export const MIGRATE_SCHEMA_V8_TO_V9_SQL = `
+${AUDIO_DELETED_AT_COLUMN_SQL};
+PRAGMA user_version = 9;
+`;
+
+/**
+ * Fresh install from the last shipped schema: every later step runs in order,
+ * so a new database and a migrating one end on the identical table.
+ */
+export const SCHEMA_V9_SQL = `${SCHEMA_V6_SQL}${MIGRATE_SCHEMA_V6_TO_V7_SQL}${MIGRATE_SCHEMA_V7_TO_V8_SQL}${MIGRATE_SCHEMA_V8_TO_V9_SQL}`;

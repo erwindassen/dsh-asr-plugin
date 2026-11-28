@@ -42,7 +42,32 @@ export interface MeetingRecord {
   readonly recordingEndedAtMs: number | null;
   /** Total time the recording spent paused; null when it never paused. */
   readonly pausedMs: number | null;
+  /**
+   * When the user deleted this meeting's managed audio, or `null` while the
+   * bytes are still the ones ingestion ran on. Deletion is irreversible: the
+   * meeting, its transcript, names and ingestion history outlive the audio.
+   */
+  readonly audioDeletedAtMs: number | null;
 }
+
+export interface IngestedVersionRecord {
+  readonly state: "idle" | "running" | "succeeded" | "failed";
+  readonly transcriptVersion: number | null;
+  readonly errorCode: string | null;
+  readonly startedAtMs: number | null;
+  readonly finishedAtMs: number | null;
+}
+
+/** One stored meeting with everything the panel shows before a transcript is opened. */
+export interface StoredMeetingSummary {
+  readonly meeting: MeetingRecord;
+  /** `true` while an import or retranscription still owns the meeting. */
+  readonly transcribing: boolean;
+  /** `true` while this meeting is the live recording of the running session. */
+  readonly recording: boolean;
+  readonly ingestion: IngestedVersionRecord;
+}
+
 
 export interface CreateImportInput {
   readonly processingIdentity?: ProcessingIdentity;
@@ -122,6 +147,8 @@ export interface CommitTranscriptInput {
   readonly resultStatus: CommittedStatus;
   readonly resultReason: string | null;
   readonly durationMs: number;
+  /** When capture ended, so a committed duration never exceeds the capture span. */
+  readonly recordingEndedAtMs?: number;
   readonly sourceSizeBytes?: number;
   readonly sourceSha256?: string;
   readonly engineFingerprint: string;
@@ -266,6 +293,20 @@ export interface RecordDeletionFailureInput {
 export interface CompleteDeletionInput {
   readonly meetingId: string;
   readonly expectedVersion: number;
+}
+
+/**
+ * Records that the managed audio of a stored meeting was removed. The meeting
+ * row itself survives: only the retention fact changes.
+ */
+export interface RecordAudioDeletionInput {
+  readonly meetingId: string;
+  readonly nowMs: number;
+}
+
+/** Meetings that may lose their audio: stored, idle, and not already audio-less. */
+export interface ListAudioRemovalCandidatesInput {
+  readonly limit: number;
 }
 
 export interface BeginOkfIngestionInput {

@@ -182,7 +182,7 @@ it("打开 v2 数据库后无损增加 nullable 录音始止字段", async () =>
   database.close();
 });
 
-it("新数据库直接创建当前 schema 与录音时间约束", async () => {
+it("新数据库直接创建 schema v9 与录音时间约束", async () => {
   const root = await mkdtemp(join(tmpdir(), "dsh-asr-schema-v3-"));
   const filename = join(root, "meetings.sqlite3");
   roots.push(root);
@@ -201,6 +201,7 @@ it("新数据库直接创建当前 schema 与录音时间约束", async () => {
   expect(columns.map((column) => column.name)).toContain("origin");
   expect(columns.map((column) => column.name)).toContain("recording_started_at_ms");
   expect(columns.map((column) => column.name)).toContain("recording_ended_at_ms");
+  expect(columns.map((column) => column.name)).toContain("audio_deleted_at_ms");
   expect(activeIndex?.sql).toContain("'recording', 'processing'");
 });
 
@@ -295,7 +296,7 @@ it("migrates v4 through v5 to the current schema without losing meetings and add
   migrated.close();
 });
 
-it("migrates v5 to the current schema without losing meetings and adds the speaker names table", async () => {
+it("migrates v5 to v9 without losing meetings and adds the speaker names table", async () => {
   const root = await mkdtemp(join(tmpdir(), "dsh-asr-schema-v5-speakers-"));
   roots.push(root);
   const filename = join(root, "meetings.sqlite3");

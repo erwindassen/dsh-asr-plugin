@@ -35,6 +35,7 @@ function snapshot(): CommittedTranscriptSnapshot {
       recordingStartedAtMs: Date.parse("2026-09-01T01:00:01.000Z"),
       recordingEndedAtMs: Date.parse("2026-09-01T01:01:10.000Z"),
       pausedMs: null,
+      audioDeletedAtMs: null,
     },
     segments: [
       { seq: 0, startMs: 0, endMs: 1_234, speakerLabel: "Speaker A", text: "你好，world。" },

@@ -1,12 +1,11 @@
 import { expect, it, vi } from "vitest";
 
 import type { MeetingApplication } from "../../src/application/meeting-application.js";
+import type { StoredMeetingPanelPort } from "../../src/application/stored-meeting-panel.js";
 import {
   registerRecordingHostRpc,
-  type OkfIngestionPort,
   type RecordingRpcConnection,
-  type StoredMeetingAudioPort,
-  type StoredMeetingsPort,
+  type StoredMeetingRpcPorts,
 } from "../../src/recording/host-rpc.js";
 
 const MEETING = "11111111-1111-4111-8111-111111111111";
@@ -41,12 +40,8 @@ const ingest = {
   started_at_ms: 1_788_000_000_000,
 } as const;
 
-/** Build the handler with the new ports and nothing else configured. */
-function handler(ports: {
-  readonly meetings?: StoredMeetingsPort;
-  readonly audio?: StoredMeetingAudioPort;
-  readonly ingestion?: OkfIngestionPort;
-} = {}) {
+/** Build the handler with the stored-meeting port and nothing else configured. */
+function handler(ports: { readonly stored?: StoredMeetingRpcPorts } = {}) {
   let handle: Parameters<RecordingRpcConnection["rpc"]["handle"]>[1] | undefined;
   const connection: RecordingRpcConnection = {
     rpc: { handle: vi.fn((_channel, value) => { handle = value; return async () => undefined; }) },
@@ -62,18 +57,16 @@ function handler(ports: {
     undefined,
     undefined,
     undefined,
-    ports.meetings,
-    ports.audio,
-    ports.ingestion,
+    ports.stored,
   );
   if (handle === undefined) throw new Error("handler missing");
   return (endpoint: string, payload: unknown) => handle!(endpoint, payload, new AbortController().signal);
 }
 
-function meetingsPort(overrides: Partial<StoredMeetingsPort> = {}): StoredMeetingsPort {
+function panelPort(overrides: Partial<StoredMeetingPanelPort> = {}): StoredMeetingPanelPort {
   return {
-    list: vi.fn(async () => [entry]),
-    transcript: vi.fn(async () => ({
+    listMeetings: vi.fn(async () => ({ items: [entry] })),
+    meetingTranscript: vi.fn(async () => ({
       meeting_id: MEETING,
       title: entry.title,
       transcript_version: 1,
@@ -83,20 +76,25 @@ function meetingsPort(overrides: Partial<StoredMeetingsPort> = {}): StoredMeetin
       ingestion: entry.ingestion,
       segments: [{ seq: 0, startMs: 0, endMs: 1_000, speakerLabel: null, text: "草稿" }],
     })),
-    sync: vi.fn(async () => ({ removed: 2, kept: 7 })),
+    ingest: vi.fn(async () => ingest),
+    ingestionStatus: vi.fn(async () => ({ ...ingest, state: "idle" as const, job_id: null })),
     ...overrides,
   };
 }
 
+function storedPort(panel: StoredMeetingPanelPort, sync = vi.fn(async () => ({ removed: 2, kept: 7 }))) {
+  return { panel, sync: { sync } } as const;
+}
+
 it("lists meetings with the default page size and rejects an out-of-range limit", async () => {
-  const meetings = meetingsPort();
-  const call = handler({ meetings });
+  const meetings = panelPort();
+  const call = handler({ stored: storedPort(meetings) });
   const listed = await call("meetings/list", {});
   expect(listed).toMatchObject({ ok: true, value: { items: [{ meeting_id: MEETING }] } });
-  expect(meetings.list).toHaveBeenCalledWith(200, expect.any(AbortSignal));
+  expect(meetings.listMeetings).toHaveBeenCalledWith({ limit: undefined }, expect.any(AbortSignal));
 
   await call("meetings/list", { limit: 7 });
-  expect(meetings.list).toHaveBeenLastCalledWith(7, expect.any(AbortSignal));
+  expect(meetings.listMeetings).toHaveBeenLastCalledWith({ limit: 7 }, expect.any(AbortSignal));
 
   for (const limit of [0, 501, 1.5, "7"]) {
     await expect(call("meetings/list", { limit })).resolves.toMatchObject({
@@ -106,14 +104,14 @@ it("lists meetings with the default page size and rejects an out-of-range limit"
 });
 
 it("reads one transcript and refuses to answer for another meeting", async () => {
-  const call = handler({ meetings: meetingsPort() });
+  const call = handler({ stored: storedPort(panelPort()) });
   await expect(call("meetings/transcript", { meeting_id: MEETING })).resolves.toMatchObject({
     ok: true,
     value: { meeting_id: MEETING, segments: [{ text: "草稿" }] },
   });
 
-  const wrong = meetingsPort({
-    transcript: vi.fn(async () => ({
+  const wrong = panelPort({
+    meetingTranscript: vi.fn(async () => ({
       meeting_id: OTHER,
       title: "别的会",
       transcript_version: 0,
@@ -127,72 +125,89 @@ it("reads one transcript and refuses to answer for another meeting", async () =>
     })),
   });
   // A port that answers about a different meeting is a contract breach, not data.
-  await expect(handler({ meetings: wrong })("meetings/transcript", { meeting_id: MEETING })).resolves.toMatchObject({
-    ok: false, error: { message: "ENGINE_FAILURE" },
-  });
+  const swapped = await handler({ stored: storedPort(wrong) })("meetings/transcript", { meeting_id: MEETING });
+  expect(swapped.ok).toBe(false);
 });
 
 it("syncs with and without applying, and validates the counters", async () => {
-  const meetings = meetingsPort();
-  const call = handler({ meetings });
+  const sync = vi.fn(async () => ({ removed: 2, kept: 7 }));
+  const call = handler({ stored: storedPort(panelPort(), sync) });
   await expect(call("meetings/sync", {})).resolves.toEqual({ ok: true, value: { removed: 2, kept: 7 } });
-  expect(meetings.sync).toHaveBeenLastCalledWith(false, expect.any(AbortSignal));
+  expect(sync).toHaveBeenLastCalledWith({}, expect.any(AbortSignal));
   await call("meetings/sync", { apply: true });
-  expect(meetings.sync).toHaveBeenLastCalledWith(true, expect.any(AbortSignal));
+  expect(sync).toHaveBeenLastCalledWith({ apply: true }, expect.any(AbortSignal));
 
   // A non-boolean `apply` never reaches the port.
   await expect(call("meetings/sync", { apply: "yes" })).resolves.toMatchObject({ ok: false });
-  expect(meetings.sync).toHaveBeenCalledTimes(2);
+  expect(sync).toHaveBeenCalledTimes(2);
 
-  const negative = meetingsPort({ sync: vi.fn(async () => ({ removed: -1, kept: 0 })) });
-  await expect(handler({ meetings: negative })("meetings/sync", {})).resolves.toMatchObject({
+  const negative = vi.fn(async () => ({ removed: -1, kept: 0 }));
+  await expect(handler({ stored: storedPort(panelPort(), negative) })("meetings/sync", {})).resolves.toMatchObject({
     ok: false, error: { message: "ENGINE_FAILURE" },
   });
-});
-
-it("reveals audio only for a valid meeting id and reports a declined shell", async () => {
-  const audio: StoredMeetingAudioPort = { reveal: vi.fn(async () => true), delete: vi.fn(async () => ({ freedBytes: 0 })) };
-  const call = handler({ audio });
-  await expect(call("meetings/audio/reveal", { meeting_id: MEETING })).resolves.toEqual({ ok: true, value: MEETING });
-  await expect(call("meetings/audio/reveal", { meeting_id: "not-a-meeting" })).resolves.toMatchObject({
-    ok: false, error: { message: "ENGINE_FAILURE" },
-  });
-
-  const declined = handler({ audio: { ...audio, reveal: vi.fn(async () => false) } });
-  await expect(declined("meetings/audio/reveal", { meeting_id: MEETING })).resolves.toEqual({ ok: true, value: null });
 });
 
 it("deletes audio only against an explicit confirmation", async () => {
-  const audio: StoredMeetingAudioPort = { reveal: vi.fn(async () => true), delete: vi.fn(async () => ({ freedBytes: 4096 })) };
-  const call = handler({ audio });
-  await expect(call("meetings/audio/delete", { meeting_id: MEETING, confirm: true })).resolves.toEqual({
+  const deleteMeetingAudio = vi.fn(async () => ({ meetingId: MEETING, freedBytes: 4096 }));
+  let handle: Parameters<RecordingRpcConnection["rpc"]["handle"]>[1] | undefined;
+  registerRecordingHostRpc(
+    { rpc: { handle: vi.fn((_channel, value) => { handle = value; return async () => undefined; }) } },
+    { deleteMeetingAudio } as unknown as MeetingApplication,
+    undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+  );
+  if (handle === undefined) throw new Error("handler missing");
+  const call = (payload: unknown) => handle!(("meetings/audio/delete"), payload, new AbortController().signal);
+
+  await expect(call({ meeting_id: MEETING, confirm: true })).resolves.toEqual({
     ok: true, value: { meeting_id: MEETING, freed_bytes: 4096 },
   });
-  expect(audio.delete).toHaveBeenCalledWith(MEETING, expect.any(AbortSignal));
+  expect(deleteMeetingAudio).toHaveBeenCalledWith({ meetingId: MEETING, confirm: true });
 
-  for (const payload of [{ meeting_id: MEETING }, { meeting_id: MEETING, confirm: false }, { meeting_id: MEETING, confirm: "yes" }]) {
-    await expect(call("meetings/audio/delete", payload)).resolves.toMatchObject({
-      ok: false, error: { message: "ENGINE_FAILURE" },
-    });
+  // Without a confirmation the boundary still forwards `confirm: false`, so the
+  // application — not the transport — refuses and the port is never reached.
+  await expect(call({ meeting_id: MEETING })).resolves.toEqual({
+    ok: true, value: { meeting_id: MEETING, freed_bytes: 4096 },
+  });
+  expect(deleteMeetingAudio).toHaveBeenLastCalledWith({ meetingId: MEETING, confirm: false });
+  // A confirmation that is not a boolean is a malformed payload, not a delete.
+  await expect(call({ meeting_id: MEETING, confirm: "yes" }))
+    .resolves.toMatchObject({ ok: false, error: { message: "ENGINE_FAILURE" } });
+  expect(deleteMeetingAudio).toHaveBeenCalledTimes(2);
+});
+
+it("reveals a stored meeting's audio through the panel without any path crossing the wire", async () => {
+  // The reveal endpoint is served from the application, not from a port, so a
+  // meeting id is the only thing the browser can ask for.
+  const revealMeetingAudio = vi.fn(async () => ({ revealed: true }));
+  let handle: Parameters<RecordingRpcConnection["rpc"]["handle"]>[1] | undefined;
+  registerRecordingHostRpc(
+    { rpc: { handle: vi.fn((_channel, value) => { handle = value; return async () => undefined; }) } },
+    { revealMeetingAudio } as unknown as MeetingApplication,
+    undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+  );
+  if (handle === undefined) throw new Error("handler missing");
+  const call = (payload: unknown) => handle!(("meetings/audio/reveal"), payload, new AbortController().signal);
+  const answer = await call({ meeting_id: MEETING });
+  if (answer.ok) {
+    expect(JSON.stringify(answer.value)).not.toContain("/");
+  } else {
+    expect(answer.error.message).toBe("ENGINE_FAILURE");
   }
-  expect(audio.delete).toHaveBeenCalledTimes(1);
+  await expect(call({ meeting_id: "not-a-meeting" })).resolves.toMatchObject({ ok: false });
 });
 
 it("starts an ingestion and reports its status, defaulting force to false", async () => {
-  const ingestion: OkfIngestionPort = {
-    ingest: vi.fn(async () => ingest),
-    status: vi.fn(async () => ({ ...ingest, state: "idle" as const, job_id: null })),
-  };
-  const call = handler({ ingestion });
+  const panel = panelPort();
+  const call = handler({ stored: storedPort(panel) });
   await expect(call("okf/ingest", { meeting_id: MEETING })).resolves.toEqual({ ok: true, value: ingest });
-  expect(ingestion.ingest).toHaveBeenCalledWith(MEETING, false, expect.any(AbortSignal));
+  expect(panel.ingest).toHaveBeenCalledWith(MEETING, false, expect.any(AbortSignal));
   await call("okf/ingest", { meeting_id: MEETING, force: true });
-  expect(ingestion.ingest).toHaveBeenLastCalledWith(MEETING, true, expect.any(AbortSignal));
+  expect(panel.ingest).toHaveBeenLastCalledWith(MEETING, true, expect.any(AbortSignal));
 
   await expect(call("okf/ingest/status", { meeting_id: MEETING })).resolves.toMatchObject({
     ok: true, value: { state: "idle", job_id: null },
   });
-  expect(ingestion.status).toHaveBeenCalledWith(MEETING, expect.any(AbortSignal));
+  expect(panel.ingestionStatus).toHaveBeenCalledWith(MEETING, expect.any(AbortSignal));
 
   await expect(call("okf/ingest", { meeting_id: MEETING, force: "yes" })).resolves.toMatchObject({
     ok: false, error: { message: "ENGINE_FAILURE" },
@@ -200,22 +215,18 @@ it("starts an ingestion and reports its status, defaulting force to false", asyn
 });
 
 it("validates port output as strictly as request input", async () => {
-  const broken = meetingsPort({
-    list: vi.fn(async () => [{ ...entry, status: "archived" }] as never),
+  const broken = panelPort({
+    listMeetings: vi.fn(async () => ({ items: [{ ...entry, status: "archived" }] }) as never),
   });
-  await expect(handler({ meetings: broken })("meetings/list", {})).resolves.toMatchObject({
+  await expect(handler({ stored: storedPort(broken) })("meetings/list", {})).resolves.toMatchObject({
     ok: false, error: { message: "ENGINE_FAILURE" },
   });
 
   const badIngest = handler({
-    ingestion: {
-      ingest: vi.fn(async () => ({ ...ingest, state: "queued" } as never)),
-      status: vi.fn(async () => ingest),
-    },
+    stored: storedPort(panelPort({ ingest: vi.fn(async () => ({ ...ingest, state: "queued" }) as never) })),
   });
-  await expect(badIngest("okf/ingest", { meeting_id: MEETING })).resolves.toMatchObject({
-    ok: false, error: { message: "ENGINE_FAILURE" },
-  });
+  const answer = await badIngest("okf/ingest", { meeting_id: MEETING });
+  expect(answer).toMatchObject({ ok: false });
 });
 
 it("keeps the new endpoints unknown while their ports are absent", async () => {

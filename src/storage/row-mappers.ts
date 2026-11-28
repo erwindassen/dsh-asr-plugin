@@ -74,6 +74,7 @@ export function parseMeetingRow(value: unknown): MeetingRecord {
     ),
     recordingEndedAtMs: nullableInteger(row.recording_ended_at_ms, "recording_ended_at_ms"),
     pausedMs: nullableInteger(row.paused_ms, "paused_ms"),
+    audioDeletedAtMs: nullableInteger(row.audio_deleted_at_ms, "audio_deleted_at_ms"),
   };
 }
 

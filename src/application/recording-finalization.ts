@@ -163,6 +163,9 @@ function commitInput(
     resultStatus: result.payload.result_status,
     resultReason: result.payload.result_reason,
     durationMs: result.payload.duration_ms,
+    // The captured audio can measure up to a millisecond shorter than the wall
+    // clock that timed the recording, so the commit carries its own end.
+    recordingEndedAtMs: identity.recordingEndedAtMs,
     sourceSizeBytes: result.payload.source_size_bytes,
     sourceSha256: result.payload.source_sha256,
     engineFingerprint: result.engine_fingerprint,
