@@ -76,8 +76,13 @@ export interface PanelVisibility {
     getSnapshot(): boolean;
     subscribe(listener: () => void): () => void;
 }
-/** Create the shown state one panel host owns. */
-export declare function createPanelVisibility(): PanelVisibility;
+/**
+ * Create the shown state one panel host owns.
+ * @param open - how this seat makes the panel visible. The tab seat passes the
+ * dock's `openTab`, because a tab is shown by the dock, not by a plugin flag;
+ * without it a toggle would flip a boolean nothing on screen reads.
+ */
+export declare function createPanelVisibility(open?: (() => void) | undefined): PanelVisibility;
 /**
  * Subscribe to the panel's shown state.
  * @param visibility - the host's shown state.

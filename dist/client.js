@@ -636,11 +636,6 @@ window.__ModuleLoader__.load({
 		}
 		//#endregion
 		//#region src/client/TranscriptSettings.tsx
-		function transcriptDirectory(value) {
-			if (typeof value !== "object" || value === null) return "";
-			const field = value.transcript_directory;
-			return typeof field === "string" ? field : "";
-		}
 		function okfAccepted(value) {
 			if (typeof value !== "object" || value === null) return {
 				directory: "",
@@ -774,45 +769,15 @@ window.__ModuleLoader__.load({
 		* The macOS chooser runs on the host, so the same dialog is available from the
 		* recording panel when no folder is configured yet.
 		*/
+		/**
+		* The plugin's settings page.
+		*
+		* Transcripts live in the database and a one-off save asks for its own file, so
+		* there is no transcript folder to configure: the Open knowledge base section is
+		* the whole page.
+		*/
 		function TranscriptSettings({ form, rpc, t, okf }) {
-			const accepted = transcriptDirectory(form?.state.value);
-			const [draft, setDraft] = (0, react.useState)(null);
-			const [picking, setPicking] = (0, react.useState)(false);
-			const [failed, setFailed] = (0, react.useState)(false);
 			const writable = form?.state.writable === true && form.state.status === "ready";
-			const value = draft ?? accepted;
-			const choose = async () => {
-				setPicking(true);
-				setFailed(false);
-				try {
-					const result = await callRecordingRpc(rpc, "okf/choose-directory", {});
-					if (result.ok && typeof result.value === "string") setDraft(result.value);
-					else if (!result.ok && result.error.message !== "CANCELLED_BY_USER") setFailed(true);
-				} catch {
-					setFailed(true);
-				} finally {
-					setPicking(false);
-				}
-			};
-			const save = async () => {
-				if (form?.state.revision === void 0) return;
-				const next = value.trim();
-				if (next !== "" && !next.startsWith("/")) {
-					setFailed(true);
-					return;
-				}
-				setFailed(false);
-				try {
-					if (await form.mutate([{
-						op: "set",
-						path: ["transcript_directory"],
-						value: next
-					}], form.state.revision)) setDraft(null);
-					else setFailed(true);
-				} catch {
-					setFailed(true);
-				}
-			};
 			const chooseOkf = async () => {
 				const result = await callRecordingRpc(rpc, "okf/choose-directory", {});
 				if (result.ok && typeof result.value === "string") return result.value;
@@ -835,68 +800,15 @@ window.__ModuleLoader__.load({
 					return false;
 				}
 			};
-			const okfBinding = okf ?? {
-				...okfAccepted(form?.state.value),
-				writable,
-				chooseDirectory: chooseOkf,
-				save: saveOkf
-			};
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
-				className: ModelSettingsPage_module_default.card,
-				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-						className: ModelSettingsPage_module_default.heading,
-						children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h4", {
-							className: ModelSettingsPage_module_default.title,
-							children: t("transcripts")
-						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-							className: ModelSettingsPage_module_default.description,
-							children: t("transcriptFolderHint")
-						})] })
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-						className: ModelSettingsPage_module_default.downloadRouting,
-						children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: ModelSettingsPage_module_default.label,
-							children: t("transcriptFolder")
-						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
-							value,
-							placeholder: t("transcriptFolderUnset"),
-							autoComplete: "off",
-							spellCheck: false,
-							disabled: !writable || picking,
-							onChange: (event) => setDraft(event.target.value)
-						})] })
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-						className: ModelSettingsPage_module_default.downloadActions,
-						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-							size: "sm",
-							variant: "outline",
-							disabled: !writable || picking,
-							onClick: () => {
-								choose();
-							},
-							children: t("chooseFolder")
-						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-							size: "sm",
-							disabled: !writable || picking || value.trim() === accepted.trim(),
-							onClick: () => {
-								save();
-							},
-							children: t("save")
-						})]
-					}),
-					failed ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: ModelSettingsPage_module_default.error,
-						role: "status",
-						children: t("transcriptFolderInvalid")
-					}) : null
-				]
-			}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(OkfSettingsSection, {
-				binding: okfBinding,
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(OkfSettingsSection, {
+				binding: okf ?? {
+					...okfAccepted(form?.state.value),
+					writable,
+					chooseDirectory: chooseOkf,
+					save: saveOkf
+				},
 				t
-			})] });
+			});
 		}
 		//#endregion
 		//#region src/client/model-settings-client.ts
@@ -2930,8 +2842,7 @@ window.__ModuleLoader__.load({
 		* reverse when the meeting is paused.
 		*/
 		function PauseControl({ pending, pendingAction, run, translate, view }) {
-			if (!isCapturing(view) || view === null) return null;
-			const paused = view.phase === "paused";
+			const paused = view?.phase === "paused";
 			const label = paused ? translate("panel.resume") : translate("panel.pause");
 			const busyLabel = pendingAction === "pause" ? translate("panel.pausing") : translate("panel.resuming");
 			const busy = pendingAction === "pause" || pendingAction === "resume";
@@ -2942,10 +2853,10 @@ window.__ModuleLoader__.load({
 					className: RecordingPanel_module_default.control,
 					"aria-label": label,
 					"aria-pressed": paused,
-					disabled: pending || busy,
+					disabled: pending || busy || !isCapturing(view) || view === null,
 					onClick: () => void run({
 						action: paused ? "resume" : "pause",
-						meeting_id: view.meetingId
+						meeting_id: view?.meetingId ?? ""
 					}),
 					children: busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: RecordingPanel_module_default.spinner,
@@ -4909,8 +4820,13 @@ window.__ModuleLoader__.load({
 		function phaseIsActive(view) {
 			return view !== null && ACTIVE_PHASES.has(view.phase);
 		}
-		/** Create the shown state one panel host owns. */
-		function createPanelVisibility() {
+		/**
+		* Create the shown state one panel host owns.
+		* @param open - how this seat makes the panel visible. The tab seat passes the
+		* dock's `openTab`, because a tab is shown by the dock, not by a plugin flag;
+		* without it a toggle would flip a boolean nothing on screen reads.
+		*/
+		function createPanelVisibility(open) {
 			let shown = false;
 			let recording = false;
 			const listeners = /* @__PURE__ */ new Set();
@@ -4919,14 +4835,21 @@ window.__ModuleLoader__.load({
 				shown = next;
 				for (const listener of listeners) listener();
 			};
+			const reveal = () => {
+				if (open !== void 0) {
+					open();
+					return;
+				}
+				publish(true);
+			};
 			return {
 				set: publish,
-				toggle: () => publish(!shown),
+				toggle: () => shown ? publish(false) : reveal(),
 				observe: (view) => {
 					const active = phaseIsActive(view);
 					const opened = active && !recording;
 					recording = active;
-					if (opened) publish(true);
+					if (opened) reveal();
 				},
 				getSnapshot: () => shown,
 				subscribe: (listener) => {
@@ -5040,23 +4963,26 @@ window.__ModuleLoader__.load({
 		function RecordingPanelToggle(props) {
 			const shown = usePanelVisibility(props.visibility);
 			const label = props.translate(shown ? "panel.collapse" : "panel.expand");
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-				variant: "ghost",
-				size: "sm",
-				"aria-label": label,
-				"aria-pressed": shown,
-				"data-recording-toggle": shown ? "open" : "closed",
-				onClick: () => props.visibility.toggle(),
-				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
-					"aria-hidden": "true",
-					className: panel_host_module_default.toggleIcon,
-					viewBox: "0 0 20 20",
-					fill: "none",
-					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
-						d: panelToggleIconPath,
-						fill: "currentColor",
-						fillRule: "evenodd",
-						clipRule: "evenodd"
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
+				label,
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+					variant: "ghost",
+					size: "sm",
+					"aria-label": label,
+					"aria-pressed": shown,
+					"data-recording-toggle": shown ? "open" : "closed",
+					onClick: () => props.visibility.toggle(),
+					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
+						"aria-hidden": "true",
+						className: panel_host_module_default.toggleIcon,
+						viewBox: "0 0 20 20",
+						fill: "none",
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("path", {
+							d: panelToggleIconPath,
+							fill: "currentColor",
+							fillRule: "evenodd",
+							clipRule: "evenodd"
+						})
 					})
 				})
 			});
@@ -5124,7 +5050,7 @@ window.__ModuleLoader__.load({
 		function seatRecordingPanel(ctx, options) {
 			const translate = (key) => options.translate(key);
 			const faces = readSidebarFaces(ctx);
-			const visibility = createPanelVisibility();
+			const visibility = createPanelVisibility(hasTabSurface(faces) ? () => faces.controller?.openTab(RECORDING_TAB_KIND) : void 0);
 			const panel = recordingPanelBody({ panelProps: {
 				currentSessionId: () => currentSessionId(ctx),
 				locale: ctx.locale,

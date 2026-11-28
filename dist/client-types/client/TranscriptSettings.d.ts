@@ -29,5 +29,12 @@ export interface OkfSettingsBinding {
  * The macOS chooser runs on the host, so the same dialog is available from the
  * recording panel when no folder is configured yet.
  */
+/**
+ * The plugin's settings page.
+ *
+ * Transcripts live in the database and a one-off save asks for its own file, so
+ * there is no transcript folder to configure: the Open knowledge base section is
+ * the whole page.
+ */
 export declare function TranscriptSettings({ form, rpc, t, okf }: Props): import("react/jsx-runtime").JSX.Element;
 export {};
