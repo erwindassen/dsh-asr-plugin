@@ -24,6 +24,7 @@ import {
   parseMeetingReference,
 } from "./meeting-reference-source.js";
 import type { ShortcutRegistration } from "./panel-host.js";
+import { readOptionalService } from "./panel-tab.js";
 import { seatRecordingPanel } from "./panel-seat.js";
 import { RecordingRpcClient } from "./recording-rpc-client.js";
 
@@ -82,7 +83,12 @@ export function apply(ctx: ClientContext): void {
     connection,
     references,
     ...settings === undefined ? {} : { settings },
-    shortcuts: (ctx as { shortcuts?: ShortcutRegistration }).shortcuts,
+    // The shortcut service is optional: DSH ships it, older hosts do not, and a
+    // property read would throw from Cordis and abort the whole plugin.
+    ...(() => {
+      const shortcuts = readOptionalService<ShortcutRegistration>(ctx, "shortcuts");
+      return shortcuts === undefined ? {} : { shortcuts };
+    })(),
     translate,
   });
 }

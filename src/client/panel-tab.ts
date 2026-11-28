@@ -73,6 +73,26 @@ export interface AvailableSidebarFaces extends SidebarFaces {
  * @param ctx - client root context.
  * @returns whichever faces the profile provides.
  */
+/**
+ * Read one optional service.
+ *
+ * Cordis resolves a service per calling fiber and throws from the property
+ * getter when the fiber did not inject it, so a plugin that wants a service it
+ * cannot require must read it through `get(name, true)` inside a guard. Reading
+ * `ctx.shortcuts` as a property would abort `apply` and take the whole plugin
+ * down with it.
+ * @param ctx - client root context.
+ * @param name - service key.
+ * @returns the service, or undefined when this host does not provide it.
+ */
+export function readOptionalService<T>(ctx: ClientContext, name: string): T | undefined {
+  try {
+    return (ctx as { get(name: string, strict?: boolean): unknown }).get(name, true) as T | undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function readSidebarFaces(ctx: ClientContext): SidebarFaces {
   const read = (name: string): unknown => {
     try {
