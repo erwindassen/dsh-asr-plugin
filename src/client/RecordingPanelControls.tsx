@@ -56,15 +56,17 @@ function MainControl({ pending, pendingAction, run, translate, view }: Pick<Pane
  * reverse when the meeting is paused.
  */
 function PauseControl({ pending, pendingAction, run, translate, view }: Pick<PanelViewProps, "pending" | "pendingAction" | "run" | "translate" | "view">) {
-  if (!isCapturing(view) || view === null) return null;
-  const paused = view.phase === "paused";
+  // Always visible: the control keeps its place so the row does not reflow when
+  // a recording starts, and it says what it will do.
+  const paused = view?.phase === "paused";
   const label = paused ? translate("panel.resume") : translate("panel.pause");
   const busyLabel = pendingAction === "pause" ? translate("panel.pausing") : translate("panel.resuming");
   const busy = pendingAction === "pause" || pendingAction === "resume";
   return <Tooltip label={busy ? busyLabel : label}>
     <Button variant="ghost" className={styles.control} aria-label={label} aria-pressed={paused}
-      disabled={pending || busy} onClick={() => void run({
-        action: paused ? "resume" : "pause", meeting_id: view.meetingId,
+      disabled={pending || busy || !isCapturing(view) || view === null}
+      onClick={() => void run({
+        action: paused ? "resume" : "pause", meeting_id: view?.meetingId ?? "",
       })}>
       {busy ? <span className={styles.spinner} aria-hidden="true" />
         : <RecordingIcon name={paused ? "resume" : "pause"} />}

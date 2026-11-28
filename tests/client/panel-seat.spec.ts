@@ -22,7 +22,9 @@ vi.mock("react", () => ({
 vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
   Button: (props: Record<string, unknown>) => props,
   StateDot: () => null,
-  Tooltip: () => null,
+  // Pass the child through: the toggle is wrapped in a tooltip, and the test
+  // asserts on the button's props.
+  Tooltip: (props: { readonly children?: unknown }) => props.children,
   IconRefreshOutlineRegular: () => null,
   IconWarningOutlineRegular: () => null,
 }));
@@ -132,15 +134,21 @@ describe("recording panel seat", () => {
 });
 
 describe("recording panel toggle", () => {
+  /** The button inside the toggle's tooltip wrapper. */
+  function toggleButton(element: unknown): { props: Record<string, unknown> } {
+    const wrapper = element as { props: Record<string, unknown> };
+    return (wrapper.props.children ?? wrapper) as { props: Record<string, unknown> };
+  }
+
   it("is icon-only, labelled for the next action, and flips the shared authority", () => {
     const visibility = host.createPanelVisibility();
     const translate = (key: string) => key;
-    const closed = host.RecordingPanelToggle({ visibility, translate }) as { props: Record<string, unknown> };
+    const closed = toggleButton(host.RecordingPanelToggle({ visibility, translate }));
     expect(closed.props["aria-label"]).toBe("panel.expand");
     expect(closed.props["aria-pressed"]).toBe(false);
     (closed.props.onClick as () => void)();
     expect(visibility.getSnapshot()).toBe(true);
-    const open = host.RecordingPanelToggle({ visibility, translate }) as { props: Record<string, unknown> };
+    const open = toggleButton(host.RecordingPanelToggle({ visibility, translate }));
     expect(open.props["aria-label"]).toBe("panel.collapse");
     expect(open.props["aria-pressed"]).toBe(true);
     (open.props.onClick as () => void)();
@@ -154,5 +162,19 @@ describe("recording panel toggle", () => {
     visibility.set(true);
     host.RecordingPanelToggle({ visibility, translate: (key: string) => { keys.push(key); return key; } });
     expect(keys).toEqual(["panel.expand", "panel.collapse"]);
+  });
+});
+
+describe("the header toggle on the tab seat", () => {
+  it("opens the dock's tab instead of flipping a flag the dock never reads", () => {
+    // The regression: on the tab seat `toggle()` only set a local boolean, so the
+    // header button looked dead. Opening must go through the dock's openTab.
+    const opened: string[] = [];
+    const visibility = host.createPanelVisibility(() => { opened.push("open"); });
+    const translate = (key: string) => key;
+    const wrapper = host.RecordingPanelToggle({ visibility, translate }) as { props: Record<string, unknown> };
+    const button = (wrapper.props.children ?? wrapper) as { props: Record<string, unknown> };
+    (button.props.onClick as () => void)();
+    expect(opened).toEqual(["open"]);
   });
 });

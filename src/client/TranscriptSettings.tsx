@@ -32,12 +32,6 @@ export interface OkfSettingsBinding {
   save(next: OkfSettingsValues): Promise<boolean>;
 }
 
-function transcriptDirectory(value: unknown): string {
-  if (typeof value !== "object" || value === null) return "";
-  const field = (value as Record<string, unknown>).transcript_directory;
-  return typeof field === "string" ? field : "";
-}
-
 function okfAccepted(value: unknown): OkfSettingsValues {
   if (typeof value !== "object" || value === null) return { directory: "", autoIngest: true };
   const fields = value as Record<string, unknown>;
@@ -124,44 +118,15 @@ function OkfSettingsSection({ binding, t }: { readonly binding: OkfSettingsBindi
  * The macOS chooser runs on the host, so the same dialog is available from the
  * recording panel when no folder is configured yet.
  */
+/**
+ * The plugin's settings page.
+ *
+ * Transcripts live in the database and a one-off save asks for its own file, so
+ * there is no transcript folder to configure: the Open knowledge base section is
+ * the whole page.
+ */
 export function TranscriptSettings({ form, rpc, t, okf }: Props) {
-  const accepted = transcriptDirectory(form?.state.value);
-  const [draft, setDraft] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
-  const [failed, setFailed] = useState(false);
   const writable = form?.state.writable === true && form.state.status === "ready";
-  const value = draft ?? accepted;
-
-  const choose = async (): Promise<void> => {
-    setPicking(true);
-    setFailed(false);
-    try {
-      const result = await callRecordingRpc(rpc, "okf/choose-directory", {});
-      if (result.ok && typeof result.value === "string") setDraft(result.value);
-      else if (!result.ok && result.error.message !== "CANCELLED_BY_USER") setFailed(true);
-    } catch {
-      setFailed(true);
-    } finally {
-      setPicking(false);
-    }
-  };
-
-  const save = async (): Promise<void> => {
-    if (form?.state.revision === undefined) return;
-    const next = value.trim();
-    if (next !== "" && !next.startsWith("/")) {
-      setFailed(true);
-      return;
-    }
-    setFailed(false);
-    try {
-      const saved = await form.mutate([{ op: "set", path: ["transcript_directory"], value: next }], form.state.revision);
-      if (saved) setDraft(null);
-      else setFailed(true);
-    } catch {
-      setFailed(true);
-    }
-  };
 
   const chooseOkf = async (): Promise<string | null> => {
     const result = await callRecordingRpc(rpc, "okf/choose-directory", {});
@@ -182,36 +147,11 @@ export function TranscriptSettings({ form, rpc, t, okf }: Props) {
     }
   };
 
-  const okfBinding: OkfSettingsBinding = okf ?? {
+  const binding: OkfSettingsBinding = okf ?? {
     ...okfAccepted(form?.state.value),
     writable,
     chooseDirectory: chooseOkf,
     save: saveOkf,
   };
-
-  return <>
-    <section className={styles.card}>
-      <div className={styles.heading}>
-        <div>
-          <h4 className={styles.title}>{t("transcripts")}</h4>
-          <p className={styles.description}>{t("transcriptFolderHint")}</p>
-        </div>
-      </div>
-      <div className={styles.downloadRouting}>
-        <label><span className={styles.label}>{t("transcriptFolder")}</span>
-          <Input value={value} placeholder={t("transcriptFolderUnset")} autoComplete="off" spellCheck={false}
-            disabled={!writable || picking} onChange={event => setDraft(event.target.value)} />
-        </label>
-      </div>
-      <div className={styles.downloadActions}>
-        <Button size="sm" variant="outline" disabled={!writable || picking} onClick={() => { void choose(); }}>
-          {t("chooseFolder")}
-        </Button>
-        <Button size="sm" disabled={!writable || picking || value.trim() === accepted.trim()}
-          onClick={() => { void save(); }}>{t("save")}</Button>
-      </div>
-      {failed ? <p className={styles.error} role="status">{t("transcriptFolderInvalid")}</p> : null}
-    </section>
-    <OkfSettingsSection binding={okfBinding} t={t} />
-  </>;
+  return <OkfSettingsSection binding={binding} t={t} />;
 }

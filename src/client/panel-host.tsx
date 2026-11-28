@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { Button } from "@deepseek-ai/dsh-client-ui-primitives";
+import { Button, Tooltip } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { RecordingRpcView } from "../recording/rpc-contract.js";
 import type { MeetingReferenceLocaleKey } from "./meeting-reference-locales.js";
 import { RecordingPanel as RecordingAssistant } from "./RecordingPanel.js";
@@ -112,8 +112,13 @@ export interface PanelVisibility {
   subscribe(listener: () => void): () => void;
 }
 
-/** Create the shown state one panel host owns. */
-export function createPanelVisibility(): PanelVisibility {
+/**
+ * Create the shown state one panel host owns.
+ * @param open - how this seat makes the panel visible. The tab seat passes the
+ * dock's `openTab`, because a tab is shown by the dock, not by a plugin flag;
+ * without it a toggle would flip a boolean nothing on screen reads.
+ */
+export function createPanelVisibility(open?: (() => void) | undefined): PanelVisibility {
   let shown = false;
   let recording = false;
   const listeners = new Set<() => void>();
@@ -122,15 +127,24 @@ export function createPanelVisibility(): PanelVisibility {
     shown = next;
     for (const listener of listeners) listener();
   };
+  const reveal = () => {
+    if (open !== undefined) {
+      open();
+      return;
+    }
+    publish(true);
+  };
   return {
     set: publish,
-    toggle: () => publish(!shown),
+    // Opening is delegated to the seat, so the toggle and the shortcut can never
+    // set a flag the dock does not honour.
+    toggle: () => (shown ? publish(false) : reveal()),
     observe: (view) => {
       const active = phaseIsActive(view);
       const opened = active && !recording;
       recording = active;
       // Only a start opens the panel; nothing about a recording closes it.
-      if (opened) publish(true);
+      if (opened) reveal();
     },
     getSnapshot: () => shown,
     subscribe: (listener) => {
@@ -272,12 +286,14 @@ export function RecordingPanelToggle(props: {
 }) {
   const shown = usePanelVisibility(props.visibility);
   const label = props.translate(shown ? "panel.collapse" : "panel.expand");
-  return <Button variant="ghost" size="sm" aria-label={label} aria-pressed={shown}
-    data-recording-toggle={shown ? "open" : "closed"} onClick={() => props.visibility.toggle()}>
-    <svg aria-hidden="true" className={styles.toggleIcon} viewBox="0 0 20 20" fill="none">
-      <path d={panelToggleIconPath} fill="currentColor" fillRule="evenodd" clipRule="evenodd" />
-    </svg>
-  </Button>;
+  return <Tooltip label={label}>
+    <Button variant="ghost" size="sm" aria-label={label} aria-pressed={shown}
+      data-recording-toggle={shown ? "open" : "closed"} onClick={() => props.visibility.toggle()}>
+      <svg aria-hidden="true" className={styles.toggleIcon} viewBox="0 0 20 20" fill="none">
+        <path d={panelToggleIconPath} fill="currentColor" fillRule="evenodd" clipRule="evenodd" />
+      </svg>
+    </Button>
+  </Tooltip>;
 }
 
 /** What the sidebar injects into a tab body: the framework's tab hook. */

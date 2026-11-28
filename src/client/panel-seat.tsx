@@ -68,7 +68,8 @@ export function seatRecordingPanel(ctx: ClientContext, options: SeatedPanelOptio
   const faces = readSidebarFaces(ctx);
   // One authority for "the panel is open", read by the toggle, the shortcut and
   // whichever seat is in force.
-  const visibility = createPanelVisibility();
+  const visibility = createPanelVisibility(hasTabSurface(faces)
+    ? () => faces.controller?.openTab(RECORDING_TAB_KIND) : undefined);
   const panel = recordingPanelBody({
     panelProps: {
       currentSessionId: () => currentSessionId(ctx),
