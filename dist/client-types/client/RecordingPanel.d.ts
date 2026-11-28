@@ -64,8 +64,9 @@ interface TranscriptExportOptions {
     readonly setPending: (value: RecordingPendingAction) => void;
     readonly settings: ConfigForm<Record<string, unknown>> | undefined;
     readonly speakerNames: SpeakerNameMap;
+    /** The meeting whose transcript is on screen: the stored one, else the live one. */
+    readonly meetingId: string | null;
     readonly translate: Translate;
-    readonly view: RecordingRpcView | null;
 }
 /**
  * Exports the committed Markdown transcript. The configured folder is used by
@@ -73,6 +74,6 @@ interface TranscriptExportOptions {
  * export also configures the plugin setting. Renamed speakers are sent along,
  * and an untouched map leaves the payload exactly as before.
  */
-export declare function useTranscriptExport(options: TranscriptExportOptions): (choose: boolean) => Promise<void>;
+export declare function useTranscriptExport(options: TranscriptExportOptions): () => Promise<void>;
 export declare function RecordingPanel(props: RecordingPanelProps): import("react/jsx-runtime").JSX.Element;
 export {};

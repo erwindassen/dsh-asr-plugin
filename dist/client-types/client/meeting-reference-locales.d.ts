@@ -102,7 +102,7 @@ export declare const zh: {
     readonly "panel.error.generic": "操作未完成。请重试；若再次失败，请查看技术详情。";
     readonly "panel.error.details": "技术详情";
     readonly "panel.export": "导出转写";
-    readonly "panel.exportHint": "导出 Markdown 到默认文件夹；按住 ⌥ 选择保存位置。";
+    readonly "panel.exportHint": "保存转写 Markdown";
     readonly "panel.exporting": "正在导出转写";
     readonly "panel.exportSaved": "已保存到 {path}";
     readonly "panel.error.export": "无法导出转写。请检查保存位置、文件夹权限后重试。";

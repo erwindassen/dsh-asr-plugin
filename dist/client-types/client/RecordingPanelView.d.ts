@@ -7,7 +7,7 @@ import type { ConfigForm } from "@deepseek-ai/dsh-client-ui-settings/client";
 export interface PanelViewProps {
     readonly attribution?: SpeakerAttribution | undefined;
     readonly exportNotice?: string | null;
-    readonly exportTranscript?: (choose: boolean) => Promise<void>;
+    readonly exportTranscript?: () => Promise<void>;
     readonly prepare?: (signal: AbortSignal) => Promise<void>;
     readonly hasRecordingHistory: boolean;
     readonly failure: string | null;

@@ -1991,7 +1991,7 @@ window.__ModuleLoader__.load({
 			"panel.error.generic": "操作未完成。请重试；若再次失败，请查看技术详情。",
 			"panel.error.details": "技术详情",
 			"panel.export": "导出转写",
-			"panel.exportHint": "导出 Markdown 到默认文件夹；按住 ⌥ 选择保存位置。",
+			"panel.exportHint": "保存转写 Markdown",
 			"panel.exporting": "正在导出转写",
 			"panel.exportSaved": "已保存到 {path}",
 			"panel.error.export": "无法导出转写。请检查保存位置、文件夹权限后重试。",
@@ -2124,7 +2124,7 @@ window.__ModuleLoader__.load({
 			"panel.error.details": "Technical details",
 			"panel.noSession": "Create or select a workspace first",
 			"panel.export": "Export transcript",
-			"panel.exportHint": "Exports Markdown to the default folder; hold ⌥ to choose a location.",
+			"panel.exportHint": "Save transcript markdown",
 			"panel.exporting": "Exporting transcript",
 			"panel.exportSaved": "Saved to {path}",
 			"panel.error.export": "The transcript could not be exported. Check the folder and its permissions, then retry.",
@@ -3290,6 +3290,16 @@ window.__ModuleLoader__.load({
 		* exists, delete it irreversibly once the user says so twice, and ingest the
 		* committed transcript into the knowledge base.
 		*/
+		/**
+		* Whether the save button has a transcript to read: the stored meeting on
+		* screen, or a live one whose transcript is already committed.
+		* @param props - the panel props.
+		* @returns whether saving can do anything.
+		*/
+		function hasTranscript(props) {
+			if (props.stored?.transcript != null) return true;
+			return props.view?.transcriptVersion != null;
+		}
 		function StoredTranscriptHeader({ actions, stored, translate }) {
 			const transcript = stored.transcript;
 			if (transcript === null) return null;
@@ -3625,8 +3635,8 @@ window.__ModuleLoader__.load({
 									"aria-label": props.pendingAction === "export" ? translate("panel.exporting") : translate("panel.export"),
 									icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: "export" }),
 									"aria-busy": props.pendingAction === "export",
-									disabled: props.exportTranscript === void 0 || props.pending || props.view?.transcriptVersion == null,
-									onClick: (event) => void props.exportTranscript?.(event.altKey)
+									disabled: props.exportTranscript === void 0 || props.pending || !hasTranscript(props),
+									onClick: () => void props.exportTranscript?.()
 								})
 							}),
 							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip, {
@@ -4631,20 +4641,20 @@ window.__ModuleLoader__.load({
 		* and an untouched map leaves the payload exactly as before.
 		*/
 		function useTranscriptExport(options) {
-			return (0, react.useCallback)(async (choose) => {
-				const view = options.view;
-				if (view === null) return;
+			return (0, react.useCallback)(async () => {
+				const meetingId = options.meetingId;
+				if (meetingId === null) return;
 				const speakerNames = assignedSpeakerNames(options.labels, options.speakerNames);
 				options.setPending("export");
 				options.setError(null);
 				options.setNotice(null);
 				try {
 					const result = await options.client.exportTranscript({
-						destination: choose ? "choose" : "default",
+						destination: "choose",
 						format: "md",
 						include_speakers: true,
 						include_timestamps: true,
-						meeting_id: view.meetingId,
+						meeting_id: meetingId,
 						...Object.keys(speakerNames).length === 0 ? {} : { speaker_names: speakerNames }
 					});
 					if (!options.mounted.current) return;
@@ -4726,6 +4736,14 @@ window.__ModuleLoader__.load({
 				meetingId: snapshot.view?.meetingId ?? null,
 				mounted: snapshot.mounted
 			});
+			const failure = snapshot.error ?? trackError(snapshot.view);
+			const stored = useStoredMeetings({
+				client,
+				mounted: snapshot.mounted,
+				active: true,
+				recordingPhase: snapshot.view?.phase ?? null,
+				translate
+			});
 			const exportTranscript = useTranscriptExport({
 				client,
 				labels,
@@ -4736,15 +4754,7 @@ window.__ModuleLoader__.load({
 				settings,
 				speakerNames: attribution.names,
 				translate,
-				view: snapshot.view
-			});
-			const failure = snapshot.error ?? trackError(snapshot.view);
-			const stored = useStoredMeetings({
-				client,
-				mounted: snapshot.mounted,
-				active: true,
-				recordingPhase: snapshot.view?.phase ?? null,
-				translate
+				meetingId: stored.transcript?.meeting_id ?? snapshot.view?.meetingId ?? null
 			});
 			const [confirmingDelete, setConfirmingDelete] = (0, react.useState)(false);
 			(0, react.useEffect)(() => {
