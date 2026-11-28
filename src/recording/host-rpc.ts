@@ -18,6 +18,8 @@ import {
   type RecordingRpcSegment,
   type StoredMeetingAudioRpc,
   type StoredMeetingAudioRpcPayload,
+  type StoredMeetingDeleteRpcPayload,
+  type StoredMeetingDeleteRpcValue,
   type StoredMeetingIngestionRpc,
   type StoredMeetingTranscriptRpcPayload,
   type StoredMeetingRpcEntry,
@@ -239,6 +241,10 @@ function failure(error: unknown): RecordingRpcResult {
 /** The stored-meeting panel and its bundle sync, kept out of the positional list. */
 export interface StoredMeetingRpcPorts {
   readonly panel: StoredMeetingPanelPort;
+  /** Remove one meeting with its transcript and audio; the OKF bundle stays. */
+  readonly remove: {
+    remove(input: { readonly meeting_id: string }, signal?: AbortSignal): Promise<StoredMeetingDeleteRpcValue>;
+  };
   readonly sync: {
     sync(input: { readonly apply?: boolean }, signal?: AbortSignal): Promise<StoredMeetingsSyncRpcValue>;
   };
@@ -355,6 +361,20 @@ function storedMeetingsPayload(payload: unknown): StoredMeetingsRpcPayload {
 function storedMeetingTranscriptPayload(payload: unknown): StoredMeetingTranscriptRpcPayload {
   const value = record(payload);
   if (value === null || !exact(value, ["meeting_id"])
+    || typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id)) inputError();
+  return { meeting_id: value.meeting_id };
+}
+
+/**
+ * The delete payload: a meeting id, and nothing else.
+ *
+ * Deleting needs no confirmation flag here because the panel asks first and
+ * there is only one button that reaches this — unlike freeing audio, which can
+ * be reached from a stale selection.
+ */
+function storedMeetingDeletePayload(payload: unknown): StoredMeetingDeleteRpcPayload {
+  const value = record(payload);
+  if (value === null || !exact(value, ["confirm", "meeting_id"])
     || typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id)) inputError();
   return { meeting_id: value.meeting_id };
 }
@@ -540,6 +560,15 @@ export function registerRecordingHostRpc(
             },
           };
         }
+      }
+      if (stored !== undefined && endpoint === "meetings/delete") {
+        const request = storedMeetingDeletePayload(payload);
+        const removed = await stored.remove.remove({ meeting_id: request.meeting_id }, signal);
+        if (removed.meeting_id !== request.meeting_id
+          || !Number.isSafeInteger(removed.freed_bytes) || removed.freed_bytes < 0) {
+          throw new Error("PORT_CONTRACT");
+        }
+        return { ok: true, value: { freed_bytes: removed.freed_bytes, meeting_id: removed.meeting_id } };
       }
       if (endpoint === "meetings/audio/delete") {
         const request = storedMeetingAudioPayload(payload);

@@ -9,7 +9,9 @@
   border: 0;
   border-left: 1px solid var(--dsw-alias-border-l2);
   border-radius: 0;
-  background: var(--dsw-alias-settings-card-fill);
+  /* The page surface DSH paints behind its own pages, so the panel follows the
+     light/dark theme instead of sitting on the greyer card fill. */
+  background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
   font-family: var(--dsw-font-family);
   font-size: 12px;
@@ -17,7 +19,7 @@
 }
 /* A fullscreen column covers the app: the panel has to paint a surface of its own. */
 [data-recording-panel-presentation="fullscreen"] .panel,
-[data-recording-panel-presentation="fullscreen"] > div { background: var(--dsw-alias-bg-primary, var(--dsw-alias-settings-card-fill)); }
+[data-recording-panel-presentation="fullscreen"] > div { background: var(--dsw-alias-bg-base); }
 .collapsedBody { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .collapsedBody[hidden] { display: none; }
 .header { display: flex; align-items: center; gap: 4px; flex-shrink: 0; height: 46px; padding: 5px; box-sizing: border-box; }
@@ -113,7 +115,11 @@
 .sectionHeading > span:first-child { flex: 1; min-width: 0; }
 .sectionHeading > .chip { text-transform: none; font-weight: 400; letter-spacing: 0; }
 .meetingList { display: flex; flex-direction: column; gap: 2px; max-height: 232px; overflow-y: auto; }
-.meetingRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: baseline; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.meetingRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 4px; align-items: center; border-radius: 8px; }
+.meetingSelect { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: baseline; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.meetingSelect:focus-visible { outline: 2px solid var(--dsw-alias-interactive-border); outline-offset: -2px; }
+.meetingDelete { flex-shrink: 0; margin-right: 4px; opacity: 0.55; }
+.meetingRow:hover .meetingDelete, .meetingDelete:focus-visible { opacity: 1; }
 .meetingRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .meetingRow[data-selected="true"] { background: var(--dsw-alias-interactive-bg-selected); }
 .meetingRow:focus-visible { outline: 2px solid var(--dsw-alias-border-outline); outline-offset: -2px; }

@@ -398,7 +398,23 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
         { dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, engine: selectedEngine(context), signal },
       ), downloads, recording.permissions, signal => application.prepareRecording(signal), transcripts,
       recording.devices, chooseOkfDirectory, lifetime.okf?.speakerNames,
-      { panel: storedMeetings, sync: storedMeetingSync });
+      {
+        panel: storedMeetings,
+        sync: storedMeetingSync,
+        // Rows, transcript and audio: the same deletion meeting_delete performs.
+        // The OKF bundle is a derived derivative and is deliberately untouched.
+        remove: {
+          remove: async (input: { readonly meeting_id: string }) => {
+            // getMeetingRecord throws MEETING_NOT_FOUND, which the RPC reports.
+            const meeting = application.getMeetingRecord(input.meeting_id);
+            const outcome = await application.deleteMeeting({
+              meetingId: input.meeting_id,
+              expectedVersion: meeting.transcriptVersion,
+            });
+            return { freed_bytes: outcome.freedBytes, meeting_id: outcome.meetingId };
+          },
+        },
+      });
       webContext.effect(() => removeRpc, "dsh-asr: recording client RPC");
     });
   } catch (error) {

@@ -326,6 +326,7 @@ it("serves the stored-meeting panel and deletes audio only with an explicit conf
     ingestionStatus: vi.fn(),
   };
   const sync = { sync: vi.fn(async () => ({ removed: 1, kept: 2 })) };
+  const remove = { remove: vi.fn(async (input: { readonly meeting_id: string }) => ({ freed_bytes: 1, meeting_id: input.meeting_id })) };
   const application = {
     getRecordingState: () => null,
     deleteMeetingAudio: vi.fn(async (input: { meetingId: string; confirm: boolean }) => {
@@ -335,7 +336,7 @@ it("serves the stored-meeting panel and deletes audio only with an explicit conf
   };
   registerRecordingHostRpc({ rpc: { handle: (_channel, value) => { handler = value; return async () => {}; } } },
     application as unknown as MeetingApplication, undefined, undefined, undefined, undefined, undefined,
-    undefined, undefined, undefined, { panel, sync });
+    undefined, undefined, undefined, { panel, remove, sync });
   const signal = new AbortController().signal;
 
   expect(await handler("meetings/list", {}, signal)).toEqual({ ok: true, value: { items: [item] } });

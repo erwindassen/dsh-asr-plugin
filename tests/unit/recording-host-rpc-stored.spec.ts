@@ -82,8 +82,12 @@ function panelPort(overrides: Partial<StoredMeetingPanelPort> = {}): StoredMeeti
   };
 }
 
-function storedPort(panel: StoredMeetingPanelPort, sync = vi.fn(async () => ({ removed: 2, kept: 7 }))) {
-  return { panel, sync: { sync } } as const;
+function storedPort(
+  panel: StoredMeetingPanelPort,
+  sync = vi.fn(async () => ({ removed: 2, kept: 7 })),
+  remove = vi.fn(async (input: { readonly meeting_id: string }) => ({ freed_bytes: 4096, meeting_id: input.meeting_id })),
+) {
+  return { panel, sync: { sync }, remove: { remove } } as const;
 }
 
 it("lists meetings with the default page size and rejects an out-of-range limit", async () => {
@@ -173,6 +177,33 @@ it("deletes audio only against an explicit confirmation", async () => {
   await expect(call({ meeting_id: MEETING, confirm: "yes" }))
     .resolves.toMatchObject({ ok: false, error: { message: "ENGINE_FAILURE" } });
   expect(deleteMeetingAudio).toHaveBeenCalledTimes(2);
+});
+
+it("deletes a whole meeting through the port and leaves the bundle alone", async () => {
+  const meetings = panelPort();
+  const remove = vi.fn(async (input: { readonly meeting_id: string }) => ({ freed_bytes: 8192, meeting_id: input.meeting_id }));
+  const call = handler({ stored: storedPort(meetings, undefined, remove) });
+
+  await expect(call("meetings/delete", { meeting_id: MEETING })).resolves.toEqual({
+    ok: true, value: { meeting_id: MEETING, freed_bytes: 8192 },
+  });
+  expect(remove).toHaveBeenCalledWith({ meeting_id: MEETING }, expect.any(AbortSignal));
+  // The panel already asked; the payload carries no other switch.
+  await expect(call("meetings/delete", { meeting_id: MEETING, force: true }))
+    .resolves.toMatchObject({ ok: false, error: { message: "ENGINE_FAILURE" } });
+  // A path or a bogus id never reaches the port.
+  await expect(call("meetings/delete", { meeting_id: "../../etc" }))
+    .resolves.toMatchObject({ ok: false, error: { message: "ENGINE_FAILURE" } });
+  expect(remove).toHaveBeenCalledTimes(1);
+});
+
+it("refuses a port that answers for a different meeting", async () => {
+  const meetings = panelPort();
+  const other = "22222222-2222-4222-8222-222222222222";
+  const remove = vi.fn(async () => ({ freed_bytes: 1, meeting_id: other }));
+  const call = handler({ stored: storedPort(meetings, undefined, remove) });
+  await expect(call("meetings/delete", { meeting_id: MEETING }))
+    .resolves.toMatchObject({ ok: false, error: { message: "ENGINE_FAILURE" } });
 });
 
 it("reveals a stored meeting's audio through the panel without any path crossing the wire", async () => {

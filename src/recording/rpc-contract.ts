@@ -25,6 +25,7 @@ export const RECORDING_RPC_ENDPOINTS = [
   "meetings/transcript",
   "meetings/audio/reveal",
   "meetings/audio/delete",
+  "meetings/delete",
   "meetings/sync",
   "okf/ingest",
   "okf/ingest/status",
@@ -241,6 +242,18 @@ export interface StoredMeetingAudioRpcPayload {
   readonly confirm?: boolean;
 }
 
+/** Delete the whole meeting: its rows, its transcript and its audio file. */
+export interface StoredMeetingDeleteRpcPayload {
+  readonly meeting_id: string;
+  /** Ignored by this endpoint; deletion always requires the explicit button. */
+  readonly confirm?: boolean;
+}
+
+export interface StoredMeetingDeleteRpcValue {
+  readonly meeting_id: string;
+  readonly freed_bytes: number;
+}
+
 export interface StoredMeetingAudioDeletedRpcValue {
   readonly meeting_id: string;
   readonly freed_bytes: number;
@@ -289,7 +302,7 @@ export type RecordingEventRpc =
 export type RecordingRpcValue = RecordingPermissions | null | ModelDownloadStatus | ModelSettingsStatus | RecordingRpcStateValue | RecordingRpcView | TranscriptExportRpcValue | SpeakerNamesRpcValue | AudioDeviceInventoryRpc | string
   | readonly MeetingReferenceRpcCandidate[] | MeetingReferenceRpcCandidate
   | StoredMeetingsRpcValue | StoredMeetingTranscriptRpcValue | StoredMeetingsSyncRpcValue
-  | OkfIngestRpcValue | StoredMeetingAudioDeletedRpcValue;
+  | OkfIngestRpcValue | StoredMeetingAudioDeletedRpcValue | StoredMeetingDeleteRpcValue;
 
 export type RecordingRpcResult<T = RecordingRpcValue> =
   | { readonly ok: true; readonly value: T }

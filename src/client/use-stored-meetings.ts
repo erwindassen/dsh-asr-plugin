@@ -49,6 +49,10 @@ export interface StoredMeetings {
   readonly reload: () => void;
   readonly openAudio: () => Promise<void>;
   readonly deleteAudio: () => Promise<void>;
+  /** Delete one meeting entirely; the bundle keeps whatever it already holds. */
+  readonly deleteMeeting: (meetingId: string) => Promise<void>;
+  readonly meetingFailure: string | null;
+  readonly clearedFailure: () => void;
   readonly ingestion: MeetingIngestion;
 }
 
@@ -286,6 +290,21 @@ export function useStoredMeetings(options: {
     }
   }, [audioMeetingId, client, mounted, reload]);
 
+  const [meetingFailure, setMeetingFailure] = useState<string | null>(null);
+  const deleteMeeting = useCallback(async (meetingId: string) => {
+    setMeetingFailure(null);
+    try {
+      await client.deleteMeeting({ meeting_id: meetingId });
+      if (!mounted.current) return;
+      setTranscript(current => current?.meeting_id === meetingId ? null : current);
+      setFreedBytes(null);
+      reload();
+    } catch {
+      if (mounted.current) setMeetingFailure(translate("panel.deleteMeetingFailed"));
+    }
+  }, [client, mounted, reload, translate]);
+  const clearedFailure = useCallback(() => setMeetingFailure(null), []);
+
   const ingestion = useMeetingIngestion({
     client, meetingId: audioMeetingId, mounted, onSettled: reload,
   });
@@ -296,7 +315,8 @@ export function useStoredMeetings(options: {
   return {
     entries, loading, error, selected, transcript, transcriptLoading,
     transcriptError: transcriptError === null ? null : failureText === null ? transcriptError : transcriptError,
-    audioFailure, freedBytes, select, clear, reload, openAudio, deleteAudio, ingestion,
+    audioFailure, freedBytes, select, clear, reload, openAudio, deleteAudio,
+    deleteMeeting, meetingFailure, clearedFailure, ingestion,
   };
 }
 

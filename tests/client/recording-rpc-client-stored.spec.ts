@@ -74,6 +74,17 @@ function source(open: RecordingEventSource["openWebSocket"]) {
 }
 
 describe("stored meeting endpoints", () => {
+  it("deletes one meeting and checks the answer is about that meeting", async () => {
+    const { call, client } = rpc({ meeting_id: MEETING, freed_bytes: 8192 });
+    await expect(client.deleteMeeting({ meeting_id: MEETING })).resolves.toEqual({
+      freed_bytes: 8192, meeting_id: MEETING,
+    });
+    expect(endpoint(call)).toBe("dsh-asr-recording/meetings/delete");
+
+    const other = rpc({ meeting_id: OTHER, freed_bytes: 1 });
+    await expect(other.client.deleteMeeting({ meeting_id: MEETING })).rejects.toThrow(/INVALID_RESPONSE/);
+  });
+
   it("lists meetings through the frozen endpoint", async () => {
     const { call, client } = rpc({ items: [entry] });
     await expect(client.listMeetings()).resolves.toMatchObject({ items: [{ meeting_id: MEETING }] });

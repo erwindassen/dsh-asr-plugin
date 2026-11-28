@@ -93,20 +93,52 @@ function RecordingStatus({ pendingAction, translate, view }: Pick<PanelViewProps
   </>;
 }
 
-function Preview({ attribution, preview, translate, view }: Pick<PanelViewProps, "attribution" | "preview" | "translate" | "view">) {
-  const names = attribution?.names ?? {};
-  return <div className={styles.preview} aria-label={translate("panel.previewAria")}>
+/**
+ * The transcript under the meeting list: the stored one when a meeting is
+ * selected, otherwise the live draft of the recording in progress.
+ *
+ * A stored transcript is read-only, so it never borrows the attribution editor's
+ * in-progress names; it already carries the names the host resolved when it
+ * assembled the page.
+ * @param props - the panel props this section reads.
+ * @returns the preview block.
+ */
+function Preview(props: Pick<PanelViewProps, "attribution" | "preview" | "stored" | "translate" | "view">) {
+  const { attribution, translate, view } = props;
+  const stored = props.stored?.transcript ?? null;
+  const segments = stored === null
+    ? props.preview.map(segment => ({
+      key: String(segment.seq),
+      atMs: segment.startMs,
+      speaker: segment.speakerLabel === null
+        ? null
+        : speakerNameFor(segment.speakerLabel, attribution?.names ?? {}),
+      text: segment.text,
+    }))
+    : stored.segments.map(segment => ({
+      key: String(segment.seq),
+      atMs: segment.startMs,
+      // The host already applied the stored attribution to these names.
+      speaker: segment.speakerLabel,
+      text: segment.text,
+    }));
+  const empty = segments.length > 0
+    ? null
+    : stored === null
+      ? (view === null ? "panel.readyHint" : "panel.draftWaiting")
+      : "panel.storedEmptyTranscript";
+  return <div className={styles.preview} aria-label={stored === null
+    ? translate("panel.previewAria") : translate("panel.storedTitle")}>
     <div className={styles.previewHeading}>
-      <span className={styles.previewTitle}>{translate("panel.previewAria")}</span>
+      <span className={styles.previewTitle}>{stored === null
+        ? translate("panel.previewAria") : translate("panel.storedTitle")}</span>
       <span className={styles.chip}>{translate("panel.previewSpeaker")}</span>
     </div>
     <div className={styles.segments}>
-      {preview.length === 0 && <span className={styles.hint}>
-        {translate(view === null ? "panel.readyHint" : "panel.draftWaiting")}
-      </span>}
-      {preview.map(segment => <div className={styles.segment} key={segment.seq}>
-        <span className={styles.segmentMeta}>{durationClock(segment.startMs)}
-          {segment.speakerLabel !== null && ` · ${speakerNameFor(segment.speakerLabel, names)}`}</span>
+      {empty !== null && <span className={styles.hint}>{translate(empty)}</span>}
+      {segments.map(segment => <div className={styles.segment} key={segment.key}>
+        <span className={styles.segmentMeta}>{durationClock(segment.atMs)}
+          {segment.speaker !== null && segment.speaker !== "" && ` · ${segment.speaker}`}</span>
         <span className={styles.text}>{segment.text}</span>
       </div>)}
     </div>
@@ -221,13 +253,30 @@ function StoredTranscriptHeader({ actions, stored, translate }: {
   </section>;
 }
 
+/**
+ * Ask, then delete: the meeting and its audio go, the knowledge base stays.
+ * @param entry - the row the trash belongs to.
+ * @param stored - the list actions.
+ * @param translate - panel copy.
+ */
+async function confirmMeetingDelete(
+  entry: StoredMeetingRpcEntry, stored: StoredMeetings, translate: Translate,
+): Promise<void> {
+  const title = entry.title || translate("panel.untitled");
+  const asked = typeof window === "undefined" ? true
+    : window.confirm(`${translate("panel.deleteMeeting")}: ${title}\n\n${translate("panel.deleteMeetingConfirm")}`);
+  if (!asked) return;
+  await stored.deleteMeeting(entry.meeting_id);
+}
+
 function elapsedSeconds(startedAtMs: number | null): string | null {
   if (startedAtMs === null) return null;
   return String(Math.max(0, Math.round((Date.now() - startedAtMs) / 1_000)));
 }
 
-function MeetingRow({ entry, onSelect, selected, translate }: {
+function MeetingRow({ entry, onDelete, onSelect, selected, translate }: {
   readonly entry: StoredMeetingRpcEntry;
+  readonly onDelete: (entry: StoredMeetingRpcEntry) => void;
   readonly onSelect: () => void;
   readonly selected: boolean;
   readonly translate: Translate;
@@ -235,18 +284,27 @@ function MeetingRow({ entry, onSelect, selected, translate }: {
   const state = meetingState(entry);
   const runningSince = entry.ingestion.state === "running" ? elapsedSeconds(entry.ingestion.started_at_ms) : null;
   const date = entry.started_at === null ? null : new Date(entry.started_at).toLocaleString();
-  return <button type="button" role="option" aria-selected={selected} className={styles.meetingRow}
-    data-selected={selected ? "true" : undefined} onClick={onSelect}>
-    <span className={styles.meetingTitle}>{entry.title || translate("panel.untitled")}</span>
-    <span className={styles.meetingFacts}>
-      {date !== null && <span>{date}</span>}
-      {entry.duration_ms !== null && <span>{durationClock(entry.duration_ms)}</span>}
-    </span>
-    <span className={styles.meetingState} data-tone={state.tone}>
-      <StateDot size={6} state={state.tone} />{translate(state.key)}
-      {runningSince !== null && <span className={styles.hint}> · {translate("panel.runningFor", { seconds: runningSince })}</span>}
-    </span>
-  </button>;
+  // The row is a list option built from two buttons: the body selects, the trash
+  // deletes. A button inside a button is invalid, so they are siblings.
+  return <div role="option" aria-selected={selected} className={styles.meetingRow}
+    data-selected={selected ? "true" : undefined}>
+    <button type="button" className={styles.meetingSelect} onClick={onSelect}>
+      <span className={styles.meetingTitle}>{entry.title || translate("panel.untitled")}</span>
+      <span className={styles.meetingFacts}>
+        {date !== null && <span>{date}</span>}
+        {entry.duration_ms !== null && <span>{durationClock(entry.duration_ms)}</span>}
+      </span>
+      <span className={styles.meetingState} data-tone={state.tone}>
+        <StateDot size={6} state={state.tone} />{translate(state.key)}
+        {runningSince !== null && <span className={styles.hint}> · {translate("panel.runningFor", { seconds: runningSince })}</span>}
+      </span>
+    </button>
+    <Button size="sm" className={styles.meetingDelete} variant="ghost"
+      aria-label={`${translate("panel.deleteMeeting")}: ${entry.title || translate("panel.untitled")}`}
+      title={translate("panel.deleteMeetingConfirm")}
+      icon={<RecordingIcon name="trash" />}
+      onClick={() => onDelete(entry)} />
+  </div>;
 }
 
 /**
@@ -272,8 +330,12 @@ function StoredMeetingsSection({ stored, translate, view }: {
         && <span className={styles.hint}>{translate("panel.meetingsEmpty")}</span>}
       {stored.entries.map(entry => <MeetingRow key={entry.meeting_id} entry={entry} translate={translate}
         selected={entry.meeting_id === stored.transcript?.meeting_id}
+        onDelete={request => void confirmMeetingDelete(request, stored, translate)}
         onSelect={() => stored.select(entry.meeting_id)} />)}
     </div>
+    {stored.meetingFailure !== null && <span className={`${styles.hint} ${styles.warning}`} role="alert">
+      {stored.meetingFailure}
+    </span>}
     {view !== null && isActive(view) && <span className={styles.hint}>{translate("panel.meetingsLiveHint")}</span>}
   </section>;
 }

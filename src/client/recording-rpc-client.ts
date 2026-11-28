@@ -30,6 +30,7 @@ import {
   type SpeakerNamesRpcValue,
   type StoredMeetingAudioRpc,
   type StoredMeetingAudioRpcPayload,
+  type StoredMeetingDeleteRpcValue,
   type StoredMeetingAudioDeletedRpcValue,
   type StoredMeetingIngestionRpc,
   type StoredMeetingRpcEntry,
@@ -400,6 +401,15 @@ function syncValue(value: unknown): StoredMeetingsSyncRpcValue {
   return { removed: nonnegativeInteger(item.removed), kept: nonnegativeInteger(item.kept) };
 }
 
+function deleteMeetingValue(value: unknown, meetingId: string): StoredMeetingDeleteRpcValue {
+  const shaped = record(value);
+  if (shaped === null || shaped.meeting_id !== meetingId || typeof shaped.freed_bytes !== "number"
+    || !Number.isSafeInteger(shaped.freed_bytes) || shaped.freed_bytes < 0) {
+    throw new Error("INVALID_RESPONSE");
+  }
+  return { freed_bytes: shaped.freed_bytes, meeting_id: shaped.meeting_id };
+}
+
 function audioDeletedValue(value: unknown, meetingId: string): StoredMeetingAudioDeletedRpcValue {
   const item = record(value);
   exact(item, ["meeting_id", "freed_bytes"]);
@@ -544,6 +554,14 @@ export class RecordingRpcClient {
   }
 
   /** Deletes one meeting's managed audio. Irreversible, so `confirm` is required. */
+  /**
+   * Delete a whole meeting: rows, transcript and audio file. The knowledge base
+   * bundle is a separate derivative and is never touched by this.
+   */
+  async deleteMeeting(payload: { readonly meeting_id: string }, signal?: AbortSignal): Promise<StoredMeetingDeleteRpcValue> {
+    return deleteMeetingValue(await call(this.rpc, "meetings/delete", payload, signal), payload.meeting_id);
+  }
+
   async deleteMeetingAudio(
     payload: StoredMeetingAudioRpcPayload,
     signal?: AbortSignal,
