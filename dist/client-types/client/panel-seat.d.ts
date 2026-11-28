@@ -6,8 +6,15 @@ import type { Translate } from "./RecordingPanel.js";
 import { type ShortcutRegistration } from "./panel-host.js";
 /** The fallback column slot, used only when the tab surface is unavailable. */
 export declare const PANEL_SLOT = "rightbar";
-/** The conversation header corner DSH's own column expand control lives in. */
-export declare const TOGGLE_SLOT = "conversation.session.header.corner";
+/**
+ * The conversation header's actions list, where a session toolbar belongs.
+ *
+ * Not `conversation.session.header.corner`: DSH declares that slot `kind:
+ * "single"` and already seats its own column expand control at priority 0, so a
+ * second registration at the same priority throws and aborts our apply. A list
+ * slot takes several entries and orders them by priority.
+ */
+export declare const TOGGLE_SLOT = "conversation.session.header.actions";
 export declare const TOGGLE_SLOT_ID = "dsh-asr-recording-toggle";
 /** What the panel is rendered with; its public props are unchanged. */
 export interface SeatedPanelOptions {

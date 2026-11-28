@@ -4998,8 +4998,16 @@ window.__ModuleLoader__.load({
 		//#region src/client/panel-seat.tsx
 		/** The fallback column slot, used only when the tab surface is unavailable. */
 		const PANEL_SLOT = "rightbar";
-		/** The conversation header corner DSH's own column expand control lives in. */
-		const TOGGLE_SLOT = "conversation.session.header.corner";
+		/**
+		* The conversation header's actions list, where a session toolbar belongs.
+		*
+		* Not `conversation.session.header.corner`: DSH declares that slot `kind:
+		* "single"` and already seats its own column expand control at priority 0, so a
+		* second registration at the same priority throws and aborts our apply. A list
+		* slot takes several entries and orders them by priority.
+		*/
+		const TOGGLE_SLOT = "conversation.session.header.actions";
+		const TOGGLE_SLOT_ID = "dsh-asr-recording-toggle";
 		/**
 		* Put the recording panel in DSH's right column and give it two ways in: an
 		* icon-only conversation-header toggle and one keyboard command.
@@ -5036,7 +5044,10 @@ window.__ModuleLoader__.load({
 				visibility
 			})), "dsh-asr: recording tab type");
 			else seatFallbackColumn(ctx, faces, panel, visibility);
-			ctx.slots.inject(TOGGLE_SLOT, () => ctx.slots.register({ name: TOGGLE_SLOT }, () => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingPanelToggle, {
+			ctx.slots.inject(TOGGLE_SLOT, () => ctx.slots.register({
+				name: TOGGLE_SLOT,
+				id: TOGGLE_SLOT_ID
+			}, () => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingPanelToggle, {
 				translate,
 				visibility
 			})));
