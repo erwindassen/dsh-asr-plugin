@@ -7,6 +7,7 @@ import {
   MAX_AUDIO_FRAMES,
   MAX_PCM_RANGE_FRAMES,
   openPcm16Wav,
+  PCM_SAMPLE_RATE,
 } from "../../src/audio/wav-reader.js";
 import { createWave, writeSparseWave } from "../helpers/wav-fixture.js";
 
@@ -144,7 +145,22 @@ describe("openPcm16Wav", () => {
     });
   });
 
-  it("拒绝超过四小时的规范 WAV", async () => {
+  it("opens a six-hour and an eight-hour WAV: meeting length is not bounded", async () => {
+    for (const hours of [6, 8]) {
+      const filePath = await fixturePath();
+      const frames = hours * 60 * 60 * PCM_SAMPLE_RATE;
+      await writeSparseWave(filePath, frames);
+      const reader = await openPcm16Wav(filePath);
+      try {
+        expect(reader.metadata.frameCount).toBe(frames);
+        await expect(reader.readFrames(0, 1_600)).resolves.toHaveLength(1_600);
+      } finally {
+        await reader.close();
+      }
+    }
+  });
+
+  it("rejects one WAV beyond the bounded read window instead of the old four hours", async () => {
     const filePath = await fixturePath();
     await writeSparseWave(filePath, MAX_AUDIO_FRAMES + 1);
 
@@ -152,6 +168,8 @@ describe("openPcm16Wav", () => {
       code: "AUDIO_READ_FAILED",
       reason: "AUDIO_TOO_LONG",
     });
+    // The bound moved: it is no longer the four-hour mark.
+    expect(MAX_AUDIO_FRAMES).toBeGreaterThan(PCM_SAMPLE_RATE * 60 * 60 * 4);
   });
 
   it("拒绝越界、非整数和超过 60 秒的区间读取", async () => {

@@ -14,6 +14,7 @@ import {
   SCHEMA_V3_SQL,
   SCHEMA_V4_SQL,
   SCHEMA_V5_SQL,
+  SCHEMA_VERSION,
 } from "../../src/storage/schema.js";
 
 const V1_SCHEMA_URL = new URL("../fixtures/storage/schema-v1.sql", import.meta.url);
@@ -163,7 +164,7 @@ it("打开 v2 数据库后无损增加 nullable 录音始止字段", async () =>
   repositories.splice(repositories.indexOf(repository), 1);
   const database = new DatabaseSync(filename);
   const version = database.prepare("PRAGMA user_version").get() as Record<string, unknown>;
-  expect(version.user_version).toBe(6);
+  expect(version.user_version).toBe(SCHEMA_VERSION);
   expect(database.prepare("SELECT segment_pk FROM segments").get())
     .toEqual({ segment_pk: 51 });
   expect(() => database.prepare(`
@@ -181,7 +182,7 @@ it("打开 v2 数据库后无损增加 nullable 录音始止字段", async () =>
   database.close();
 });
 
-it("新数据库直接创建 schema v6 与录音时间约束", async () => {
+it("新数据库直接创建当前 schema 与录音时间约束", async () => {
   const root = await mkdtemp(join(tmpdir(), "dsh-asr-schema-v3-"));
   const filename = join(root, "meetings.sqlite3");
   roots.push(root);
@@ -196,7 +197,7 @@ it("新数据库直接创建 schema v6 与录音时间约束", async () => {
   `).get() as Record<string, unknown> | undefined;
   database.close();
 
-  expect(version.user_version).toBe(6);
+  expect(version.user_version).toBe(SCHEMA_VERSION);
   expect(columns.map((column) => column.name)).toContain("origin");
   expect(columns.map((column) => column.name)).toContain("recording_started_at_ms");
   expect(columns.map((column) => column.name)).toContain("recording_ended_at_ms");
@@ -228,7 +229,7 @@ it("migrates v3 without guessing the historical processing mode", async () => {
   expect(repository.searchMeetings({ query: "identity preserved" }).items).toHaveLength(1);
 });
 
-it("migrates v4 through v5 to v6 without losing meetings and adds the ingestion table", async () => {
+it("migrates v4 through v5 to the current schema without losing meetings and adds the ingestion table", async () => {
   const root = await mkdtemp(join(tmpdir(), "dsh-asr-schema-v4-ingestion-"));
   roots.push(root);
   const filename = join(root, "meetings.sqlite3");
@@ -270,7 +271,7 @@ it("migrates v4 through v5 to v6 without losing meetings and adds the ingestion 
     SELECT sql FROM sqlite_master
     WHERE type = 'index' AND name = 'idx_okf_ingestion_latest'
   `).get() as Record<string, unknown> | undefined;
-  expect(version.user_version).toBe(6);
+  expect(version.user_version).toBe(SCHEMA_VERSION);
   expect(table?.sql).toContain("state IN ('running', 'succeeded', 'failed')");
   expect(table?.sql).toContain("ON DELETE CASCADE");
   expect(columns.map((column) => column.name)).toEqual([
@@ -294,7 +295,7 @@ it("migrates v4 through v5 to v6 without losing meetings and adds the ingestion 
   migrated.close();
 });
 
-it("migrates v5 to v6 without losing meetings and adds the speaker names table", async () => {
+it("migrates v5 to the current schema without losing meetings and adds the speaker names table", async () => {
   const root = await mkdtemp(join(tmpdir(), "dsh-asr-schema-v5-speakers-"));
   roots.push(root);
   const filename = join(root, "meetings.sqlite3");
@@ -324,7 +325,7 @@ it("migrates v5 to v6 without losing meetings and adds the speaker names table",
   `).get() as Record<string, unknown> | undefined;
   const columns = migrated.prepare("PRAGMA table_info(meeting_speaker_names)")
     .all() as Record<string, unknown>[];
-  expect(version.user_version).toBe(6);
+  expect(version.user_version).toBe(SCHEMA_VERSION);
   expect(table?.sql).toContain("PRIMARY KEY (meeting_id, label)");
   expect(table?.sql).toContain("ON DELETE CASCADE");
   expect(columns.map((column) => column.name)).toEqual(["meeting_id", "label", "name"]);

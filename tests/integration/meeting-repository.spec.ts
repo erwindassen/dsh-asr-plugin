@@ -10,6 +10,7 @@ import {
   openMeetingRepository,
   type MeetingRepository,
 } from "../../src/storage/meeting-repository.js";
+import { SCHEMA_VERSION } from "../../src/storage/schema.js";
 
 const roots: string[] = [];
 const repositories: MeetingRepository[] = [];
@@ -317,7 +318,7 @@ it("拒绝高于当前实现的数据库 schema", async () => {
   roots.push(root);
   const filename = join(root, "meetings.sqlite3");
   const database = new DatabaseSync(filename);
-  database.exec("PRAGMA user_version = 7");
+  database.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
   database.close();
 
   expect(() => openMeetingRepository(filename)).toThrow(expect.objectContaining({

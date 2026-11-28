@@ -2,6 +2,10 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { CreateAgentOptions } from "@deepseek-ai/dsh-agent";
 
+import {
+  startProgressDeadline,
+  type ProgressDeadline,
+} from "../worker/progress-deadline.js";
 import type { OkfAgentOutcome, OkfAgentPort, OkfAgentRequest, OkfMeetingView } from "./contracts.js";
 
 /** Prompt asset shared with the `okf` skill conventions. */
@@ -10,8 +14,15 @@ const INGEST_INSTRUCTION_URL = new URL("../../assets/prompts/okf-ingest.md", imp
 /** Skill the child agent must load before it writes any page. */
 export const OKF_INGEST_SKILL_NAME = "okf";
 
-/** Upper bound for one meeting ingestion; the host may shorten it. */
-export const DEFAULT_OKF_AGENT_TIMEOUT_MS = 10 * 60 * 1000;
+/**
+ * Longest silence tolerated while one meeting is ingested; the host may shorten
+ * it. It is a stall window, not a ceiling: an ingestion that keeps making
+ * progress is never cut short, however long a large meeting takes.
+ */
+export const DEFAULT_OKF_AGENT_STALL_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** @deprecated Use `DEFAULT_OKF_AGENT_STALL_TIMEOUT_MS`; the value is a stall window. */
+export const DEFAULT_OKF_AGENT_TIMEOUT_MS = DEFAULT_OKF_AGENT_STALL_TIMEOUT_MS;
 
 /**
  * The subset of an agent the ingestion needs. The real `AgentHandle` wraps an
@@ -21,6 +32,11 @@ export const DEFAULT_OKF_AGENT_TIMEOUT_MS = 10 * 60 * 1000;
 export interface OkfAgentHandle {
   followup(message: string): void;
   whenIdle(): Promise<void>;
+  /**
+   * Optional: resolves when the child shows new progress (a tool call, a
+   * message, a page write). Every event re-arms the stall window.
+   */
+  whenProgress?(): Promise<void>;
   /** Optional: stop the child when the request is aborted. */
   interrupt?(): void;
   /** Optional: release the child once the ingestion settles. */
@@ -35,6 +51,8 @@ export interface OkfIngestionAgentDeps {
   readonly agents: OkfAgentFactory;
   readonly skillAvailable: (name: string) => boolean;
   readonly sessionId: () => string;
+  /** Stall window override; `timeoutMs` is accepted as its former name. */
+  readonly stallTimeoutMs?: number;
   readonly timeoutMs?: number;
 }
 
@@ -46,7 +64,7 @@ const SKILL_CHECK_FAILED_MESSAGE = "The Open knowledge base skill could not be c
 const INSTRUCTION_UNAVAILABLE_MESSAGE = "The Open knowledge base instructions are unavailable.";
 const TRANSCRIPT_PATH_INVALID_MESSAGE = "The transcript copy path is outside the bundle.";
 
-type IdleOutcome = "idle" | "failed" | "aborted";
+type IdleOutcome = "idle" | "failed" | "aborted" | "stalled";
 
 function failed(message: string): OkfAgentOutcome {
   return { kind: "failed", message };
@@ -126,7 +144,11 @@ async function buildInstruction(request: OkfAgentRequest): Promise<string> {
   return `${prompt.trim()}\n\n${taskBlock(request)}\n`;
 }
 
-function waitForIdle(idle: Promise<void>, signal: AbortSignal): Promise<IdleOutcome> {
+function waitForIdle(
+  idle: Promise<void>,
+  signal: AbortSignal,
+  deadline: ProgressDeadline,
+): Promise<IdleOutcome> {
   if (signal.aborted) return Promise.resolve("aborted");
   let detach = (): void => {};
   const aborted = new Promise<IdleOutcome>(resolve => {
@@ -138,7 +160,53 @@ function waitForIdle(idle: Promise<void>, signal: AbortSignal): Promise<IdleOutc
     () => "idle",
     () => "failed",
   );
-  return Promise.race([settled, aborted]).finally(detach);
+  // Only a *fired* window is an outcome; a cancelled deadline means the leg is
+  // being torn down, so this race stays undecided and the caller decides.
+  const stalled: Promise<IdleOutcome> = deadline.fired().then((fired) => (
+    fired ? "stalled" as const : new Promise<IdleOutcome>(() => {})
+  ));
+  return Promise.race([settled, aborted, stalled]).finally(detach);
+}
+
+/**
+ * Re-arms the stall window on each child progress event. The loop ends when the
+ * child settles, the leg ends, or the window fires, so no listener outlives it.
+ */
+function pumpProgress(
+  handle: OkfAgentHandle,
+  deadline: ProgressDeadline,
+  settled: Promise<unknown>,
+  signal: AbortSignal,
+): Promise<void> {
+  const progress = handle.whenProgress;
+  if (progress === undefined || signal.aborted) return Promise.resolve();
+  const stop = (): Promise<"end"> => new Promise<"end">((resolve) => {
+    if (signal.aborted) {
+      resolve("end");
+      return;
+    }
+    const done = (): void => {
+      signal.removeEventListener("abort", done);
+      resolve("end");
+    };
+    signal.addEventListener("abort", done, { once: true });
+    void settled.then(done, done);
+    void deadline.fired().then(done, done);
+  });
+  return (async () => {
+    try {
+      while (true) {
+        const event = await Promise.race([
+          progress.call(handle).then(() => "progress" as const, () => "end" as const),
+          stop(),
+        ]);
+        if (event === "end") return;
+        deadline.report();
+      }
+    } catch {
+      // A failing progress probe is not progress; the stall window decides.
+    }
+  })();
 }
 
 function interrupt(handle: OkfAgentHandle): void {
@@ -165,9 +233,10 @@ async function dispose(handle: OkfAgentHandle): Promise<void> {
  * drives the child and maps its outcome.
  */
 export function createOkfIngestionAgent(deps: OkfIngestionAgentDeps): OkfAgentPort {
-  const timeoutMs = deps.timeoutMs !== undefined && deps.timeoutMs > 0
-    ? deps.timeoutMs
-    : DEFAULT_OKF_AGENT_TIMEOUT_MS;
+  const configured = deps.stallTimeoutMs ?? deps.timeoutMs;
+  const stallTimeoutMs = configured !== undefined && configured > 0
+    ? configured
+    : DEFAULT_OKF_AGENT_STALL_TIMEOUT_MS;
 
   return {
     async ingest(request: OkfAgentRequest): Promise<OkfAgentOutcome> {
@@ -193,11 +262,14 @@ export function createOkfIngestionAgent(deps: OkfIngestionAgentDeps): OkfAgentPo
 
       const controller = new AbortController();
       let timedOut = false;
-      const timer = setTimeout(() => {
+      const deadline = startProgressDeadline(stallTimeoutMs, {
+        now: () => performance.now(),
+      });
+      void deadline.fired().then((stalled) => {
+        if (!stalled) return;
         timedOut = true;
         controller.abort();
-      }, timeoutMs);
-      timer.unref();
+      });
       const onAbort = (): void => controller.abort();
       request.signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -220,8 +292,15 @@ export function createOkfIngestionAgent(deps: OkfIngestionAgentDeps): OkfAgentPo
         }
 
         handle.followup(instruction);
-        const outcome = await waitForIdle(handle.whenIdle(), controller.signal);
-        if (outcome === "aborted" || controller.signal.aborted) {
+        deadline.report();
+        const idle = handle.whenIdle();
+        // Re-arms the stall window on child progress; never outlives the leg.
+        const pumping = pumpProgress(handle, deadline, idle, controller.signal);
+        const outcome = await waitForIdle(idle, controller.signal, deadline);
+        // The pump observes the same deadline/settlement promises, so it settles
+        // once the idle outcome does; await it to leave nothing running.
+        await pumping;
+        if (outcome === "aborted" || outcome === "stalled" || controller.signal.aborted) {
           interrupt(handle);
           return failed(timedOut ? TIMEOUT_MESSAGE : CANCELLED_MESSAGE);
         }
@@ -232,7 +311,7 @@ export function createOkfIngestionAgent(deps: OkfIngestionAgentDeps): OkfAgentPo
           ? TIMEOUT_MESSAGE
           : controller.signal.aborted ? CANCELLED_MESSAGE : WRITER_FAILED_MESSAGE);
       } finally {
-        clearTimeout(timer);
+        deadline.cancel();
         request.signal?.removeEventListener("abort", onAbort);
         if (handle !== undefined) await dispose(handle);
       }

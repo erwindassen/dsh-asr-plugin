@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
 
 import {
-  MAX_RECORDING_CHUNKS_PER_TRACK,
   buildRecordingTimeline,
   renderRecordingWindow,
   type RecordingChunk,
@@ -42,23 +41,46 @@ it("mixes single, dual, gap and off-on chunks on one absolute timeline", async (
   ]);
 });
 
-it("accepts the five-second chunk count of a 183-minute meeting but remains bounded", () => {
-  const chunks = Array.from({ length: 2_204 }, (_, index) => ({
+function fiveSecondChunks(count: number): RecordingChunk[] {
+  return Array.from({ length: count }, (_, index) => ({
     id: `mic-${index}`,
     track: "mic" as const,
     startUs: index * 5_000_000,
     endUs: (index + 1) * 5_000_000,
     frameCount: 80_000,
   }));
-  expect(buildRecordingTimeline(chunks).chunks).toHaveLength(2_204);
-  expect(() => buildRecordingTimeline(Array.from(
-    { length: MAX_RECORDING_CHUNKS_PER_TRACK + 1 },
-    (_, index) => ({
-      id: `bounded-${index}`,
-      track: "mic" as const,
-      startUs: index * 1_000,
-      endUs: (index + 1) * 1_000,
-      frameCount: 16,
-    }),
-  ))).toThrowError(/too many chunks/);
+}
+
+it("accepts the five-second chunk count of a 183-minute meeting", () => {
+  expect(buildRecordingTimeline(fiveSecondChunks(2_204)).chunks).toHaveLength(2_204);
+});
+
+it.each([
+  ["six-hour", 6],
+  ["eight-hour", 8],
+])("builds a %s meeting timeline without a chunk or duration ceiling", (_label, hours) => {
+  const durationMs = hours * 60 * 60_000;
+  const count = durationMs / 5_000;
+  const timeline = buildRecordingTimeline(fiveSecondChunks(count));
+  expect(timeline.chunks).toHaveLength(count);
+  expect(timeline.originUs).toBe(0);
+  expect(timeline.frameCount).toBe(count * 80_000);
+  // The duration that used to be rejected by the four-hour bound.
+  expect(durationMs).toBeGreaterThan(4 * 60 * 60_000);
+});
+
+it("builds an eight-hour timeline beyond the former 4096-chunk cap on both tracks", () => {
+  const perTrack = (8 * 60 * 60) / 5;
+  expect(perTrack).toBeGreaterThan(4_096);
+  const chunks: RecordingChunk[] = [
+    ...fiveSecondChunks(perTrack),
+    ...fiveSecondChunks(perTrack).map((item) => ({
+      ...item,
+      id: `system-${item.id}`,
+      track: "system" as const,
+    })),
+  ];
+  const timeline = buildRecordingTimeline(chunks);
+  expect(timeline.chunks).toHaveLength(perTrack * 2);
+  expect(timeline.frameCount).toBe(perTrack * 80_000);
 });

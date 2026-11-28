@@ -1,7 +1,7 @@
 import { quantizePcm16Sample } from "./pcm16.js";
-import { MAX_AUDIO_FRAMES, PCM_SAMPLE_RATE } from "./wav-reader.js";
+import { PCM_SAMPLE_RATE } from "./wav-reader.js";
 
-export const MAX_RECORDING_CHUNKS_PER_TRACK = 4_096;
+/** One render window is bounded (one minute); the timeline itself is not. */
 const MAX_RENDER_FRAMES = PCM_SAMPLE_RATE * 60;
 
 export type RecordingTrack = "mic" | "system";
@@ -68,9 +68,6 @@ function assertTrackOrdering(chunks: readonly RecordingChunk[]): void {
   for (const track of ["mic", "system"] as const) {
     const selected = chunks.filter((chunk) => chunk.track === track)
       .sort((left, right) => left.startUs - right.startUs || left.endUs - right.endUs);
-    if (selected.length > MAX_RECORDING_CHUNKS_PER_TRACK) {
-      invalid("Recording track has too many chunks");
-    }
     for (let index = 1; index < selected.length; index += 1) {
       if (selected[index]!.startUs < selected[index - 1]!.endUs) {
         invalid("Recording chunks overlap within one track");
@@ -95,14 +92,22 @@ export function buildRecordingTimeline(input: readonly RecordingChunk[]): Record
   if (input.length < 1) invalid("Recording has no closed chunks");
   for (const chunk of input) assertChunk(chunk);
   assertTrackOrdering(input);
-  const originUs = Math.min(...input.map((chunk) => chunk.startUs));
+  // Meeting length is unbounded, so no per-track chunk count cap: frames are
+  // derived per chunk and the frame origin is normalised below.
+  let originUs = Number.POSITIVE_INFINITY;
+  let frameCount = 0;
+  for (const chunk of input) {
+    if (chunk.startUs < originUs) originUs = chunk.startUs;
+  }
   const chunks = input.map((chunk) => {
     const startFrame = framesForMicroseconds(chunk.startUs - originUs);
-    return { ...chunk, startFrame, endFrame: startFrame + chunk.frameCount };
+    const endFrame = startFrame + chunk.frameCount;
+    if (!Number.isSafeInteger(endFrame)) invalid("Recording timestamp exceeds the frame range");
+    if (endFrame > frameCount) frameCount = endFrame;
+    return { ...chunk, startFrame, endFrame };
   }).sort((left, right) => left.startFrame - right.startFrame || left.endFrame - right.endFrame);
   assertFrameOrdering(chunks);
-  const frameCount = Math.max(...chunks.map((chunk) => chunk.endFrame));
-  if (frameCount < 1 || frameCount > MAX_AUDIO_FRAMES) invalid("Recording duration is invalid");
+  if (frameCount < 1) invalid("Recording duration is invalid");
   return { originUs, frameCount, chunks };
 }
 

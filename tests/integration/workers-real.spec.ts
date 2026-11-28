@@ -53,7 +53,7 @@ function client(
       graceMs: 2_000,
     },
     readyTimeoutMs: 180_000,
-    runDeadlineMs: 600_000,
+    runStallTimeoutMs: 600_000,
     terminationTimeoutMs: 15_000,
   });
 }

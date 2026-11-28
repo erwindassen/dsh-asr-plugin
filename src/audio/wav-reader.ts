@@ -1,11 +1,17 @@
 import { open } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 
+import { MAX_AUDIO_DURATION_MS } from "./audio-limits.js";
 import { AudioReadError } from "./errors.js";
 import { pcm16Sample } from "./pcm16.js";
 
 export const PCM_SAMPLE_RATE = 16_000;
-export const MAX_AUDIO_FRAMES = PCM_SAMPLE_RATE * 60 * 60 * 4;
+/**
+ * Bounded single-WAV size: the file may be read whole, so one WAV is limited to
+ * `MAX_AUDIO_DURATION_MS` of PCM. A longer meeting is read as many bounded
+ * windows instead of one oversized file.
+ */
+export const MAX_AUDIO_FRAMES = (PCM_SAMPLE_RATE * MAX_AUDIO_DURATION_MS) / 1_000;
 export const MAX_PCM_RANGE_FRAMES = PCM_SAMPLE_RATE * 60;
 
 const PCM_CHANNELS = 1;
@@ -209,7 +215,7 @@ async function parseMetadata(
   }
   const frameCount = parsed.dataByteLength / PCM_BLOCK_ALIGN;
   if (frameCount > MAX_AUDIO_FRAMES) {
-    throw new AudioReadError("AUDIO_TOO_LONG", "WAV exceeds four hours");
+    throw new AudioReadError("AUDIO_TOO_LONG", "WAV exceeds the bounded audio read window");
   }
   return {
     bitDepth: PCM_BIT_DEPTH,

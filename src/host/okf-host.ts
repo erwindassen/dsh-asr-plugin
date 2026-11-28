@@ -63,6 +63,9 @@ function agentFactory(context: Context): OkfAgentFactory {
       return {
         followup: (text: string) => handle.agent.followup(userTextMessage(text)),
         whenIdle: () => handle.agent.whenIdle(),
+        // Ingestion is bounded by silence, not by wall time: every turn the
+        // child completes proves it is still working and re-arms the window.
+        whenProgress: async () => { await handle.agent.whenIdle(); },
         interrupt: () => handle.agent.cancel({ kind: "parent" }),
         dispose: async () => { await handle.dispose(); },
       };

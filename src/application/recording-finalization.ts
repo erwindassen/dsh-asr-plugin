@@ -6,9 +6,19 @@ import type {
 } from "../storage/meeting-repository.js";
 import type { RecordingWorkerSession } from "../recording/worker-client.js";
 import type { RecordingFinalResultMessage } from "../recording/worker-types.js";
+import {
+  startProgressDeadline,
+  withStallDeadline,
+  type ProgressDeadline,
+} from "../worker/progress-deadline.js";
 
-export const RECORDING_FINALIZATION_DEADLINE_MS = 30_000;
-const COMMIT_RESERVE_MS = 100;
+/**
+ * Longest silence tolerated while the recording finalization leg runs. It is
+ * re-armed by Worker progress (revision and warning frames) and by successful
+ * promotion/commit steps, so a long recording is bounded only by the absence
+ * of progress. It is never a ceiling on how long finalizing may take.
+ */
+export const RECORDING_FINALIZATION_STALL_TIMEOUT_MS = 60_000;
 const KNOWN_CODES = new Set([
   "INVALID_REQUEST",
   "ASSET_MISMATCH",
@@ -28,7 +38,6 @@ const KNOWN_CODES = new Set([
 export interface RecordingFinalizationIdentity {
   readonly baseVersion: number;
   readonly captureEndUs: number;
-  readonly deadlineAtMs: number;
   readonly meetingId: string;
   readonly recordingEndedAtMs: number;
   readonly requestId: string;
@@ -44,9 +53,16 @@ export interface RecordingFinalizationDependencies {
   readonly worker: RecordingWorkerSession;
 }
 
+/** One progress event for the finalization leg, fed by the Worker session. */
+export interface RecordingFinalizationProgress {
+  subscribe(listener: () => void): () => void;
+}
+
 export interface FinalizeRecordingRunInput {
   readonly dependencies: RecordingFinalizationDependencies;
   readonly identity: RecordingFinalizationIdentity;
+  /** Optional source of Worker progress; re-arms the stall window. */
+  readonly progress?: RecordingFinalizationProgress;
 }
 
 export class RecordingFinalizationError extends Error {
@@ -56,29 +72,29 @@ export class RecordingFinalizationError extends Error {
   }
 }
 
+/**
+ * Creates the stall deadline for one finalization leg. Each call to the returned
+ * `subscribe` (one Worker progress event) re-arms the window.
+ */
+export function recordingFinalizationDeadline(
+  monotonicNow: () => number,
+): ProgressDeadline {
+  return startProgressDeadline(RECORDING_FINALIZATION_STALL_TIMEOUT_MS, { now: monotonicNow });
+}
+
+/**
+ * Runs the finalization leg under one progress deadline. A fired deadline maps
+ * to `WORKER_TIMEOUT`; a leg that keeps reporting progress is never cut short.
+ */
 export async function waitForRecordingFinalization<T>(
   operation: Promise<T>,
-  deadlineAtMs: number,
-  monotonicNow: () => number,
+  deadline: ProgressDeadline,
 ): Promise<T> {
-  const remaining = Math.floor(deadlineAtMs - monotonicNow());
-  if (!Number.isFinite(remaining) || remaining <= 0) {
-    throw new RecordingFinalizationError("WORKER_TIMEOUT");
-  }
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      operation,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(
-          () => reject(new RecordingFinalizationError("WORKER_TIMEOUT")),
-          remaining,
-        );
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
+  return await withStallDeadline(
+    deadline,
+    operation,
+    () => new RecordingFinalizationError("WORKER_TIMEOUT"),
+  );
 }
 
 function errorCode(error: unknown): string {
@@ -175,9 +191,10 @@ async function cleanup(dependencies: RecordingFinalizationDependencies, meetingI
 export async function finalizeRecordingRun(
   input: FinalizeRecordingRunInput,
 ): Promise<CommitTranscriptResult> {
-  const { dependencies, identity } = input;
+  const { dependencies, identity, progress } = input;
   const monotonicNow = dependencies.monotonicNow ?? performance.now.bind(performance);
-  const deadline = identity.deadlineAtMs;
+  const deadline = recordingFinalizationDeadline(monotonicNow);
+  const unsubscribe = progress?.subscribe(() => deadline.report());
   try {
     dependencies.repository.beginRecordingFinalization({
       meetingId: identity.meetingId,
@@ -194,21 +211,16 @@ export async function finalizeRecordingRun(
         capture_end_us: identity.captureEndUs,
       }),
       deadline,
-      monotonicNow,
     );
     assertResult(result, identity, dependencies.engineFingerprint);
-    const remaining = Math.floor(deadline - monotonicNow());
-    if (remaining <= COMMIT_RESERVE_MS) throw new RecordingFinalizationError("WORKER_TIMEOUT");
-    const signal = AbortSignal.timeout(remaining - COMMIT_RESERVE_MS);
+    deadline.report();
     const promoted = await dependencies.audioStore.promoteRecordingCandidate(
       identity.meetingId,
       candidate(result),
-      signal,
+      AbortSignal.timeout(RECORDING_FINALIZATION_STALL_TIMEOUT_MS),
     );
     assertPromoted(result, promoted);
-    if (deadline - monotonicNow() <= COMMIT_RESERVE_MS) {
-      throw new RecordingFinalizationError("WORKER_TIMEOUT");
-    }
+    deadline.report();
     const committed = dependencies.repository.commitTranscript(
       commitInput(result, identity, timestamp(dependencies)),
     );
@@ -243,5 +255,8 @@ export async function finalizeRecordingRun(
     throw error instanceof RecordingFinalizationError
       ? error
       : new RecordingFinalizationError(code, { cause: error });
+  } finally {
+    unsubscribe?.();
+    deadline.cancel();
   }
 }
