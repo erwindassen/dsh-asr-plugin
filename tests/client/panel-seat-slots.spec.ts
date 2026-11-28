@@ -28,6 +28,7 @@ function conversationHost(): SlotCore {
     children: {
       "conversation.session.header.corner": { kind: "single", scope: "session" },
       "conversation.session.header.actions": { kind: "list", scope: "session" },
+      "conversation.session.header.utilities": { kind: "list", scope: "session" },
       // The dock's column seat; it also declares the pane seats under it.
       rightbar: { kind: "single", scope: "session" },
       "rightbar.session": { kind: "single", scope: "session" },
@@ -81,10 +82,11 @@ describe("seating the panel in the real slot registry", () => {
     const core = conversationHost();
     // The column seat, because this context offers no sidebar-right faces.
     expect(() => seat(contextFor(core))).not.toThrow();
-    const actions = core.entriesOfSlot("conversation.session.header.actions" as never);
-    // The toggle reached a slot that accepts it; the corner keeps DSH's entry.
+    // The toggle sits in `utilities`, which DSH renders next to the corner slot
+    // holding its own panel button; the corner keeps exactly DSH's entry.
+    const utilities = core.entriesOfSlot("conversation.session.header.utilities" as never);
+    expect(utilities.length).toBe(1);
     expect(core.entriesOfSlot("conversation.session.header.corner" as never).length).toBe(1);
-    expect(actions).toBeDefined();
   });
 
   it("seats its toggle on the tab seat too", () => {

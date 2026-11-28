@@ -199,7 +199,7 @@ describe("seat choice", () => {
     // The column seat is the only registration that claims the right column.
     expect(names).toContain("rightbar");
     expect(names).not.toContain("sidebar.right.pane.tab");
-    expect(names).toContain("conversation.session.header.actions");
+    expect(names).toContain("conversation.session.header.utilities");
     // It warns once so a support report names the degraded path.
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();

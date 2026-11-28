@@ -27,14 +27,19 @@ import {
 /** The fallback column slot, used only when the tab surface is unavailable. */
 export const PANEL_SLOT = "rightbar";
 /**
- * The conversation header's actions list, where a session toolbar belongs.
+ * Where the header toggle and its status dot live.
  *
- * Not `conversation.session.header.corner`: DSH declares that slot `kind:
- * "single"` and already seats its own column expand control at priority 0, so a
- * second registration at the same priority throws and aborts our apply. A list
- * slot takes several entries and orders them by priority.
+ * `utilities` renders immediately left of `corner`, which holds DSH's own "show
+ * session panel" control — so the plugin's control sits beside the one a user
+ * reaches for when they want a panel. It is a list slot, never
+ * `conversation.session.header.corner`: DSH declares that one `kind: "single"`
+ * and seats its own control there at priority 0, so a second registration at
+ * the same priority throws and aborts `apply`.
+ *
+ * The panel stays reachable from the right-sidebar dock and the keyboard
+ * command, so nothing depends on this slot existing.
  */
-export const TOGGLE_SLOT = "conversation.session.header.actions";
+export const TOGGLE_SLOT = "conversation.session.header.utilities";
 export const TOGGLE_SLOT_ID = "dsh-asr-recording-toggle";
 
 /** What the panel is rendered with; its public props are unchanged. */
