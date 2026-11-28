@@ -33,6 +33,10 @@ export interface StoredMeetings {
     readonly reload: () => void;
     readonly openAudio: () => Promise<void>;
     readonly deleteAudio: () => Promise<void>;
+    /** Delete one meeting entirely; the bundle keeps whatever it already holds. */
+    readonly deleteMeeting: (meetingId: string) => Promise<void>;
+    readonly meetingFailure: string | null;
+    readonly clearedFailure: () => void;
     readonly ingestion: MeetingIngestion;
 }
 /**

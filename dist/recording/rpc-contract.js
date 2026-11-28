@@ -22,6 +22,7 @@ export const RECORDING_RPC_ENDPOINTS = [
     "meetings/transcript",
     "meetings/audio/reveal",
     "meetings/audio/delete",
+    "meetings/delete",
     "meetings/sync",
     "okf/ingest",
     "okf/ingest/status",

@@ -1,6 +1,6 @@
 import { type RecordingEventSource, type RecordingEventSubscription } from "./recording-events.js";
 import type { ClientConnectionRpc } from "@deepseek-ai/dsh-client-connection/client";
-import { type AudioDeviceInventoryRpc, type MeetingReferenceRpcCandidate, type MeetingReferenceRpcCandidatesPayload, type MeetingReferenceRpcResolvePayload, type OkfIngestRpcPayload, type OkfIngestRpcValue, type RecordingEventRpc, type RecordingRpcControlPayload, type RecordingRpcStateValue, type RecordingRpcView, type SaveSpeakerNamesRpcPayload, type SpeakerNamesRpcPayload, type SpeakerNamesRpcValue, type StoredMeetingAudioRpcPayload, type StoredMeetingAudioDeletedRpcValue, type StoredMeetingTranscriptRpcPayload, type StoredMeetingTranscriptRpcValue, type StoredMeetingsRpcPayload, type StoredMeetingsRpcValue, type StoredMeetingsSyncRpcPayload, type StoredMeetingsSyncRpcValue, type TranscriptExportRpcPayload, type TranscriptExportRpcValue } from "../recording/rpc-contract.js";
+import { type AudioDeviceInventoryRpc, type MeetingReferenceRpcCandidate, type MeetingReferenceRpcCandidatesPayload, type MeetingReferenceRpcResolvePayload, type OkfIngestRpcPayload, type OkfIngestRpcValue, type RecordingEventRpc, type RecordingRpcControlPayload, type RecordingRpcStateValue, type RecordingRpcView, type SaveSpeakerNamesRpcPayload, type SpeakerNamesRpcPayload, type SpeakerNamesRpcValue, type StoredMeetingAudioRpcPayload, type StoredMeetingDeleteRpcValue, type StoredMeetingAudioDeletedRpcValue, type StoredMeetingTranscriptRpcPayload, type StoredMeetingTranscriptRpcValue, type StoredMeetingsRpcPayload, type StoredMeetingsRpcValue, type StoredMeetingsSyncRpcPayload, type StoredMeetingsSyncRpcValue, type TranscriptExportRpcPayload, type TranscriptExportRpcValue } from "../recording/rpc-contract.js";
 export declare function parseRecordingRpcView(value: unknown): RecordingRpcView;
 export declare class RecordingRpcClient {
     private readonly rpc;
@@ -36,6 +36,13 @@ export declare class RecordingRpcClient {
      */
     revealMeetingAudio(payload: StoredMeetingAudioRpcPayload, signal?: AbortSignal): Promise<boolean>;
     /** Deletes one meeting's managed audio. Irreversible, so `confirm` is required. */
+    /**
+     * Delete a whole meeting: rows, transcript and audio file. The knowledge base
+     * bundle is a separate derivative and is never touched by this.
+     */
+    deleteMeeting(payload: {
+        readonly meeting_id: string;
+    }, signal?: AbortSignal): Promise<StoredMeetingDeleteRpcValue>;
     deleteMeetingAudio(payload: StoredMeetingAudioRpcPayload, signal?: AbortSignal): Promise<StoredMeetingAudioDeletedRpcValue>;
     /** Counts, or with `apply` drops, meetings whose knowledge-base file vanished. */
     syncMeetings(payload?: StoredMeetingsSyncRpcPayload, signal?: AbortSignal): Promise<StoredMeetingsSyncRpcValue>;

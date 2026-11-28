@@ -1987,6 +1987,11 @@ window.__ModuleLoader__.load({
 			"panel.refreshMeetings": "刷新会议",
 			"panel.meetingsLiveHint": "运行中的录音和转写会自动出现在这里。",
 			"panel.storedVersion": "v{version} · 只读",
+			"panel.storedTitle": "已保存的转写",
+			"panel.storedEmptyTranscript": "该会议没有已提交的转写。",
+			"panel.deleteMeeting": "删除会议",
+			"panel.deleteMeetingConfirm": "永久删除此会议及其音频？知识库不会被修改。",
+			"panel.deleteMeetingFailed": "无法删除该会议。",
 			"panel.ingest": "摄取到知识库",
 			"panel.ingestUnavailable": "没有可摄取的已提交转写。",
 			"panel.ingestNotConfigured": "请先在设置里选择知识库文件夹。",
@@ -2111,6 +2116,11 @@ window.__ModuleLoader__.load({
 			"panel.refreshMeetings": "Refresh meetings",
 			"panel.meetingsLiveHint": "Recordings and transcriptions in progress appear here on their own.",
 			"panel.storedVersion": "v{version} · read-only",
+			"panel.storedTitle": "Saved transcript",
+			"panel.storedEmptyTranscript": "This meeting has no committed transcript.",
+			"panel.deleteMeeting": "Delete meeting",
+			"panel.deleteMeetingConfirm": "Delete this meeting and its audio for good? The knowledge base is left untouched.",
+			"panel.deleteMeetingFailed": "The meeting could not be deleted.",
 			"panel.ingest": "Ingest into the knowledge base",
 			"panel.ingestUnavailable": "No committed transcript to ingest yet.",
 			"panel.ingestNotConfigured": "Choose a knowledge base folder in settings first.",
@@ -2700,6 +2710,25 @@ window.__ModuleLoader__.load({
 				mounted,
 				reload
 			]);
+			const [meetingFailure, setMeetingFailure] = (0, react.useState)(null);
+			const deleteMeeting = (0, react.useCallback)(async (meetingId) => {
+				setMeetingFailure(null);
+				try {
+					await client.deleteMeeting({ meeting_id: meetingId });
+					if (!mounted.current) return;
+					setTranscript((current) => current?.meeting_id === meetingId ? null : current);
+					setFreedBytes(null);
+					reload();
+				} catch {
+					if (mounted.current) setMeetingFailure(translate("panel.deleteMeetingFailed"));
+				}
+			}, [
+				client,
+				mounted,
+				reload,
+				translate
+			]);
+			const clearedFailure = (0, react.useCallback)(() => setMeetingFailure(null), []);
 			const ingestion = useMeetingIngestion({
 				client,
 				meetingId: audioMeetingId,
@@ -2722,6 +2751,9 @@ window.__ModuleLoader__.load({
 				reload,
 				openAudio,
 				deleteAudio,
+				deleteMeeting,
+				meetingFailure,
+				clearedFailure,
 				ingestion
 			};
 		}
@@ -2789,9 +2821,11 @@ window.__ModuleLoader__.load({
 			"icon": "Expx1a_icon",
 			"ingestControl": "Expx1a_ingestControl",
 			"mainControl": "Expx1a_mainControl",
+			"meetingDelete": "Expx1a_meetingDelete",
 			"meetingFacts": "Expx1a_meetingFacts",
 			"meetingList": "Expx1a_meetingList",
 			"meetingRow": "Expx1a_meetingRow",
+			"meetingSelect": "Expx1a_meetingSelect",
 			"meetingState": "Expx1a_meetingState",
 			"meetingTitle": "Expx1a_meetingTitle",
 			"menu": "Expx1a_menu",
@@ -3192,35 +3226,58 @@ window.__ModuleLoader__.load({
 				}, track))
 			})] });
 		}
-		function Preview({ attribution, preview, translate, view }) {
-			const names = attribution?.names ?? {};
+		/**
+		* The transcript under the meeting list: the stored one when a meeting is
+		* selected, otherwise the live draft of the recording in progress.
+		*
+		* A stored transcript is read-only, so it never borrows the attribution editor's
+		* in-progress names; it already carries the names the host resolved when it
+		* assembled the page.
+		* @param props - the panel props this section reads.
+		* @returns the preview block.
+		*/
+		function Preview(props) {
+			const { attribution, translate, view } = props;
+			const stored = props.stored?.transcript ?? null;
+			const segments = stored === null ? props.preview.map((segment) => ({
+				key: String(segment.seq),
+				atMs: segment.startMs,
+				speaker: segment.speakerLabel === null ? null : speakerNameFor(segment.speakerLabel, attribution?.names ?? {}),
+				text: segment.text
+			})) : stored.segments.map((segment) => ({
+				key: String(segment.seq),
+				atMs: segment.startMs,
+				speaker: segment.speakerLabel,
+				text: segment.text
+			}));
+			const empty = segments.length > 0 ? null : stored === null ? view === null ? "panel.readyHint" : "panel.draftWaiting" : "panel.storedEmptyTranscript";
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: RecordingPanel_module_default.preview,
-				"aria-label": translate("panel.previewAria"),
+				"aria-label": stored === null ? translate("panel.previewAria") : translate("panel.storedTitle"),
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 					className: RecordingPanel_module_default.previewHeading,
 					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: RecordingPanel_module_default.previewTitle,
-						children: translate("panel.previewAria")
+						children: stored === null ? translate("panel.previewAria") : translate("panel.storedTitle")
 					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: RecordingPanel_module_default.chip,
 						children: translate("panel.previewSpeaker")
 					})]
 				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 					className: RecordingPanel_module_default.segments,
-					children: [preview.length === 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					children: [empty !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: RecordingPanel_module_default.hint,
-						children: translate(view === null ? "panel.readyHint" : "panel.draftWaiting")
-					}), preview.map((segment) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						children: translate(empty)
+					}), segments.map((segment) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 						className: RecordingPanel_module_default.segment,
 						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 							className: RecordingPanel_module_default.segmentMeta,
-							children: [durationClock(segment.startMs), segment.speakerLabel !== null && ` · ${speakerNameFor(segment.speakerLabel, names)}`]
+							children: [durationClock(segment.atMs), segment.speaker !== null && segment.speaker !== "" && ` · ${segment.speaker}`]
 						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 							className: RecordingPanel_module_default.text,
 							children: segment.text
 						})]
-					}, segment.seq))]
+					}, segment.key))]
 				})]
 			});
 		}
@@ -3414,46 +3471,68 @@ window.__ModuleLoader__.load({
 				]
 			});
 		}
+		/**
+		* Ask, then delete: the meeting and its audio go, the knowledge base stays.
+		* @param entry - the row the trash belongs to.
+		* @param stored - the list actions.
+		* @param translate - panel copy.
+		*/
+		async function confirmMeetingDelete(entry, stored, translate) {
+			const title = entry.title || translate("panel.untitled");
+			if (!(typeof window === "undefined" ? true : window.confirm(`${translate("panel.deleteMeeting")}: ${title}\n\n${translate("panel.deleteMeetingConfirm")}`))) return;
+			await stored.deleteMeeting(entry.meeting_id);
+		}
 		function elapsedSeconds(startedAtMs) {
 			if (startedAtMs === null) return null;
 			return String(Math.max(0, Math.round((Date.now() - startedAtMs) / 1e3)));
 		}
-		function MeetingRow({ entry, onSelect, selected, translate }) {
+		function MeetingRow({ entry, onDelete, onSelect, selected, translate }) {
 			const state = meetingState(entry);
 			const runningSince = entry.ingestion.state === "running" ? elapsedSeconds(entry.ingestion.started_at_ms) : null;
 			const date = entry.started_at === null ? null : new Date(entry.started_at).toLocaleString();
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
-				type: "button",
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				role: "option",
 				"aria-selected": selected,
 				className: RecordingPanel_module_default.meetingRow,
 				"data-selected": selected ? "true" : void 0,
-				onClick: onSelect,
-				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-						className: RecordingPanel_module_default.meetingTitle,
-						children: entry.title || translate("panel.untitled")
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-						className: RecordingPanel_module_default.meetingFacts,
-						children: [date !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: date }), entry.duration_ms !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: durationClock(entry.duration_ms) })]
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-						className: RecordingPanel_module_default.meetingState,
-						"data-tone": state.tone,
-						children: [
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
-								size: 6,
-								state: state.tone
-							}),
-							translate(state.key),
-							runningSince !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-								className: RecordingPanel_module_default.hint,
-								children: [" · ", translate("panel.runningFor", { seconds: runningSince })]
-							})
-						]
-					})
-				]
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+					type: "button",
+					className: RecordingPanel_module_default.meetingSelect,
+					onClick: onSelect,
+					children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: RecordingPanel_module_default.meetingTitle,
+							children: entry.title || translate("panel.untitled")
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+							className: RecordingPanel_module_default.meetingFacts,
+							children: [date !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: date }), entry.duration_ms !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: durationClock(entry.duration_ms) })]
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+							className: RecordingPanel_module_default.meetingState,
+							"data-tone": state.tone,
+							children: [
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, {
+									size: 6,
+									state: state.tone
+								}),
+								translate(state.key),
+								runningSince !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+									className: RecordingPanel_module_default.hint,
+									children: [" · ", translate("panel.runningFor", { seconds: runningSince })]
+								})
+							]
+						})
+					]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+					size: "sm",
+					className: RecordingPanel_module_default.meetingDelete,
+					variant: "ghost",
+					"aria-label": `${translate("panel.deleteMeeting")}: ${entry.title || translate("panel.untitled")}`,
+					title: translate("panel.deleteMeetingConfirm"),
+					icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingIcon, { name: "trash" }),
+					onClick: () => onDelete(entry)
+				})]
 			});
 		}
 		/**
@@ -3498,9 +3577,15 @@ window.__ModuleLoader__.load({
 								entry,
 								translate,
 								selected: entry.meeting_id === stored.transcript?.meeting_id,
+								onDelete: (request) => void confirmMeetingDelete(request, stored, translate),
 								onSelect: () => stored.select(entry.meeting_id)
 							}, entry.meeting_id))
 						]
+					}),
+					stored.meetingFailure !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: `${RecordingPanel_module_default.hint} ${RecordingPanel_module_default.warning}`,
+						role: "alert",
+						children: stored.meetingFailure
 					}),
 					view !== null && isActive(view) && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: RecordingPanel_module_default.hint,
@@ -4106,6 +4191,14 @@ window.__ModuleLoader__.load({
 				kept: nonnegativeInteger(item.kept)
 			};
 		}
+		function deleteMeetingValue(value, meetingId) {
+			const shaped = record(value);
+			if (shaped === null || shaped.meeting_id !== meetingId || typeof shaped.freed_bytes !== "number" || !Number.isSafeInteger(shaped.freed_bytes) || shaped.freed_bytes < 0) throw new Error("INVALID_RESPONSE");
+			return {
+				freed_bytes: shaped.freed_bytes,
+				meeting_id: shaped.meeting_id
+			};
+		}
 		function audioDeletedValue(value, meetingId) {
 			const item = record(value);
 			exact(item, ["meeting_id", "freed_bytes"]);
@@ -4202,6 +4295,13 @@ window.__ModuleLoader__.load({
 				return true;
 			}
 			/** Deletes one meeting's managed audio. Irreversible, so `confirm` is required. */
+			/**
+			* Delete a whole meeting: rows, transcript and audio file. The knowledge base
+			* bundle is a separate derivative and is never touched by this.
+			*/
+			async deleteMeeting(payload, signal) {
+				return deleteMeetingValue(await call(this.rpc, "meetings/delete", payload, signal), payload.meeting_id);
+			}
 			async deleteMeetingAudio(payload, signal) {
 				if (payload.confirm !== true) throw new Error("CONFIRMATION_REQUIRED");
 				return audioDeletedValue(await call(this.rpc, "meetings/audio/delete", payload, signal), payload.meeting_id);
@@ -5164,6 +5264,6 @@ if (typeof document !== "undefined" && !document.querySelector("style[data-plugi
         const style = document.createElement("style");
         style.dataset.plugin = "@huliux/dsh-asr-plugin";
         style.dataset.pluginCss = "@huliux/dsh-asr-plugin/client";
-        style.textContent = "._2-6Zyq_page{width:100%;min-width:0;max-width:640px;color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family);gap:12px;font-size:13px;line-height:20px;display:grid}._2-6Zyq_card{border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill);min-width:0;padding:20px}._2-6Zyq_heading,._2-6Zyq_modelRow,._2-6Zyq_modelTitle,._2-6Zyq_runtimeRow,._2-6Zyq_progressHeading,._2-6Zyq_saveRow{align-items:center;gap:12px;display:flex}._2-6Zyq_heading,._2-6Zyq_modelRow,._2-6Zyq_runtimeRow,._2-6Zyq_progressHeading{justify-content:space-between}._2-6Zyq_heading{align-items:flex-start;padding:4px 0 8px}._2-6Zyq_heading>div,._2-6Zyq_modelCopy{min-width:0}._2-6Zyq_heading>button,._2-6Zyq_modelRow>button{flex-shrink:0}._2-6Zyq_title{margin:0 0 4px;font-size:14px;font-weight:600;line-height:22px}._2-6Zyq_label{font-weight:500}._2-6Zyq_description{color:var(--dsw-alias-label-secondary);margin:0;font-size:12px;line-height:18px}._2-6Zyq_modelBlock{padding:2px 0 18px}._2-6Zyq_modelBlock+._2-6Zyq_modelBlock{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:18px}._2-6Zyq_modelTitle{flex-wrap:wrap;gap:8px;margin-bottom:4px}._2-6Zyq_runtimeRow{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:12px}._2-6Zyq_loading,._2-6Zyq_notice,._2-6Zyq_error{color:var(--dsw-alias-label-secondary);align-items:baseline;gap:8px;margin:12px 0 0;font-size:12px;line-height:18px;display:flex}._2-6Zyq_loading>*,._2-6Zyq_notice>*,._2-6Zyq_error>*{flex-shrink:0;align-self:center}._2-6Zyq_error{color:var(--dsw-alias-label-error)}._2-6Zyq_instructions{gap:12px;min-width:0;padding-top:16px;display:grid}._2-6Zyq_command{gap:6px;min-width:0;display:grid}._2-6Zyq_diagnostics{overflow-wrap:anywhere;color:var(--dsw-alias-label-tertiary);margin:0;padding-left:18px;font-size:12px;line-height:18px}._2-6Zyq_diagnostics:empty{display:none}._2-6Zyq_diagnosticGroups{gap:14px;margin:16px 0;display:grid}._2-6Zyq_diagnosticGroup+._2-6Zyq_diagnosticGroup{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:14px}._2-6Zyq_helpHeading{width:fit-content;max-width:100%}._2-6Zyq_connectionSummary{color:var(--dsw-alias-label-secondary);margin-left:12px;font-size:12px}._2-6Zyq_downloadRouting{gap:8px;min-width:0;margin-top:16px;display:grid}._2-6Zyq_downloadRouting label{margin-top:4px}._2-6Zyq_downloadActions{flex-wrap:wrap;gap:8px;display:flex}._2-6Zyq_saveRow{flex-wrap:wrap;margin-top:12px}._2-6Zyq_downloadProgress{gap:8px;min-width:0;margin-top:12px;display:grid}._2-6Zyq_progressHeading>span{align-items:center;gap:8px;display:flex}._2-6Zyq_progressBytes{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;font-size:12px}._2-6Zyq_downloadProgress progress{width:100%;height:4px;accent-color:var(--dsw-alias-label-primary)}@media (width<=600px){._2-6Zyq_card{padding:16px}._2-6Zyq_heading,._2-6Zyq_modelRow{gap:8px}._2-6Zyq_modelTitle{gap:4px}}@media (width<=980px){._2-6Zyq_page{padding-bottom:180px}}._2-6Zyq_proxyOptions{gap:8px;margin-top:4px;display:grid}._2-6Zyq_proxyOptions a{width:fit-content}._2-6Zyq_preparationSteps{color:var(--dsw-alias-label-secondary);gap:8px;margin:4px 0 0;padding:0;font-size:12px;list-style:none;display:grid}._2-6Zyq_preparationSteps li{align-items:center;gap:8px;display:flex}.Expx1a_panel{box-sizing:border-box;pointer-events:auto;border:0;border-left:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-settings-card-fill);width:100%;height:100%;min-height:0;color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family);border-radius:0;flex-direction:column;font-size:12px;line-height:18px;display:flex}[data-recording-panel-presentation=fullscreen] .Expx1a_panel,[data-recording-panel-presentation=fullscreen]>div{background:var(--dsw-alias-bg-primary,var(--dsw-alias-settings-card-fill))}.Expx1a_collapsedBody{flex-direction:column;flex:1;min-height:0;display:flex}.Expx1a_collapsedBody[hidden]{display:none}.Expx1a_header{box-sizing:border-box;flex-shrink:0;align-items:center;gap:4px;height:46px;padding:5px;display:flex}.Expx1a_header>*{flex-shrink:0}.Expx1a_header>.Expx1a_spacer{flex:auto;min-width:0}.Expx1a_panel button{border-radius:8px;padding:0}.Expx1a_panel button:focus-visible{outline:2px solid var(--dsw-alias-label-primary);outline-offset:-2px}.Expx1a_control{flex-shrink:0;width:36px;min-width:24px;height:36px}.Expx1a_split{flex-shrink:0;align-items:center;display:inline-flex;position:relative}.Expx1a_splitMain{border-top-right-radius:0;border-bottom-right-radius:0;width:32px;min-width:22px}.Expx1a_caret{width:16px;min-width:12px;height:36px;color:var(--dsw-alias-label-tertiary);border-top-left-radius:0;border-bottom-left-radius:0}.Expx1a_caret:hover,.Expx1a_caretOpen{color:var(--dsw-alias-label-primary)}.Expx1a_caretIcon{display:block}.Expx1a_menu{z-index:10;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-settings-card-fill);border-radius:10px;flex-direction:column;width:max-content;min-width:180px;max-width:320px;max-height:240px;padding:4px;display:flex;position:absolute;bottom:calc(100% + 6px);left:0;overflow:auto;box-shadow:0 6px 20px -4px #0000001f}.Expx1a_menuItem{width:100%;color:var(--dsw-alias-label-primary);text-align:left;overflow-wrap:anywhere;background:0 0;border-radius:6px;align-items:center;gap:6px;padding:6px 8px;font-size:12px;line-height:18px;display:flex}.Expx1a_menuItem:hover{background:var(--dsw-alias-interactive-bg-hover)}.Expx1a_menu[data-below=true]{top:calc(100% + 6px);bottom:auto}.Expx1a_menuEmpty{color:var(--dsw-alias-label-tertiary);padding:6px 8px;font-size:12px;line-height:18px;display:block}.Expx1a_menuCheck{width:10px;color:var(--dsw-alias-label-primary);display:inline-block}.Expx1a_mainControl{flex-shrink:0;gap:6px;width:60px;min-width:48px;height:36px}.Expx1a_move{cursor:grab;touch-action:none;width:16px;min-width:12px;height:36px;color:var(--dsw-alias-label-tertiary);display:none}.Expx1a_move:active{cursor:grabbing}.Expx1a_toggle{width:28px;min-width:24px;height:36px;color:var(--dsw-alias-label-secondary)}.Expx1a_spacer{flex:1;min-width:0}.Expx1a_icon{background:currentColor;flex-shrink:0;width:20px;height:20px;display:block;mask-position:50%;mask-size:contain;mask-repeat:no-repeat}.Expx1a_play,.Expx1a_actionIcon{width:24px;height:24px}.Expx1a_grip{width:5.4px;height:8.4px}.Expx1a_expand,.Expx1a_collapse,.Expx1a_resize .Expx1a_icon{width:18px;height:18px}.Expx1a_check{width:16px;height:16px;color:var(--dsw-alias-state-success-primary)}.Expx1a_off{color:var(--dsw-alias-label-tertiary)}.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_error,.Expx1a_errorControl{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}.Expx1a_errorControl{width:28px;min-width:28px}.Expx1a_error.Expx1a_noSignal,.Expx1a_errorControl.Expx1a_noSignal{color:var(--dsw-alias-state-warn-label)}.Expx1a_body{border-top:1px solid var(--dsw-alias-border-l2);flex-direction:column;flex:1;min-height:0;display:flex;overflow:auto}.Expx1a_status{flex-shrink:0;justify-content:space-between;align-items:center;gap:8px;padding:16px;display:flex}.Expx1a_phase{align-items:center;gap:8px;font-weight:500;display:inline-flex}.Expx1a_tracks{flex-wrap:wrap;flex-shrink:0;gap:8px;padding:0 16px;display:flex}.Expx1a_chip{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);border-radius:8px;align-items:center;padding:4px 8px;font-size:11px;line-height:17px;display:inline-flex}.Expx1a_chip.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_body>.Expx1a_error{margin:8px 16px 0}.Expx1a_recognizer{align-items:center;gap:4px;min-width:0;display:inline-flex}.Expx1a_recognizerLabel{color:var(--dsw-alias-label-secondary);white-space:nowrap;font-size:11px;line-height:17px}.Expx1a_recognizerSelect{border:1px solid var(--dsw-alias-interactive-border);height:22px;color:var(--dsw-alias-label-secondary);background:0 0;border-radius:6px;padding:0 4px;font-family:inherit;font-size:11px}.Expx1a_recognizerSelect:disabled{opacity:.5}.Expx1a_hint,.Expx1a_segmentMeta{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;font-size:11px;line-height:17px}.Expx1a_hint.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_preview{flex-direction:column;flex:1;min-height:80px;padding:16px;display:flex}.Expx1a_previewHeading{justify-content:space-between;align-items:center;gap:8px;margin-bottom:16px;display:flex}.Expx1a_previewTitle{font-weight:500}.Expx1a_segments{overscroll-behavior:contain;flex:1;min-height:0;overflow:auto}.Expx1a_segment{color:var(--dsw-alias-label-secondary);gap:4px;margin-bottom:12px;display:grid}.Expx1a_segment:last-child{color:var(--dsw-alias-label-primary);margin-bottom:0}.Expx1a_text{overflow-wrap:anywhere;white-space:pre-wrap;user-select:text;font-size:14px;line-height:23px}.Expx1a_footer{border-top:1px solid var(--dsw-alias-border-l2);flex-shrink:0;align-items:center;gap:4px;padding:10px 8px 10px 12px;display:flex}.Expx1a_footer>.Expx1a_hint{overflow-wrap:anywhere;flex:1;min-width:0}.Expx1a_utility{width:24px;min-width:24px;height:24px;color:var(--dsw-alias-label-tertiary)}.Expx1a_resize{cursor:nwse-resize;touch-action:none;width:24px;min-width:24px;height:24px;color:var(--dsw-alias-label-tertiary)}.Expx1a_wave{flex-shrink:0}.Expx1a_wave path{transform-box:fill-box;transform-origin:50%}.Expx1a_wave[data-recording-wave=moving] path{animation:.9s ease-in-out infinite Expx1a_recordingWave}.Expx1a_wave path:nth-child(2){animation-delay:-.45s}.Expx1a_wave path:nth-child(3){animation-delay:-.225s}.Expx1a_wave path:nth-child(4){animation-delay:-.675s}.Expx1a_wave[data-recording-wave=still]{color:var(--dsw-alias-label-tertiary)}.Expx1a_spinner{box-sizing:border-box;border:2px solid var(--dsw-alias-border-l3);border-top-color:var(--dsw-alias-label-primary);border-radius:50%;width:18px;height:18px;animation:1s linear infinite Expx1a_recordingSpin}@keyframes Expx1a_recordingWave{0%,to{transform:scaleY(.35)}50%{transform:scaleY(1)}}@keyframes Expx1a_recordingSpin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.Expx1a_wave[data-recording-wave=moving] path,.Expx1a_spinner{animation:none}}.Expx1a_error{white-space:pre-line}.Expx1a_attribution{border-top:1px solid var(--dsw-alias-border-l2);flex-shrink:0;padding:12px 16px}.Expx1a_attribution p{margin:8px 0 0}.Expx1a_attributionSummary{color:var(--dsw-alias-label-primary);font-weight:500}.Expx1a_attributionSummary:focus-visible,.Expx1a_attributionInput:focus-visible{outline:2px solid var(--dsw-alias-interactive-border);outline-offset:1px;border-radius:4px}.Expx1a_attributionFields{flex-direction:column;gap:8px;margin-top:8px;display:flex}.Expx1a_attributionField{grid-template-columns:minmax(64px,.4fr) 1fr;align-items:center;gap:8px;display:grid}.Expx1a_attributionLabel{color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}.Expx1a_attributionInput{border:1px solid var(--dsw-alias-interactive-border);min-width:0;height:24px;color:var(--dsw-alias-label-primary);font:inherit;background:0 0;border-radius:6px;padding:0 6px}.Expx1a_attributionError{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;margin:6px 16px 0;font-size:11px;line-height:17px}.Expx1a_section{flex-direction:column;flex-shrink:0;gap:6px;padding:8px 16px 0;display:flex}.Expx1a_sectionHeading{color:var(--dsw-alias-label-secondary);text-transform:uppercase;letter-spacing:.04em;align-items:center;gap:8px;font-size:11px;font-weight:600;line-height:17px;display:flex}.Expx1a_sectionHeading>span:first-child{flex:1;min-width:0}.Expx1a_sectionHeading>.Expx1a_chip{text-transform:none;letter-spacing:0;font-weight:400}.Expx1a_meetingList{flex-direction:column;gap:2px;max-height:232px;display:flex;overflow-y:auto}.Expx1a_meetingRow{color:inherit;font:inherit;text-align:left;cursor:pointer;background:0 0;border:0;border-radius:8px;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 8px;padding:6px 8px;display:grid}.Expx1a_meetingRow:hover{background:var(--dsw-alias-interactive-bg-hover)}.Expx1a_meetingRow[data-selected=true]{background:var(--dsw-alias-interactive-bg-selected)}.Expx1a_meetingRow:focus-visible{outline:2px solid var(--dsw-alias-border-outline);outline-offset:-2px}.Expx1a_meetingTitle{text-overflow:ellipsis;white-space:nowrap;grid-column:1;min-width:0;font-size:12px;line-height:18px;overflow:hidden}.Expx1a_meetingFacts{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;grid-column:1;gap:8px;font-size:11px;line-height:17px;display:flex}.Expx1a_meetingState{color:var(--dsw-alias-label-secondary);white-space:nowrap;grid-area:1/2/span 2;align-self:center;align-items:center;gap:4px;font-size:11px;line-height:17px;display:inline-flex}.Expx1a_meetingState[data-tone=ongoing]{color:var(--dsw-alias-state-info-label,var(--dsw-alias-label-secondary))}.Expx1a_meetingState[data-tone=error]{color:var(--dsw-alias-state-error-primary)}.Expx1a_meetingState[data-tone=done]{color:var(--dsw-alias-state-success-label,var(--dsw-alias-label-secondary))}.Expx1a_audioActions{align-items:center;gap:4px;display:flex}.Expx1a_ingestControl{width:28px;min-width:28px}.YDK66W_toggleIcon{flex-shrink:0;width:18px;height:18px;display:block}.YDK66W_toggleButton[data-recording-toggle=open]{background:var(--dsw-alias-interactive-bg-hover)}.YDK66W_seat{flex-direction:column;height:100%;min-height:0;display:flex;overflow:hidden}.YDK66W_seat[hidden]{display:none}.YDK66W_seat>*{flex:auto;min-height:0}\n";
+        style.textContent = "._2-6Zyq_page{width:100%;min-width:0;max-width:640px;color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family);gap:12px;font-size:13px;line-height:20px;display:grid}._2-6Zyq_card{border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill);min-width:0;padding:20px}._2-6Zyq_heading,._2-6Zyq_modelRow,._2-6Zyq_modelTitle,._2-6Zyq_runtimeRow,._2-6Zyq_progressHeading,._2-6Zyq_saveRow{align-items:center;gap:12px;display:flex}._2-6Zyq_heading,._2-6Zyq_modelRow,._2-6Zyq_runtimeRow,._2-6Zyq_progressHeading{justify-content:space-between}._2-6Zyq_heading{align-items:flex-start;padding:4px 0 8px}._2-6Zyq_heading>div,._2-6Zyq_modelCopy{min-width:0}._2-6Zyq_heading>button,._2-6Zyq_modelRow>button{flex-shrink:0}._2-6Zyq_title{margin:0 0 4px;font-size:14px;font-weight:600;line-height:22px}._2-6Zyq_label{font-weight:500}._2-6Zyq_description{color:var(--dsw-alias-label-secondary);margin:0;font-size:12px;line-height:18px}._2-6Zyq_modelBlock{padding:2px 0 18px}._2-6Zyq_modelBlock+._2-6Zyq_modelBlock{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:18px}._2-6Zyq_modelTitle{flex-wrap:wrap;gap:8px;margin-bottom:4px}._2-6Zyq_runtimeRow{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:12px}._2-6Zyq_loading,._2-6Zyq_notice,._2-6Zyq_error{color:var(--dsw-alias-label-secondary);align-items:baseline;gap:8px;margin:12px 0 0;font-size:12px;line-height:18px;display:flex}._2-6Zyq_loading>*,._2-6Zyq_notice>*,._2-6Zyq_error>*{flex-shrink:0;align-self:center}._2-6Zyq_error{color:var(--dsw-alias-label-error)}._2-6Zyq_instructions{gap:12px;min-width:0;padding-top:16px;display:grid}._2-6Zyq_command{gap:6px;min-width:0;display:grid}._2-6Zyq_diagnostics{overflow-wrap:anywhere;color:var(--dsw-alias-label-tertiary);margin:0;padding-left:18px;font-size:12px;line-height:18px}._2-6Zyq_diagnostics:empty{display:none}._2-6Zyq_diagnosticGroups{gap:14px;margin:16px 0;display:grid}._2-6Zyq_diagnosticGroup+._2-6Zyq_diagnosticGroup{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:14px}._2-6Zyq_helpHeading{width:fit-content;max-width:100%}._2-6Zyq_connectionSummary{color:var(--dsw-alias-label-secondary);margin-left:12px;font-size:12px}._2-6Zyq_downloadRouting{gap:8px;min-width:0;margin-top:16px;display:grid}._2-6Zyq_downloadRouting label{margin-top:4px}._2-6Zyq_downloadActions{flex-wrap:wrap;gap:8px;display:flex}._2-6Zyq_saveRow{flex-wrap:wrap;margin-top:12px}._2-6Zyq_downloadProgress{gap:8px;min-width:0;margin-top:12px;display:grid}._2-6Zyq_progressHeading>span{align-items:center;gap:8px;display:flex}._2-6Zyq_progressBytes{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;font-size:12px}._2-6Zyq_downloadProgress progress{width:100%;height:4px;accent-color:var(--dsw-alias-label-primary)}@media (width<=600px){._2-6Zyq_card{padding:16px}._2-6Zyq_heading,._2-6Zyq_modelRow{gap:8px}._2-6Zyq_modelTitle{gap:4px}}@media (width<=980px){._2-6Zyq_page{padding-bottom:180px}}._2-6Zyq_proxyOptions{gap:8px;margin-top:4px;display:grid}._2-6Zyq_proxyOptions a{width:fit-content}._2-6Zyq_preparationSteps{color:var(--dsw-alias-label-secondary);gap:8px;margin:4px 0 0;padding:0;font-size:12px;list-style:none;display:grid}._2-6Zyq_preparationSteps li{align-items:center;gap:8px;display:flex}.Expx1a_panel{box-sizing:border-box;pointer-events:auto;border:0;border-left:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);width:100%;height:100%;min-height:0;color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family);border-radius:0;flex-direction:column;font-size:12px;line-height:18px;display:flex}[data-recording-panel-presentation=fullscreen] .Expx1a_panel,[data-recording-panel-presentation=fullscreen]>div{background:var(--dsw-alias-bg-base)}.Expx1a_collapsedBody{flex-direction:column;flex:1;min-height:0;display:flex}.Expx1a_collapsedBody[hidden]{display:none}.Expx1a_header{box-sizing:border-box;flex-shrink:0;align-items:center;gap:4px;height:46px;padding:5px;display:flex}.Expx1a_header>*{flex-shrink:0}.Expx1a_header>.Expx1a_spacer{flex:auto;min-width:0}.Expx1a_panel button{border-radius:8px;padding:0}.Expx1a_panel button:focus-visible{outline:2px solid var(--dsw-alias-label-primary);outline-offset:-2px}.Expx1a_control{flex-shrink:0;width:36px;min-width:24px;height:36px}.Expx1a_split{flex-shrink:0;align-items:center;display:inline-flex;position:relative}.Expx1a_splitMain{border-top-right-radius:0;border-bottom-right-radius:0;width:32px;min-width:22px}.Expx1a_caret{width:16px;min-width:12px;height:36px;color:var(--dsw-alias-label-tertiary);border-top-left-radius:0;border-bottom-left-radius:0}.Expx1a_caret:hover,.Expx1a_caretOpen{color:var(--dsw-alias-label-primary)}.Expx1a_caretIcon{display:block}.Expx1a_menu{z-index:10;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-settings-card-fill);border-radius:10px;flex-direction:column;width:max-content;min-width:180px;max-width:320px;max-height:240px;padding:4px;display:flex;position:absolute;bottom:calc(100% + 6px);left:0;overflow:auto;box-shadow:0 6px 20px -4px #0000001f}.Expx1a_menuItem{width:100%;color:var(--dsw-alias-label-primary);text-align:left;overflow-wrap:anywhere;background:0 0;border-radius:6px;align-items:center;gap:6px;padding:6px 8px;font-size:12px;line-height:18px;display:flex}.Expx1a_menuItem:hover{background:var(--dsw-alias-interactive-bg-hover)}.Expx1a_menu[data-below=true]{top:calc(100% + 6px);bottom:auto}.Expx1a_menuEmpty{color:var(--dsw-alias-label-tertiary);padding:6px 8px;font-size:12px;line-height:18px;display:block}.Expx1a_menuCheck{width:10px;color:var(--dsw-alias-label-primary);display:inline-block}.Expx1a_mainControl{flex-shrink:0;gap:6px;width:60px;min-width:48px;height:36px}.Expx1a_move{cursor:grab;touch-action:none;width:16px;min-width:12px;height:36px;color:var(--dsw-alias-label-tertiary);display:none}.Expx1a_move:active{cursor:grabbing}.Expx1a_toggle{width:28px;min-width:24px;height:36px;color:var(--dsw-alias-label-secondary)}.Expx1a_spacer{flex:1;min-width:0}.Expx1a_icon{background:currentColor;flex-shrink:0;width:20px;height:20px;display:block;mask-position:50%;mask-size:contain;mask-repeat:no-repeat}.Expx1a_play,.Expx1a_actionIcon{width:24px;height:24px}.Expx1a_grip{width:5.4px;height:8.4px}.Expx1a_expand,.Expx1a_collapse,.Expx1a_resize .Expx1a_icon{width:18px;height:18px}.Expx1a_check{width:16px;height:16px;color:var(--dsw-alias-state-success-primary)}.Expx1a_off{color:var(--dsw-alias-label-tertiary)}.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_error,.Expx1a_errorControl{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}.Expx1a_errorControl{width:28px;min-width:28px}.Expx1a_error.Expx1a_noSignal,.Expx1a_errorControl.Expx1a_noSignal{color:var(--dsw-alias-state-warn-label)}.Expx1a_body{border-top:1px solid var(--dsw-alias-border-l2);flex-direction:column;flex:1;min-height:0;display:flex;overflow:auto}.Expx1a_status{flex-shrink:0;justify-content:space-between;align-items:center;gap:8px;padding:16px;display:flex}.Expx1a_phase{align-items:center;gap:8px;font-weight:500;display:inline-flex}.Expx1a_tracks{flex-wrap:wrap;flex-shrink:0;gap:8px;padding:0 16px;display:flex}.Expx1a_chip{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);border-radius:8px;align-items:center;padding:4px 8px;font-size:11px;line-height:17px;display:inline-flex}.Expx1a_chip.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_body>.Expx1a_error{margin:8px 16px 0}.Expx1a_recognizer{align-items:center;gap:4px;min-width:0;display:inline-flex}.Expx1a_recognizerLabel{color:var(--dsw-alias-label-secondary);white-space:nowrap;font-size:11px;line-height:17px}.Expx1a_recognizerSelect{border:1px solid var(--dsw-alias-interactive-border);height:22px;color:var(--dsw-alias-label-secondary);background:0 0;border-radius:6px;padding:0 4px;font-family:inherit;font-size:11px}.Expx1a_recognizerSelect:disabled{opacity:.5}.Expx1a_hint,.Expx1a_segmentMeta{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;font-size:11px;line-height:17px}.Expx1a_hint.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_preview{flex-direction:column;flex:1;min-height:80px;padding:16px;display:flex}.Expx1a_previewHeading{justify-content:space-between;align-items:center;gap:8px;margin-bottom:16px;display:flex}.Expx1a_previewTitle{font-weight:500}.Expx1a_segments{overscroll-behavior:contain;flex:1;min-height:0;overflow:auto}.Expx1a_segment{color:var(--dsw-alias-label-secondary);gap:4px;margin-bottom:12px;display:grid}.Expx1a_segment:last-child{color:var(--dsw-alias-label-primary);margin-bottom:0}.Expx1a_text{overflow-wrap:anywhere;white-space:pre-wrap;user-select:text;font-size:14px;line-height:23px}.Expx1a_footer{border-top:1px solid var(--dsw-alias-border-l2);flex-shrink:0;align-items:center;gap:4px;padding:10px 8px 10px 12px;display:flex}.Expx1a_footer>.Expx1a_hint{overflow-wrap:anywhere;flex:1;min-width:0}.Expx1a_utility{width:24px;min-width:24px;height:24px;color:var(--dsw-alias-label-tertiary)}.Expx1a_resize{cursor:nwse-resize;touch-action:none;width:24px;min-width:24px;height:24px;color:var(--dsw-alias-label-tertiary)}.Expx1a_wave{flex-shrink:0}.Expx1a_wave path{transform-box:fill-box;transform-origin:50%}.Expx1a_wave[data-recording-wave=moving] path{animation:.9s ease-in-out infinite Expx1a_recordingWave}.Expx1a_wave path:nth-child(2){animation-delay:-.45s}.Expx1a_wave path:nth-child(3){animation-delay:-.225s}.Expx1a_wave path:nth-child(4){animation-delay:-.675s}.Expx1a_wave[data-recording-wave=still]{color:var(--dsw-alias-label-tertiary)}.Expx1a_spinner{box-sizing:border-box;border:2px solid var(--dsw-alias-border-l3);border-top-color:var(--dsw-alias-label-primary);border-radius:50%;width:18px;height:18px;animation:1s linear infinite Expx1a_recordingSpin}@keyframes Expx1a_recordingWave{0%,to{transform:scaleY(.35)}50%{transform:scaleY(1)}}@keyframes Expx1a_recordingSpin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.Expx1a_wave[data-recording-wave=moving] path,.Expx1a_spinner{animation:none}}.Expx1a_error{white-space:pre-line}.Expx1a_attribution{border-top:1px solid var(--dsw-alias-border-l2);flex-shrink:0;padding:12px 16px}.Expx1a_attribution p{margin:8px 0 0}.Expx1a_attributionSummary{color:var(--dsw-alias-label-primary);font-weight:500}.Expx1a_attributionSummary:focus-visible,.Expx1a_attributionInput:focus-visible{outline:2px solid var(--dsw-alias-interactive-border);outline-offset:1px;border-radius:4px}.Expx1a_attributionFields{flex-direction:column;gap:8px;margin-top:8px;display:flex}.Expx1a_attributionField{grid-template-columns:minmax(64px,.4fr) 1fr;align-items:center;gap:8px;display:grid}.Expx1a_attributionLabel{color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}.Expx1a_attributionInput{border:1px solid var(--dsw-alias-interactive-border);min-width:0;height:24px;color:var(--dsw-alias-label-primary);font:inherit;background:0 0;border-radius:6px;padding:0 6px}.Expx1a_attributionError{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;margin:6px 16px 0;font-size:11px;line-height:17px}.Expx1a_section{flex-direction:column;flex-shrink:0;gap:6px;padding:8px 16px 0;display:flex}.Expx1a_sectionHeading{color:var(--dsw-alias-label-secondary);text-transform:uppercase;letter-spacing:.04em;align-items:center;gap:8px;font-size:11px;font-weight:600;line-height:17px;display:flex}.Expx1a_sectionHeading>span:first-child{flex:1;min-width:0}.Expx1a_sectionHeading>.Expx1a_chip{text-transform:none;letter-spacing:0;font-weight:400}.Expx1a_meetingList{flex-direction:column;gap:2px;max-height:232px;display:flex;overflow-y:auto}.Expx1a_meetingRow{border-radius:8px;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 4px;display:grid}.Expx1a_meetingSelect{color:inherit;font:inherit;text-align:left;cursor:pointer;background:0 0;border:0;border-radius:8px;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 8px;padding:6px 8px;display:grid}.Expx1a_meetingSelect:focus-visible{outline:2px solid var(--dsw-alias-interactive-border);outline-offset:-2px}.Expx1a_meetingDelete{opacity:.55;flex-shrink:0;margin-right:4px}.Expx1a_meetingRow:hover .Expx1a_meetingDelete,.Expx1a_meetingDelete:focus-visible{opacity:1}.Expx1a_meetingRow:hover{background:var(--dsw-alias-interactive-bg-hover)}.Expx1a_meetingRow[data-selected=true]{background:var(--dsw-alias-interactive-bg-selected)}.Expx1a_meetingRow:focus-visible{outline:2px solid var(--dsw-alias-border-outline);outline-offset:-2px}.Expx1a_meetingTitle{text-overflow:ellipsis;white-space:nowrap;grid-column:1;min-width:0;font-size:12px;line-height:18px;overflow:hidden}.Expx1a_meetingFacts{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;grid-column:1;gap:8px;font-size:11px;line-height:17px;display:flex}.Expx1a_meetingState{color:var(--dsw-alias-label-secondary);white-space:nowrap;grid-area:1/2/span 2;align-self:center;align-items:center;gap:4px;font-size:11px;line-height:17px;display:inline-flex}.Expx1a_meetingState[data-tone=ongoing]{color:var(--dsw-alias-state-info-label,var(--dsw-alias-label-secondary))}.Expx1a_meetingState[data-tone=error]{color:var(--dsw-alias-state-error-primary)}.Expx1a_meetingState[data-tone=done]{color:var(--dsw-alias-state-success-label,var(--dsw-alias-label-secondary))}.Expx1a_audioActions{align-items:center;gap:4px;display:flex}.Expx1a_ingestControl{width:28px;min-width:28px}.YDK66W_toggleIcon{flex-shrink:0;width:18px;height:18px;display:block}.YDK66W_toggleButton[data-recording-toggle=open]{background:var(--dsw-alias-interactive-bg-hover)}.YDK66W_seat{flex-direction:column;height:100%;min-height:0;display:flex;overflow:hidden}.YDK66W_seat[hidden]{display:none}.YDK66W_seat>*{flex:auto;min-height:0}\n";
         document.head.appendChild(style);
       }

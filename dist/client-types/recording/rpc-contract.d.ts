@@ -2,7 +2,7 @@ import type { RecordingPermissions } from "./permission-contract.js";
 import type { ModelDownloadStatus } from "../assets/model-download-contract.js";
 import type { ModelSettingsStatus } from "../assets/model-settings-contract.js";
 export declare const RECORDING_RPC_CHANNEL = "/dsh-asr-recording";
-export declare const RECORDING_RPC_ENDPOINTS: readonly ["state", "control", "references/candidates", "references/resolve", "models/status", "models/prepare", "models/download/status", "models/download/start", "models/download/cancel", "permissions/status", "permissions/test", "permissions/open-settings", "devices/list", "transcripts/export", "transcripts/choose-directory", "transcripts/speaker-names", "transcripts/save-speaker-names", "okf/choose-directory", "meetings/list", "meetings/transcript", "meetings/audio/reveal", "meetings/audio/delete", "meetings/sync", "okf/ingest", "okf/ingest/status"];
+export declare const RECORDING_RPC_ENDPOINTS: readonly ["state", "control", "references/candidates", "references/resolve", "models/status", "models/prepare", "models/download/status", "models/download/start", "models/download/cancel", "permissions/status", "permissions/test", "permissions/open-settings", "devices/list", "transcripts/export", "transcripts/choose-directory", "transcripts/speaker-names", "transcripts/save-speaker-names", "okf/choose-directory", "meetings/list", "meetings/transcript", "meetings/audio/reveal", "meetings/audio/delete", "meetings/delete", "meetings/sync", "okf/ingest", "okf/ingest/status"];
 export type RecordingRpcEndpoint = (typeof RECORDING_RPC_ENDPOINTS)[number];
 export type RecordingRpcPhase = "starting" | "recording" | "paused" | "finalizing" | "completed" | "empty" | "partial" | "failed" | "cancelled";
 export type MeetingReferenceRpcPhase = RecordingRpcPhase | "processing";
@@ -171,6 +171,16 @@ export interface StoredMeetingAudioRpcPayload {
     /** Required by meetings/audio/delete; ignored by meetings/audio/reveal. */
     readonly confirm?: boolean;
 }
+/** Delete the whole meeting: its rows, its transcript and its audio file. */
+export interface StoredMeetingDeleteRpcPayload {
+    readonly meeting_id: string;
+    /** Ignored by this endpoint; deletion always requires the explicit button. */
+    readonly confirm?: boolean;
+}
+export interface StoredMeetingDeleteRpcValue {
+    readonly meeting_id: string;
+    readonly freed_bytes: number;
+}
 export interface StoredMeetingAudioDeletedRpcValue {
     readonly meeting_id: string;
     readonly freed_bytes: number;
@@ -212,7 +222,7 @@ export type RecordingEventRpc = {
 } | {
     readonly kind: "resync";
 };
-export type RecordingRpcValue = RecordingPermissions | null | ModelDownloadStatus | ModelSettingsStatus | RecordingRpcStateValue | RecordingRpcView | TranscriptExportRpcValue | SpeakerNamesRpcValue | AudioDeviceInventoryRpc | string | readonly MeetingReferenceRpcCandidate[] | MeetingReferenceRpcCandidate | StoredMeetingsRpcValue | StoredMeetingTranscriptRpcValue | StoredMeetingsSyncRpcValue | OkfIngestRpcValue | StoredMeetingAudioDeletedRpcValue;
+export type RecordingRpcValue = RecordingPermissions | null | ModelDownloadStatus | ModelSettingsStatus | RecordingRpcStateValue | RecordingRpcView | TranscriptExportRpcValue | SpeakerNamesRpcValue | AudioDeviceInventoryRpc | string | readonly MeetingReferenceRpcCandidate[] | MeetingReferenceRpcCandidate | StoredMeetingsRpcValue | StoredMeetingTranscriptRpcValue | StoredMeetingsSyncRpcValue | OkfIngestRpcValue | StoredMeetingAudioDeletedRpcValue | StoredMeetingDeleteRpcValue;
 export type RecordingRpcResult<T = RecordingRpcValue> = {
     readonly ok: true;
     readonly value: T;

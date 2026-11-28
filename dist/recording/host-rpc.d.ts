@@ -5,7 +5,7 @@ import type { TranscriptExportControl } from "../transcripts/transcript-export-c
 import type { AudioDeviceService } from "./audio-devices.js";
 import type { MeetingApplication } from "../application/meeting-application.js";
 import type { StoredMeetingPanelPort } from "../application/stored-meeting-panel.js";
-import { type OkfIngestRpcValue, type RecordingRpcResult, type StoredMeetingRpcEntry, type StoredMeetingTranscriptRpcValue, type StoredMeetingsSyncRpcValue } from "./rpc-contract.js";
+import { type OkfIngestRpcValue, type RecordingRpcResult, type StoredMeetingDeleteRpcValue, type StoredMeetingRpcEntry, type StoredMeetingTranscriptRpcValue, type StoredMeetingsSyncRpcValue } from "./rpc-contract.js";
 type RecordingRpcHandler = (endpoint: string, payload: unknown, signal: AbortSignal) => Promise<RecordingRpcResult>;
 export interface RecordingRpcConnection {
     readonly rpc: {
@@ -56,6 +56,12 @@ export interface OkfIngestionPort {
 /** The stored-meeting panel and its bundle sync, kept out of the positional list. */
 export interface StoredMeetingRpcPorts {
     readonly panel: StoredMeetingPanelPort;
+    /** Remove one meeting with its transcript and audio; the OKF bundle stays. */
+    readonly remove: {
+        remove(input: {
+            readonly meeting_id: string;
+        }, signal?: AbortSignal): Promise<StoredMeetingDeleteRpcValue>;
+    };
     readonly sync: {
         sync(input: {
             readonly apply?: boolean;

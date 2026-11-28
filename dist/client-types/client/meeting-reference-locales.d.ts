@@ -10,6 +10,11 @@ export declare const zh: {
     readonly "panel.refreshMeetings": "刷新会议";
     readonly "panel.meetingsLiveHint": "运行中的录音和转写会自动出现在这里。";
     readonly "panel.storedVersion": "v{version} · 只读";
+    readonly "panel.storedTitle": "已保存的转写";
+    readonly "panel.storedEmptyTranscript": "该会议没有已提交的转写。";
+    readonly "panel.deleteMeeting": "删除会议";
+    readonly "panel.deleteMeetingConfirm": "永久删除此会议及其音频？知识库不会被修改。";
+    readonly "panel.deleteMeetingFailed": "无法删除该会议。";
     readonly "panel.ingest": "摄取到知识库";
     readonly "panel.ingestUnavailable": "没有可摄取的已提交转写。";
     readonly "panel.ingestNotConfigured": "请先在设置里选择知识库文件夹。";
@@ -149,6 +154,11 @@ export declare const en: {
     "panel.refreshMeetings": string;
     "panel.meetingsLiveHint": string;
     "panel.storedVersion": string;
+    "panel.storedTitle": string;
+    "panel.storedEmptyTranscript": string;
+    "panel.deleteMeeting": string;
+    "panel.deleteMeetingConfirm": string;
+    "panel.deleteMeetingFailed": string;
     "panel.ingest": string;
     "panel.ingestUnavailable": string;
     "panel.ingestNotConfigured": string;

@@ -255,6 +255,20 @@ function storedMeetingTranscriptPayload(payload) {
         inputError();
     return { meeting_id: value.meeting_id };
 }
+/**
+ * The delete payload: a meeting id, and nothing else.
+ *
+ * Deleting needs no confirmation flag here because the panel asks first and
+ * there is only one button that reaches this — unlike freeing audio, which can
+ * be reached from a stale selection.
+ */
+function storedMeetingDeletePayload(payload) {
+    const value = record(payload);
+    if (value === null || !exact(value, ["confirm", "meeting_id"])
+        || typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id))
+        inputError();
+    return { meeting_id: value.meeting_id };
+}
 function storedMeetingsSyncPayload(payload) {
     const value = record(payload);
     if (value === null || !exact(value, ["apply"]))
@@ -429,6 +443,15 @@ export function registerRecordingHostRpc(connection, application, modelStatus, d
                         },
                     };
                 }
+            }
+            if (stored !== undefined && endpoint === "meetings/delete") {
+                const request = storedMeetingDeletePayload(payload);
+                const removed = await stored.remove.remove({ meeting_id: request.meeting_id }, signal);
+                if (removed.meeting_id !== request.meeting_id
+                    || !Number.isSafeInteger(removed.freed_bytes) || removed.freed_bytes < 0) {
+                    throw new Error("PORT_CONTRACT");
+                }
+                return { ok: true, value: { freed_bytes: removed.freed_bytes, meeting_id: removed.meeting_id } };
             }
             if (endpoint === "meetings/audio/delete") {
                 const request = storedMeetingAudioPayload(payload);
