@@ -369,8 +369,9 @@ interface TranscriptExportOptions {
   readonly setPending: (value: RecordingPendingAction) => void;
   readonly settings: ConfigForm<Record<string, unknown>> | undefined;
   readonly speakerNames: SpeakerNameMap;
+  /** The meeting whose transcript is on screen: the stored one, else the live one. */
+  readonly meetingId: string | null;
   readonly translate: Translate;
-  readonly view: RecordingRpcView | null;
 }
 
 /**
@@ -380,20 +381,22 @@ interface TranscriptExportOptions {
  * and an untouched map leaves the payload exactly as before.
  */
 export function useTranscriptExport(options: TranscriptExportOptions) {
-  return useCallback(async (choose: boolean) => {
-    const view = options.view;
-    if (view === null) return;
+  // Saving always opens the dialog and asks for one file, so there is no
+  // "default folder" and no modifier: the host always shows the picker.
+  return useCallback(async () => {
+    const meetingId = options.meetingId;
+    if (meetingId === null) return;
     const speakerNames = assignedSpeakerNames(options.labels, options.speakerNames);
     options.setPending("export");
     options.setError(null);
     options.setNotice(null);
     try {
       const result = await options.client.exportTranscript({
-        destination: choose ? "choose" : "default",
+        destination: "choose",
         format: "md",
         include_speakers: true,
         include_timestamps: true,
-        meeting_id: view.meetingId,
+        meeting_id: meetingId,
         ...(Object.keys(speakerNames).length === 0 ? {} : { speaker_names: speakerNames }),
       });
       if (!options.mounted.current) return;
@@ -457,10 +460,6 @@ export function RecordingPanel(props: RecordingPanelProps) {
   const attribution = useSpeakerAttribution({
     client, labels, meetingId: snapshot.view?.meetingId ?? null, mounted: snapshot.mounted,
   });
-  const exportTranscript = useTranscriptExport({
-    client, labels, mounted: snapshot.mounted, setError: snapshot.setError, setNotice: setExportNotice,
-    setPending, settings, speakerNames: attribution.names, translate, view: snapshot.view,
-  });
   const failure = snapshot.error ?? trackError(snapshot.view);
   // The list follows the host's invalidation events; the container's own poll
   // only settles the live view, so every render is a cheap read, not a re-read
@@ -469,6 +468,12 @@ export function RecordingPanel(props: RecordingPanelProps) {
   const stored = useStoredMeetings({
     client, mounted: snapshot.mounted, active: true,
     recordingPhase: snapshot.view?.phase ?? null, translate,
+  });
+  const exportTranscript = useTranscriptExport({
+    client, labels, mounted: snapshot.mounted, setError: snapshot.setError, setNotice: setExportNotice,
+    setPending, settings, speakerNames: attribution.names, translate,
+    // The transcript on screen: a selected stored meeting, else the live one.
+    meetingId: stored.transcript?.meeting_id ?? snapshot.view?.meetingId ?? null,
   });
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   useEffect(() => { setConfirmingDelete(false); }, [stored.transcript?.meeting_id]);

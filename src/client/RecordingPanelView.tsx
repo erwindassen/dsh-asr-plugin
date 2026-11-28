@@ -23,7 +23,7 @@ import styles from "./RecordingPanel.module.css";
 export interface PanelViewProps {
   readonly attribution?: SpeakerAttribution | undefined;
   readonly exportNotice?: string | null;
-  readonly exportTranscript?: (choose: boolean) => Promise<void>;
+  readonly exportTranscript?: () => Promise<void>;
   readonly prepare?: (signal: AbortSignal) => Promise<void>;
   readonly hasRecordingHistory: boolean;
   readonly failure: string | null;
@@ -201,6 +201,17 @@ export function meetingState(entry: StoredMeetingRpcEntry): {
  * exists, delete it irreversibly once the user says so twice, and ingest the
  * committed transcript into the knowledge base.
  */
+/**
+ * Whether the save button has a transcript to read: the stored meeting on
+ * screen, or a live one whose transcript is already committed.
+ * @param props - the panel props.
+ * @returns whether saving can do anything.
+ */
+function hasTranscript(props: Pick<PanelViewProps, "stored" | "view">): boolean {
+  if (props.stored?.transcript != null) return true;
+  return props.view?.transcriptVersion != null;
+}
+
 function StoredTranscriptHeader({ actions, stored, translate }: {
   readonly actions: AudioActions | undefined;
   readonly stored: StoredMeetings;
@@ -414,9 +425,9 @@ export function RecordingPanelView(props: PanelViewProps) {
         <Tooltip label={translate("panel.exportHint")}>
           <Button size="sm" className={styles.utility} aria-label={props.pendingAction === "export"
             ? translate("panel.exporting") : translate("panel.export")} icon={<RecordingIcon name="export" />}
-            aria-busy={props.pendingAction === "export"} disabled={props.exportTranscript === undefined
-            || props.pending || props.view?.transcriptVersion == null}
-            onClick={event => void props.exportTranscript?.(event.altKey)} />
+            aria-busy={props.pendingAction === "export"}
+            disabled={props.exportTranscript === undefined || props.pending || !hasTranscript(props)}
+            onClick={() => void props.exportTranscript?.()} />
         </Tooltip>
         <Tooltip label={translate("panel.reset")}>
           <Button size="sm" className={styles.utility} aria-label={translate("panel.reset")} icon={<IconRefreshOutlineRegular />} onClick={layout.reset} />

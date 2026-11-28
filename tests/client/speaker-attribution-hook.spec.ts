@@ -254,7 +254,7 @@ function exportOptions(speakerNames: Readonly<Record<string, string>>) {
       settings: undefined,
       speakerNames,
       translate: ((key: MeetingReferenceLocaleKey) => key) as (key: MeetingReferenceLocaleKey) => string,
-      view: recordingView,
+      meetingId: recordingView.meetingId,
     },
   };
 }
@@ -262,11 +262,12 @@ function exportOptions(speakerNames: Readonly<Record<string, string>>) {
 it("exports without speaker_names when no speaker is renamed", async () => {
   reset();
   const { exportTranscript, options: handle } = exportOptions({});
-  await useTranscriptExport(handle)(false);
+  await useTranscriptExport(handle)();
   const payload = exportTranscript.mock.calls[0]![0];
   expect(payload).not.toHaveProperty("speaker_names");
+  // Saving always opens the dialog: there is no default folder any more.
   expect(payload).toMatchObject({
-    destination: "default", format: "md", include_speakers: true,
+    destination: "choose", format: "md", include_speakers: true,
     include_timestamps: true, meeting_id: "meeting-1",
   });
 });
@@ -274,8 +275,20 @@ it("exports without speaker_names when no speaker is renamed", async () => {
 it("sends assigned speaker_names only when a speaker is renamed", async () => {
   reset();
   const { exportTranscript, options: handle } = exportOptions({ "Speaker A": "Erwin", "Speaker B": "Bea" });
-  await useTranscriptExport(handle)(true);
+  await useTranscriptExport(handle)();
   const payload = exportTranscript.mock.calls[0]![0];
   expect(payload.speaker_names).toEqual({ "Speaker A": "Erwin" });
   expect(payload.destination).toBe("choose");
+});
+
+it("saves the meeting whose transcript is on screen, not whichever was recorded last", async () => {
+  reset();
+  const { exportTranscript, options: handle } = exportOptions({});
+  // A selected stored meeting wins over the live view.
+  await useTranscriptExport({ ...handle, meetingId: "stored-meeting" })();
+  expect(exportTranscript.mock.calls[0]![0]).toMatchObject({ meeting_id: "stored-meeting", destination: "choose" });
+  // With nothing on screen the button is never enabled, but the hook stays safe.
+  exportTranscript.mockClear();
+  await useTranscriptExport({ ...handle, meetingId: null })();
+  expect(exportTranscript).not.toHaveBeenCalled();
 });

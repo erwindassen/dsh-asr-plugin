@@ -168,3 +168,48 @@ it("prepares models only when expanded and cancels the wait on unmount", async (
     expect(signal.aborted).toBe(true);
   } finally { layoutState.expanded = true; }
 });
+
+/** Every host element whose props carry a tooltip label, in render order. */
+function tooltipLabels(node: ReactNode, found: string[] = []): string[] {
+  if (Array.isArray(node)) {
+    for (const child of node) tooltipLabels(child, found);
+    return found;
+  }
+  if (!isValidElement<{ children?: ReactNode; [attribute: string]: unknown }>(node)) return found;
+  const label = node.props.label;
+  if (typeof label === "string" && label.startsWith("panel.")) found.push(label);
+  tooltipLabels(node.props.children, found);
+  return found;
+}
+
+const storedProps = (transcript: unknown, exportTranscript = vi.fn(async () => undefined)) => ({
+  ...deviceProps,
+  exportTranscript,
+  hasRecordingHistory: false,
+  join: vi.fn(),
+  pending: false,
+  pendingAction: null,
+  preview: [],
+  run: vi.fn(),
+  stored: {
+    entries: [], loading: false, error: false, selected: null, transcript,
+    transcriptLoading: false, transcriptError: null, audioFailure: null, freedBytes: null,
+    select: vi.fn(), clear: vi.fn(), reload: vi.fn(), openAudio: vi.fn(async () => undefined),
+    deleteAudio: vi.fn(async () => undefined), deleteMeeting: vi.fn(async () => undefined),
+    meetingFailure: null, clearedFailure: vi.fn(),
+  },
+  translate: (key: string) => key,
+  view: null,
+});
+
+it("offers the save dialog for a stored meeting even though no live view exists", () => {
+  const labels = tooltipLabels(RecordingPanelView(storedProps({
+    meeting_id: "m-1", title: "T", transcript_version: 2, duration_ms: 1_000, started_at: null,
+    audio: { present: false, size_bytes: 0, removable: false },
+    ingestion: { state: "idle", transcript_version: null, error_code: null, started_at_ms: null, finished_at_ms: null },
+    segments: [],
+  }) as never));
+  // One label for saving, whatever the meeting: the copy no longer names a folder.
+  expect(labels).toContain("panel.exportHint");
+  expect(en["panel.exportHint"]).toBe("Save transcript markdown");
+});
