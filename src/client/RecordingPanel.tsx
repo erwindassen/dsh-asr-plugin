@@ -27,7 +27,8 @@ import {
   normalizeSpeakerName,
   type SpeakerNameMap,
 } from "../transcripts/speaker-attribution.js";
-import { RecordingPanelView } from "./RecordingPanelView.js";
+import { RecordingPanelView, type AudioActions } from "./RecordingPanelView.js";
+import { useStoredMeetings, type StoredMeetings } from "./use-stored-meetings.js";
 import { RecordingRpcClient } from "./recording-rpc-client.js";
 
 const POLL_MS = 2_000;
@@ -109,6 +110,27 @@ function useRecordingSnapshot(client: RecordingRpcClient, references: RecordingR
     };
   }, [refresh]);
   return { error: error ?? readError, hasRecordingHistory, mounted, preview, refresh, setError, setView, view };
+}
+
+/**
+ * Delete-audio needs two presses. The first only changes the label; the second
+ * runs. A new meeting resets it, so a confirmation never carries across rows.
+ */
+function useAudioActions(
+  stored: Pick<StoredMeetings, "deleteAudio">,
+  confirmingDelete: boolean,
+  setConfirmingDelete: (value: boolean) => void,
+  translate: Translate,
+): AudioActions {
+  return {
+    confirmingDelete,
+    deleteLabel: translate(confirmingDelete ? "panel.audioDeleteConfirm" : "panel.audioDelete"),
+    requestDelete: () => {
+      if (!confirmingDelete) { setConfirmingDelete(true); return; }
+      setConfirmingDelete(false);
+      void stored.deleteAudio();
+    },
+  };
 }
 
 function useRecordingControl(options: {
@@ -440,7 +462,18 @@ export function RecordingPanel(props: RecordingPanelProps) {
     setPending, settings, speakerNames: attribution.names, translate, view: snapshot.view,
   });
   const failure = snapshot.error ?? trackError(snapshot.view);
-  return <RecordingPanelView devices={devices} exportNotice={exportNotice} exportTranscript={exportTranscript}
+  // The list follows the host's invalidation events; the container's own poll
+  // only settles the live view, so every render is a cheap read, not a re-read
+  // of every transcript. These hooks stay here rather than in the view so the
+  // view stays a function of its props.
+  const stored = useStoredMeetings({
+    client, mounted: snapshot.mounted, active: true,
+    recordingPhase: snapshot.view?.phase ?? null, translate,
+  });
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  useEffect(() => { setConfirmingDelete(false); }, [stored.transcript?.meeting_id]);
+  const audioActions = useAudioActions(stored, confirmingDelete, setConfirmingDelete, translate);
+  return <RecordingPanelView audioActions={audioActions} stored={stored} devices={devices} exportNotice={exportNotice} exportTranscript={exportTranscript}
     refreshDevices={refreshDevices} selectDevice={selectDevice} selectedDevices={selectedDevices}
     failure={failure} join={join} pending={pendingAction !== null} pendingAction={pendingAction}
     attribution={attribution} hasRecordingHistory={snapshot.hasRecordingHistory} prepare={prepare}

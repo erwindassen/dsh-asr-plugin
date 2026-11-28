@@ -17,6 +17,7 @@ const view = {
   recordingStartedAtMs: 1_788_080_000_000,
   recordingEndedAtMs: null,
   recordingElapsedMs: 5_000,
+  pausedMs: 0,
   durationMs: null,
   transcriptVersion: null,
   resultStatus: null,

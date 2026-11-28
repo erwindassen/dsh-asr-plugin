@@ -106,3 +106,22 @@
 .attributionLabel { color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .attributionInput { min-width: 0; height: 24px; padding: 0 6px; border: 1px solid var(--dsw-alias-interactive-border); border-radius: 6px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; }
 .attributionError { margin: 6px 16px 0; color: var(--dsw-alias-state-error-primary); font-size: 11px; line-height: 17px; overflow-wrap: anywhere; }
+
+/* The stored-meeting sections: list on top, transcript actions under it. */
+.section { display: flex; flex-direction: column; gap: 6px; padding: 8px 16px 0; flex-shrink: 0; }
+.sectionHeading { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 17px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.sectionHeading > span:first-child { flex: 1; min-width: 0; }
+.sectionHeading > .chip { text-transform: none; font-weight: 400; letter-spacing: 0; }
+.meetingList { display: flex; flex-direction: column; gap: 2px; max-height: 232px; overflow-y: auto; }
+.meetingRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: baseline; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.meetingRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.meetingRow[data-selected="true"] { background: var(--dsw-alias-interactive-bg-selected); }
+.meetingRow:focus-visible { outline: 2px solid var(--dsw-alias-border-outline); outline-offset: -2px; }
+.meetingTitle { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 18px; }
+.meetingFacts { grid-column: 1; display: flex; gap: 8px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 17px; font-variant-numeric: tabular-nums; }
+.meetingState { grid-column: 2; grid-row: 1 / span 2; display: inline-flex; align-items: center; gap: 4px; align-self: center; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 17px; white-space: nowrap; }
+.meetingState[data-tone="ongoing"] { color: var(--dsw-alias-state-info-label, var(--dsw-alias-label-secondary)); }
+.meetingState[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
+.meetingState[data-tone="done"] { color: var(--dsw-alias-state-success-label, var(--dsw-alias-label-secondary)); }
+.audioActions { display: flex; align-items: center; gap: 4px; }
+.ingestControl { width: 28px; min-width: 28px; }
