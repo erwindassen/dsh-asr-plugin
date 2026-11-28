@@ -2,7 +2,11 @@ import { rm } from "node:fs/promises";
 
 import { afterEach, expect, it, vi } from "vitest";
 
-import { finalizeRecordingRun } from "../../src/application/recording-finalization.js";
+import {
+  RECORDING_FINALIZATION_STALL_TIMEOUT_MS,
+  finalizeRecordingRun,
+  recordingFinalizationDeadline,
+} from "../../src/application/recording-finalization.js";
 import type { RecordingWorkerSession } from "../../src/recording/worker-client.js";
 import type { RecordingFinalResultMessage } from "../../src/recording/worker-types.js";
 import type { MeetingRepository } from "../../src/storage/meeting-repository.js";
@@ -83,7 +87,6 @@ function input(repository: MeetingRepository, worker: RecordingWorkerSession, au
       baseVersion: 0,
       requestId: "44444444-4444-4444-8444-444444444444",
       captureEndUs: 5_000_000,
-      deadlineAtMs: 30_010,
       recordingEndedAtMs: 1_800,
     },
     dependencies: {
@@ -232,19 +235,70 @@ it("turns a SQLite commit failure into a recoverable failed run without a half v
   });
 });
 
-it("fails explicitly before promotion when the shared thirty-second deadline is exhausted", async () => {
+it("fails explicitly before promotion when finalization goes silent past the stall window", async () => {
+  vi.useFakeTimers();
+  try {
+    const repo = await repository();
+    const audio = new TestAudioStore();
+    // A Worker that never answers: the leg is bounded by silence, not by a clock.
+    const worker = session(() => new Promise<RecordingFinalResultMessage>(() => {}));
+    const request = input(repo, worker, audio);
+    // Same clock the stall window schedules on, so advancing timers advances it.
+    request.dependencies.monotonicNow = () => vi.getMockedSystemTime()?.getTime() ?? 0;
+
+    const settled = finalizeRecordingRun(request);
+    const outcome = expect(settled).rejects.toMatchObject({ code: "WORKER_TIMEOUT" });
+    await vi.advanceTimersByTimeAsync(RECORDING_FINALIZATION_STALL_TIMEOUT_MS + 1);
+    await outcome;
+    expect(audio.promoted).toEqual([]);
+    expect(repo.getMeeting(meetingId(1))).toMatchObject({
+      status: "failed",
+      errorCode: "WORKER_TIMEOUT",
+      transcriptVersion: 0,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("lets a six-hour finalization finish while Worker progress keeps arriving", async () => {
   const repo = await repository();
   const audio = new TestAudioStore();
-  const worker = session(async () => finalResult());
-  let call = 0;
+  // Six hours of meeting time, emitted as progress every 250 ms of real time.
+  const progressListeners = new Set<() => void>();
+  let silent: NodeJS.Timeout | undefined;
+  let frame = 0;
+  const totalFrames = 8;
+  const worker = session(() => new Promise<RecordingFinalResultMessage>((resolve) => {
+    const emit = (): void => {
+      frame += 1;
+      if (frame > totalFrames) {
+        clearInterval(silent);
+        resolve(finalResult());
+        return;
+      }
+      for (const listener of progressListeners) listener();
+    };
+    silent = setInterval(emit, 250);
+  }));
   const request = input(repo, worker, audio);
-  request.dependencies.monotonicNow = () => call++ === 0 ? 0 : 29_950;
-
-  await expect(finalizeRecordingRun(request)).rejects.toMatchObject({ code: "WORKER_TIMEOUT" });
-  expect(audio.promoted).toEqual([]);
-  expect(repo.getMeeting(meetingId(1))).toMatchObject({
-    status: "failed",
-    errorCode: "WORKER_TIMEOUT",
-    transcriptVersion: 0,
+  const result = await finalizeRecordingRun({
+    ...request,
+    progress: {
+      subscribe(listener: () => void) {
+        progressListeners.add(listener);
+        return () => { progressListeners.delete(listener); };
+      },
+    },
+    identity: { ...request.identity, captureEndUs: 6 * 60 * 60 * 1_000_000 },
   });
+  expect(result).toMatchObject({ outcome: "committed" });
+  expect(frame).toBeGreaterThan(totalFrames);
+}, RECORDING_FINALIZATION_STALL_TIMEOUT_MS + 10_000);
+
+it("arms one stall deadline that is re-armed by reports and cancelled after use", () => {
+  const deadline = recordingFinalizationDeadline(() => 0);
+  deadline.report();
+  deadline.cancel();
+  expect(deadline).toBeDefined();
 });

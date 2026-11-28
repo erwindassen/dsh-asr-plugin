@@ -4,8 +4,8 @@ import type { ProcessingIdentity } from "../assets/processing-identity.js";
 import type { JobHooks, JobOutcome } from "@deepseek-ai/dsh-jobs";
 
 import {
-  RECORDING_FINALIZATION_DEADLINE_MS,
   finalizeRecordingRun,
+  recordingFinalizationDeadline,
   waitForRecordingFinalization,
 } from "../application/recording-finalization.js";
 import type { RecordingAudioLayout, ManagedAudioStore } from "../storage/managed-audio-store.js";
@@ -316,12 +316,13 @@ export class RecordingSession {
       }
       this.phase = "finalizing";
       const started = this.monotonicNow();
-      const deadlineAtMs = started + RECORDING_FINALIZATION_DEADLINE_MS;
+      // One stall window per leg: a leg is bounded only by silence without
+      // progress, never by total elapsed time.
+      const helperDeadline = recordingFinalizationDeadline(() => this.monotonicNow());
       try {
         const helper = await waitForRecordingFinalization(
           this.helperSession.stop(),
-          deadlineAtMs,
-          () => this.monotonicNow(),
+          helperDeadline,
         );
         this.recordingEndedAtMs = Math.max(
           this.recordingStartedAtMs ?? this.identity.requestWallClockMs,
@@ -329,8 +330,7 @@ export class RecordingSession {
         );
         const worker = await waitForRecordingFinalization(
           this.finalWorker(),
-          deadlineAtMs,
-          () => this.monotonicNow(),
+          recordingFinalizationDeadline(() => this.monotonicNow()),
         );
         const committed = await finalizeRecordingRun({
           identity: {
@@ -339,7 +339,6 @@ export class RecordingSession {
             baseVersion: this.identity.baseVersion,
             requestId: this.identity.requestId,
             captureEndUs: helper.captureEndUs,
-            deadlineAtMs,
             recordingEndedAtMs: this.recordingEndedAtMs,
           },
           dependencies: {

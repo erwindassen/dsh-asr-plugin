@@ -259,21 +259,34 @@ it("linearizes an asynchronous Helper failure before settling stop", async () =>
   expect(value.workerSession.terminate).toHaveBeenCalledOnce();
 });
 
-it("uses one thirty-second deadline from stop request through final commit", async () => {
-  const monotonicNow = vi.fn(() => 10);
-  const value = await fixture({ monotonicNow });
-  monotonicNow.mockReturnValueOnce(0).mockReturnValue(30_001);
+it("bounds stop and final commit by one stall window after the Helper goes silent", async () => {
+  // The finalization leg is bounded by silence: a Helper stop that never
+  // settles, plus a clock that jumps past the window, fails the meeting.
+  let clock = 1_000;
+  const silentStop = vi.fn(() => new Promise<never>(() => undefined));
+  const silentHelper = helper();
+  Object.assign(silentHelper, { stop: silentStop });
+  const value = await fixture({ helperSession: silentHelper, monotonicNow: () => clock });
 
-  await expect(value.session.stop()).rejects.toMatchObject({ code: "WORKER_TIMEOUT" });
+  const stopped = value.session.stop();
+  const outcome = expect(stopped).rejects.toMatchObject({ code: "WORKER_TIMEOUT" });
+  // Enter stop(), then jump six hours: the Helper has shown it is gone, not slow.
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (silentStop.mock.calls.length > 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  clock += 6 * 60 * 60 * 1_000;
+  await outcome;
+  console.log("B outcome done");
 
-  expect(value.helperSession.stop).toHaveBeenCalledOnce();
+  expect(silentStop).toHaveBeenCalledOnce();
   expect(value.workerSession.finalize).not.toHaveBeenCalled();
   expect(value.repository.getMeeting(meetingId(1))).toMatchObject({
     status: "failed",
     errorCode: "WORKER_TIMEOUT",
     transcriptVersion: 0,
   });
-});
+}, 90_000);
 
 it("fails and settles immediately when the Helper crashes during recording", async () => {
   const completion = Promise.withResolvers<void>();

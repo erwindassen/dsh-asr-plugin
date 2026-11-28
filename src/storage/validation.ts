@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 
+import { MAX_AUDIO_DURATION_MS } from "../audio/audio-limits.js";
 import { MeetingRepositoryError } from "./errors.js";
 import type {
   BeginDeletionInput,
@@ -23,7 +24,6 @@ import type {
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MAX_SOURCE_BYTES = 500 * 1024 * 1024;
-const MAX_AUDIO_DURATION_MS = 14_400_000;
 const MAX_SEGMENTS = 20_000;
 const MAX_TEXT_LENGTH = 20_000;
 const MAX_TOTAL_TEXT_WIRE_BYTES = 24 * 1024 * 1024;

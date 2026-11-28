@@ -67,7 +67,7 @@ function client(
       graceMs: 10,
     },
     readyTimeoutMs: 500,
-    finalizeDeadlineMs: 500,
+    finalizeStallTimeoutMs: 500,
     terminationTimeoutMs: 500,
     ...overrides,
   });

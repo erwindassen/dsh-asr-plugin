@@ -18,8 +18,8 @@ import type { WorkerSpawner } from "../../src/worker/process.js";
 import {
   WORKER_READY_TIMEOUT_MS,
   WORKER_TERMINATION_GRACE_MS,
+  WORKER_RUN_STALL_TIMEOUT_MS,
   WORKER_TERMINATION_TIMEOUT_MS,
-  workerRunDeadlineMs,
 } from "../../src/worker/timeouts.js";
 import { WorkerClient } from "../../src/worker/worker-client.js";
 import { runWorkerPipeline } from "../../src/worker/worker-pipeline.js";
@@ -87,7 +87,7 @@ function fixtureClient(spawner: WorkerSpawner, code: string, readyTimeoutMs = 5_
       graceMs: 50,
     },
     readyTimeoutMs,
-    runDeadlineMs: 1_000,
+    runStallTimeoutMs: WORKER_RUN_STALL_TIMEOUT_MS,
     terminationTimeoutMs: 5_000,
   });
 }
@@ -106,7 +106,6 @@ function realClient(
   kind: WorkerKind,
   fingerprint: string,
   spawner: WorkerSpawner,
-  durationMs: number,
 ): WorkerClient {
   return new WorkerClient({
     kind,
@@ -126,7 +125,7 @@ function realClient(
       graceMs: WORKER_TERMINATION_GRACE_MS,
     },
     readyTimeoutMs: WORKER_READY_TIMEOUT_MS,
-    runDeadlineMs: workerRunDeadlineMs(durationMs),
+    runStallTimeoutMs: WORKER_RUN_STALL_TIMEOUT_MS,
     terminationTimeoutMs: WORKER_TERMINATION_TIMEOUT_MS,
   });
 }
@@ -144,7 +143,7 @@ describe("DSH subprocess through a real Loader composition", () => {
         graceMs: 50,
       },
       readyTimeoutMs: 1_000,
-      finalizeDeadlineMs: 1_000,
+      finalizeStallTimeoutMs: 1_000,
       terminationTimeoutMs: 5_000,
     });
     const revisions: number[] = [];
@@ -210,8 +209,8 @@ heavySuite("real Workers through assembled DSH subprocess", () => {
     const durationMs = reader.metadata.durationMs;
     await reader.close();
     const pipeline = await runWorkerPipeline({
-      asr: realClient("asr", fingerprint, spawner, durationMs),
-      diarization: realClient("diarization", fingerprint, spawner, durationMs),
+      asr: realClient("asr", fingerprint, spawner),
+      diarization: realClient("diarization", fingerprint, spawner),
       asrRun: {
         type: "run",
         request_id: "dsh-real-asr",
@@ -231,7 +230,7 @@ heavySuite("real Workers through assembled DSH subprocess", () => {
     const spawner = await loadComposition();
     const fingerprint = await fingerprintAssetManifest(manifestPath);
     const controller = new AbortController();
-    const client = realClient("asr", fingerprint, spawner, 30_000);
+    const client = realClient("asr", fingerprint, spawner);
     const reader = await openPcm16Wav(audioPath);
     const durationMs = reader.metadata.durationMs;
     await reader.close();
@@ -292,7 +291,7 @@ recordingHeavySuite("real Recording Worker through assembled DSH subprocess", ()
         graceMs: WORKER_TERMINATION_GRACE_MS,
       },
       readyTimeoutMs: WORKER_READY_TIMEOUT_MS,
-      finalizeDeadlineMs: 30_000,
+      finalizeStallTimeoutMs: 30_000,
       terminationTimeoutMs: WORKER_TERMINATION_TIMEOUT_MS,
     });
     const revisions: number[] = [];

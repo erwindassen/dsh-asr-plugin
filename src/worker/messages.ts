@@ -1,5 +1,7 @@
 import { isAbsolute } from "node:path";
 
+import { MAX_AUDIO_DURATION_MS } from "../audio/audio-limits.js";
+
 import type {
   AsrResultMessage,
   AsrResultPayload,
@@ -20,7 +22,6 @@ import type {
 } from "./types.js";
 import { WORKER_PROTOCOL_VERSION } from "./types.js";
 
-const MAX_AUDIO_DURATION_MS = 14_400_000;
 const MAX_AUDIO_PATH_LENGTH = 4_096;
 const MAX_BLOCKS = 20_000;
 const MAX_PROGRESS_MESSAGES = 1_000;
