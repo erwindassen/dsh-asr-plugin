@@ -14,9 +14,8 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
   Button: () => null, Tooltip: () => null, StateDot: () => null,
   IconWarningOutlineRegular: () => null, IconRefreshOutlineRegular: () => null,
 }));
-vi.mock("../../src/client/use-recording-panel-layout.js", () => ({
-  useRecordingPanelLayout: () => ({ expanded: true, style: {}, move: {}, resize: {},
-    toggle: vi.fn(), reset: vi.fn() }),
+vi.mock("../../src/client/hosted-panel-layout.js", () => ({
+  useHostedPanelLayout: () => ({ expanded: true, style: undefined, toggle: vi.fn(), reset: vi.fn() }),
 }));
 
 import { RecordingPanelView } from "../../src/client/RecordingPanelView.js";

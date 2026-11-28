@@ -1,20 +1,25 @@
 .panel {
-  position: fixed;
-  z-index: 1200;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   pointer-events: auto;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
+  border: 0;
+  border-left: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 0;
   background: var(--dsw-alias-settings-card-fill);
   color: var(--dsw-alias-label-primary);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 3%), 0 6px 20px -4px rgb(0 0 0 / 7%);
   font-family: var(--dsw-font-family);
   font-size: 12px;
   line-height: 18px;
 }
-.panel[data-expanded="true"] { border-radius: 16px; }
+/* A fullscreen column covers the app: the panel has to paint a surface of its own. */
+[data-recording-panel-presentation="fullscreen"] .panel,
+[data-recording-panel-presentation="fullscreen"] > div { background: var(--dsw-alias-bg-primary, var(--dsw-alias-settings-card-fill)); }
+.collapsedBody { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.collapsedBody[hidden] { display: none; }
 .header { display: flex; align-items: center; gap: 4px; flex-shrink: 0; height: 46px; padding: 5px; box-sizing: border-box; }
 .header > * { flex-shrink: 0; }
 .header > .spacer { flex: 1 1 auto; min-width: 0; }
@@ -39,7 +44,7 @@
 .menuEmpty { display: block; padding: 6px 8px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
 .menuCheck { display: inline-block; width: 10px; color: var(--dsw-alias-label-primary); }
 .mainControl { width: 60px; min-width: 48px; height: 36px; flex-shrink: 0; gap: 6px; }
-.move { width: 16px; min-width: 12px; height: 36px; cursor: grab; touch-action: none; color: var(--dsw-alias-label-tertiary); }
+.move { display: none; width: 16px; min-width: 12px; height: 36px; cursor: grab; touch-action: none; color: var(--dsw-alias-label-tertiary); }
 .move:active { cursor: grabbing; }
 .toggle { width: 28px; min-width: 24px; height: 36px; color: var(--dsw-alias-label-secondary); }
 .spacer { flex: 1; min-width: 0; }
