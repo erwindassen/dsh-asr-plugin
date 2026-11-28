@@ -80,7 +80,8 @@ export function reportPresentation(layout: PresentationLayout, shown: boolean, p
 const ACTIVE_PHASES: ReadonlySet<string> = new Set(["starting", "recording", "paused"]);
 
 /** The part of a snapshot the host cares about. */
-export type PanelSnapshot = Pick<RecordingRpcView, "phase"> | null;
+/** What the header indicator needs: the capture phase and the running job. */
+export type PanelSnapshot = Pick<RecordingRpcView, "jobId" | "phase"> | null;
 
 /**
  * Whether capture is in progress. The panel offers itself while this holds; once
@@ -90,6 +91,24 @@ export type PanelSnapshot = Pick<RecordingRpcView, "phase"> | null;
  */
 export function phaseIsActive(view: PanelSnapshot): boolean {
   return view !== null && ACTIVE_PHASES.has(view.phase);
+}
+
+/** What the dot in the conversation header says. */
+export type PanelIndicator = "off" | "recording" | "paused" | "processing";
+
+/**
+ * The dot's state: green while audio is being captured, amber while the meeting
+ * is being transcribed or ingested, nothing otherwise.
+ * @param view - the panel's latest snapshot.
+ * @returns which dot to paint.
+ */
+export function panelIndicator(view: PanelSnapshot): PanelIndicator {
+  if (view === null) return "off";
+  if (view.phase === "recording") return "recording";
+  if (view.phase === "paused") return "paused";
+  // A finishing or running transcription keeps the dot amber after capture ends,
+  // which is the whole point of showing it.
+  return view.phase === "finalizing" || view.phase === "starting" ? "processing" : "off";
 }
 
 /**
@@ -109,6 +128,8 @@ export interface PanelVisibility {
    */
   observe(view: PanelSnapshot): void;
   getSnapshot(): boolean;
+  /** What the conversation-header dot should say right now. */
+  status(): PanelIndicator;
   subscribe(listener: () => void): () => void;
 }
 
@@ -121,7 +142,14 @@ export interface PanelVisibility {
 export function createPanelVisibility(open?: (() => void) | undefined): PanelVisibility {
   let shown = false;
   let recording = false;
+  let status: PanelIndicator = "off";
   const listeners = new Set<() => void>();
+  const publishStatus = (view: PanelSnapshot) => {
+    const next = panelIndicator(view);
+    if (next === status) return;
+    status = next;
+    for (const listener of listeners) listener();
+  };
   const publish = (next: boolean) => {
     if (shown === next) return;
     shown = next;
@@ -145,8 +173,10 @@ export function createPanelVisibility(open?: (() => void) | undefined): PanelVis
       recording = active;
       // Only a start opens the panel; nothing about a recording closes it.
       if (opened) reveal();
+      publishStatus(view);
     },
     getSnapshot: () => shown,
+    status: () => status,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {
@@ -294,6 +324,34 @@ export function RecordingPanelToggle(props: {
       </svg>
     </Button>
   </Tooltip>;
+}
+
+/** Copy for the header dot, keyed by what it is saying. */
+const INDICATOR_COPY: Readonly<Record<Exclude<PanelIndicator, "off">, "panel.indicatorRecording"
+| "panel.indicatorPaused" | "panel.indicatorProcessing">> = {
+  recording: "panel.indicatorRecording",
+  paused: "panel.indicatorPaused",
+  processing: "panel.indicatorProcessing",
+};
+
+/**
+ * The status dot beside the panel toggle in the conversation header.
+ *
+ * Green while audio is being captured, amber while the meeting is being
+ * transcribed or ingested, and nothing at all when the plugin is idle, so a
+ * quiet header stays quiet.
+ * @param props - the shared shown state and the plugin's copy binding.
+ */
+export function RecordingStatusDot(props: {
+  readonly visibility: PanelVisibility;
+  readonly translate: (key: MeetingReferenceLocaleKey) => string;
+}) {
+  const status = useSyncExternalStore(props.visibility.subscribe,
+    () => props.visibility.status(), () => props.visibility.status());
+  if (status === "off") return null;
+  const label = props.translate(INDICATOR_COPY[status]);
+  return <span className={styles.statusDot} data-status={status} role="status" aria-label={label}
+    title={label} data-recording-status={status} />;
 }
 
 /** What the sidebar injects into a tab body: the framework's tab hook. */

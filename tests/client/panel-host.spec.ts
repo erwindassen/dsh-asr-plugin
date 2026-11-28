@@ -120,56 +120,56 @@ describe("panel visibility", () => {
 
   it("opens on a recording start", () => {
     const visibility = host.createPanelVisibility();
-    visibility.observe({ phase: "starting" });
+    visibility.observe({ jobId: "job-1", phase: "starting" });
     expect(visibility.getSnapshot()).toBe(true);
   });
 
   it("opens for a recording that is already running when the panel first reads it", () => {
     const visibility = host.createPanelVisibility();
-    visibility.observe({ phase: "recording" });
+    visibility.observe({ jobId: "job-1", phase: "recording" });
     expect(visibility.getSnapshot()).toBe(true);
   });
 
   it("keeps a paused recording's panel open and never reopens a closed one", () => {
     const visibility = host.createPanelVisibility();
-    visibility.observe({ phase: "recording" });
+    visibility.observe({ jobId: "job-1", phase: "recording" });
     visibility.set(false);
-    visibility.observe({ phase: "paused" });
+    visibility.observe({ jobId: "job-1", phase: "paused" });
     expect(visibility.getSnapshot()).toBe(false);
-    visibility.observe({ phase: "recording" });
+    visibility.observe({ jobId: "job-1", phase: "recording" });
     expect(visibility.getSnapshot()).toBe(false);
   });
 
   it("leaves the panel alone when a recording ends", () => {
     for (const phase of ["completed", "failed", "cancelled", "finalizing", "empty"] as const) {
       const visibility = host.createPanelVisibility();
-      visibility.observe({ phase: "recording" });
+      visibility.observe({ jobId: "job-1", phase: "recording" });
       expect(visibility.getSnapshot()).toBe(true);
-      visibility.observe({ phase });
+      visibility.observe({ jobId: "job-1", phase });
       expect(visibility.getSnapshot()).toBe(true);
     }
     const closed = host.createPanelVisibility();
-    closed.observe({ phase: "completed" });
+    closed.observe({ jobId: "job-1", phase: "completed" });
     closed.observe(null);
     expect(closed.getSnapshot()).toBe(false);
   });
 
   it("reopens for a recording that starts after the user closed the last one", () => {
     const visibility = host.createPanelVisibility();
-    visibility.observe({ phase: "recording" });
-    visibility.observe({ phase: "completed" });
+    visibility.observe({ jobId: "job-1", phase: "recording" });
+    visibility.observe({ jobId: "job-1", phase: "completed" });
     visibility.set(false);
-    visibility.observe({ phase: "recording" });
+    visibility.observe({ jobId: "job-1", phase: "recording" });
     expect(visibility.getSnapshot()).toBe(true);
   });
 
   it("reopens for a second recording after the first one ended", () => {
     const visibility = host.createPanelVisibility();
-    visibility.observe({ phase: "starting" });
-    visibility.observe({ phase: "recording" });
-    visibility.observe({ phase: "completed" });
+    visibility.observe({ jobId: "job-1", phase: "starting" });
+    visibility.observe({ jobId: "job-1", phase: "recording" });
+    visibility.observe({ jobId: "job-1", phase: "completed" });
     visibility.set(false);
-    visibility.observe({ phase: "starting" });
+    visibility.observe({ jobId: "job-1", phase: "starting" });
     expect(visibility.getSnapshot()).toBe(true);
   });
 });
@@ -288,5 +288,42 @@ describe("panel body", () => {
     };
     const body = host.recordingPanelBody({ panelProps: panelProps as never });
     expect(typeof body).toBe("function");
+  });
+});
+
+describe("the header status dot", () => {
+  const translate = (key: string) => key;
+  /** The dot reads a hook, so it needs the dispatcher like every other hook here. */
+  const dot = (visibility: unknown): unknown => {
+    let rendered: unknown = "unset";
+    withEffects([], () => {
+      rendered = host.RecordingStatusDot({ visibility, translate } as never);
+    });
+    return rendered;
+  };
+
+  it("says nothing while the plugin is idle", () => {
+    const visibility = host.createPanelVisibility();
+    expect(dot(visibility)).toBeNull();
+  });
+
+  it("turns green while capturing and amber while processing", () => {
+    const visibility = host.createPanelVisibility();
+    visibility.observe({ jobId: "job-1", phase: "recording" });
+    const recording = dot(visibility) as { props: Record<string, unknown> };
+    expect(recording.props["data-status"]).toBe("recording");
+    expect(recording.props["aria-label"]).toBe("panel.indicatorRecording");
+
+    visibility.observe({ jobId: "job-1", phase: "paused" });
+    const paused = dot(visibility) as { props: Record<string, unknown> };
+    expect(paused.props["data-status"]).toBe("paused");
+
+    visibility.observe({ jobId: "job-1", phase: "finalizing" });
+    const processing = dot(visibility) as { props: Record<string, unknown> };
+    expect(processing.props["data-status"]).toBe("processing");
+    expect(processing.props["aria-label"]).toBe("panel.indicatorProcessing");
+
+    visibility.observe({ jobId: "job-1", phase: "completed" });
+    expect(dot(visibility)).toBeNull();
   });
 });

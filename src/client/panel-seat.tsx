@@ -8,6 +8,7 @@ import {
   RecordingPanelSeat,
   RecordingPanelTab,
   RecordingPanelToggle,
+  RecordingStatusDot,
   createPanelVisibility,
   recordingPanelBody,
   toggleShortcut,
@@ -94,7 +95,10 @@ export function seatRecordingPanel(ctx: ClientContext, options: SeatedPanelOptio
   ctx.slots.inject(TOGGLE_SLOT, () => ctx.slots.register({
     name: TOGGLE_SLOT,
     id: TOGGLE_SLOT_ID,
-  }, () => <RecordingPanelToggle translate={translate} visibility={visibility} />));
+  }, () => <>
+    <RecordingStatusDot translate={translate} visibility={visibility} />
+    <RecordingPanelToggle translate={translate} visibility={visibility} />
+  </>));
   const shortcuts = options.shortcuts;
   if (shortcuts !== undefined) {
     ctx.effect(() => shortcuts.register(toggleShortcut(
