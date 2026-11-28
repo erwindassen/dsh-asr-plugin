@@ -87,11 +87,12 @@ it("注册 DSH 原生 Meeting @ source、locale 与右栏录音面板", () => {
   expect(registerSource).toHaveBeenCalledOnce();
   expect(source).toMatchObject({ trigger: "@", name: "meeting-reference" });
   // With the sidebar service present the panel is a tab type there, so the
-  // plugin claims no column slot; its toggle sits in the conversation header
-  // corner, where DSH keeps a column's expand control.
+  // plugin claims no column slot; its toggle goes in the header's actions list.
+  // The corner is a single slot DSH already occupies, so claiming it throws.
   expect(registerSlot.mock.calls.slice(1).map(call => call[0]?.name)).toEqual([
-    "sidebar.right.pane.tab", "sidebar.right.pane.tab.title", "conversation.session.header.corner",
+    "sidebar.right.pane.tab", "sidebar.right.pane.tab.title", "conversation.session.header.actions",
   ]);
+  expect(registerSlot.mock.calls.map(call => call[0]?.name)).not.toContain("conversation.session.header.corner");
   expect(registerSlot.mock.calls.map(call => call[0]?.name)).not.toContain("rightbar");
   // The chord is registered once and the floating overlay is gone.
   expect(registerSlot.mock.calls.map(call => call[0]?.name)).not.toContain("shell.overlay");
