@@ -182,14 +182,15 @@ it("does not play a diagnostic tone during an active recording", async () => {
 
 it("exports transcripts and picks folders without accepting destination file paths", async () => {
   let handler!: Parameters<RecordingRpcConnection["rpc"]["handle"]>[1];
-  const control = {chooseDirectory: vi.fn(async () => "/Users/erwindassen/Transcripts"),
+  const control = {
     exportTranscript: vi.fn(async () => ({bytes: 42, format: "md" as const,
       meetingId: "a4f7e766-928b-4a96-87d7-f81921fddd1c", outputPath: "/Users/erwindassen/Transcripts/call.md",
       segmentCount: 3, transcriptVersion: 1}))};
   registerRecordingHostRpc({rpc:{handle:(_channel,value)=>{handler=value;return async()=>{};}}},
     {getRecordingState:()=>null} as unknown as MeetingApplication, undefined, undefined, undefined, undefined, control);
   const signal = new AbortController().signal;
-  expect(await handler("transcripts/choose-directory", {}, signal)).toEqual({ok:true,value:"/Users/erwindassen/Transcripts"});
+  // The folder picker is gone: the save dialog runs inside exportTranscript.
+  expect(await handler("transcripts/choose-directory", {}, signal)).toMatchObject({ok:false});
   const payload = {destination:"default",format:"md",include_speakers:true,include_timestamps:true,
     meeting_id:"a4f7e766-928b-4a96-87d7-f81921fddd1c"};
   expect(await handler("transcripts/export", payload, signal)).toEqual({ok:true,value:{bytes:42,format:"md",
@@ -201,6 +202,14 @@ it("exports transcripts and picks folders without accepting destination file pat
     expect(await handler("transcripts/export", invalid, signal)).toMatchObject({ok:false});
   }
   expect(control.exportTranscript).toHaveBeenCalledOnce();
+  // A frozen payload that still asks for a destination or another format is
+  // accepted, and the host still writes exactly one Markdown file.
+  const legacy = {...payload, destination:"choose", directory:"/tmp", format:"srt"};
+  expect(await handler("transcripts/export", legacy, signal)).toMatchObject({ok:true});
+  expect(control.exportTranscript).toHaveBeenLastCalledWith({
+    includeSpeakers:true, includeTimestamps:true,
+    meetingId:"a4f7e766-928b-4a96-87d7-f81921fddd1c",
+  }, signal);
 });
 
 
@@ -209,7 +218,6 @@ it("forwards an attribution map to the export control only when one was sent", a
   let handler!: Parameters<RecordingRpcConnection["rpc"]["handle"]>[1];
   const calls: unknown[] = [];
   const control = {
-    chooseDirectory: vi.fn(async () => null),
     exportTranscript: vi.fn(async (request: unknown) => { calls.push(request); return { bytes: 1, format: "md" as const,
       meetingId: "a4f7e766-928b-4a96-87d7-f81921fddd1c", outputPath: "/tmp/call.md",
       segmentCount: 1, transcriptVersion: 1 }; }),
@@ -298,4 +306,81 @@ it("lists audio devices without accepting device paths or helper arguments", asy
     expect(await handler("devices/list", payload, signal)).toMatchObject({ ok: false });
   }
   expect(devices.list).toHaveBeenCalledOnce();
+});
+
+it("serves the stored-meeting panel and deletes audio only with an explicit confirmation", async () => {
+  let handler!: Parameters<RecordingRpcConnection["rpc"]["handle"]>[1];
+  const meetingId = "a4f7e766-928b-4a96-87d7-f81921fddd1c";
+  const item = { meeting_id: meetingId, title: "Weekly", started_at: null, duration_ms: 1_000,
+    transcript_version: 1, status: "completed" as const, ingested_transcript_version: null,
+    transcribing: false, recording: false,
+    audio: { present: true, size_bytes: 4_096, removable: true },
+    ingestion: { state: "idle" as const, transcript_version: null, error_code: null,
+      started_at_ms: null, finished_at_ms: null } };
+  const panel = {
+    listMeetings: vi.fn(async () => ({ items: [item] })),
+    meetingTranscript: vi.fn(async () => ({ meeting_id: meetingId, title: "Weekly",
+      started_at: null, duration_ms: 1_000, transcript_version: 1, audio: item.audio,
+      ingestion: item.ingestion, segments: [] })),
+  };
+  const sync = { sync: vi.fn(async () => ({ removed: 1, kept: 2 })) };
+  const application = {
+    getRecordingState: () => null,
+    deleteMeetingAudio: vi.fn(async (input: { meetingId: string; confirm: boolean }) => {
+      if (input.confirm !== true) throw Object.assign(new Error("no"), { code: "CONFIRMATION_REQUIRED" });
+      return { freedBytes: 4_096, meetingId: input.meetingId };
+    }),
+  };
+  registerRecordingHostRpc({ rpc: { handle: (_channel, value) => { handler = value; return async () => {}; } } },
+    application as unknown as MeetingApplication, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, { panel, sync });
+  const signal = new AbortController().signal;
+
+  expect(await handler("meetings/list", {}, signal)).toEqual({ ok: true, value: { items: [item] } });
+  expect(panel.listMeetings).toHaveBeenLastCalledWith({}, signal);
+  expect(await handler("meetings/list", { limit: 5 }, signal)).toMatchObject({ ok: true });
+  expect(panel.listMeetings).toHaveBeenLastCalledWith({ limit: 5 }, signal);
+  for (const payload of [{ limit: 0 }, { limit: 101 }, { limit: 1.5 }, { offset: 1 }]) {
+    expect(await handler("meetings/list", payload, signal)).toMatchObject({ ok: false });
+  }
+
+  expect(await handler("meetings/transcript", { meeting_id: meetingId }, signal)).toMatchObject({
+    ok: true, value: { meeting_id: meetingId },
+  });
+  expect(panel.meetingTranscript).toHaveBeenLastCalledWith({ meetingId }, signal);
+  for (const payload of [{}, { meeting_id: "not-a-uuid" }, { meeting_id: meetingId, output_path: "/x" }]) {
+    expect(await handler("meetings/transcript", payload, signal)).toMatchObject({ ok: false });
+  }
+
+  expect(await handler("meetings/sync", {}, signal)).toEqual({ ok: true, value: { removed: 1, kept: 2 } });
+  expect(sync.sync).toHaveBeenLastCalledWith({}, signal);
+  expect(await handler("meetings/sync", { apply: true }, signal)).toMatchObject({ ok: true });
+  expect(sync.sync).toHaveBeenLastCalledWith({ apply: true }, signal);
+  for (const payload of [{ apply: "yes" }, { path: "/tmp" }]) {
+    expect(await handler("meetings/sync", payload, signal)).toMatchObject({ ok: false });
+  }
+
+  // Without a confirmation flag there is no request to free audio at all.
+  expect(await handler("meetings/audio/delete", { meeting_id: meetingId }, signal)).toMatchObject({
+    ok: false, error: { message: "CONFIRMATION_REQUIRED" },
+  });
+  expect(await handler("meetings/audio/delete", { meeting_id: meetingId, confirm: false }, signal))
+    .toMatchObject({ ok: false, error: { message: "CONFIRMATION_REQUIRED" } });
+  expect(application.deleteMeetingAudio).toHaveBeenCalledTimes(2);
+  expect(await handler("meetings/audio/delete", { meeting_id: meetingId, confirm: true }, signal))
+    .toEqual({ ok: true, value: { freed_bytes: 4_096, meeting_id: meetingId } });
+  for (const payload of [{ meeting_id: meetingId, confirm: true, path: "/tmp/x.wav" },
+    { meeting_id: "not-a-uuid", confirm: true }]) {
+    expect(await handler("meetings/audio/delete", payload, signal)).toMatchObject({ ok: false });
+  }
+});
+
+it("leaves the stored-meeting endpoints unregistered when no panel is provided", async () => {
+  let handler!: Parameters<RecordingRpcConnection["rpc"]["handle"]>[1];
+  registerRecordingHostRpc({ rpc: { handle: (_channel, value) => { handler = value; return async () => {}; } } },
+    { getRecordingState: () => null } as unknown as MeetingApplication);
+  const signal = new AbortController().signal;
+  for (const endpoint of ["meetings/list", "meetings/transcript", "meetings/sync"]) {
+    expect(await handler(endpoint, {}, signal)).toMatchObject({ ok: false });
+  }
 });

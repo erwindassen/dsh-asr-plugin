@@ -145,6 +145,27 @@ export interface DeleteMeetingResult {
   readonly meetingId: string;
 }
 
+/** Audio facts of a stored meeting; never carries a filesystem path. */
+export interface StoredMeetingAudioState {
+  readonly present: boolean;
+  readonly removable: boolean;
+  readonly sizeBytes: number;
+}
+
+export interface DeleteMeetingAudioInput {
+  readonly meetingId: string;
+  /**
+   * Must be `true`. Deleting audio cannot be undone, so the caller has to say
+   * so explicitly instead of relying on a UI that merely has one button.
+   */
+  readonly confirm: boolean;
+}
+
+export interface DeleteMeetingAudioResult {
+  readonly freedBytes: number;
+  readonly meetingId: string;
+}
+
 export interface StartupReconciliationResult {
   readonly completedDeletions: number;
   readonly failedDeletionIds: readonly string[];
@@ -358,6 +379,67 @@ export class MeetingApplication {
     };
   }
 
+  /**
+   * Frees the managed audio of one stored meeting and keeps everything derived
+   * from it: the row, its committed transcript, speaker names and ingestion
+   * history stay exactly as they were.
+   */
+  async deleteMeetingAudio(input: DeleteMeetingAudioInput): Promise<DeleteMeetingAudioResult> {
+    this.assertAccepting();
+    if (input.confirm !== true) {
+      throw new MeetingRepositoryError(
+        "CONFIRMATION_REQUIRED",
+        "Deleting audio is permanent and needs an explicit confirmation",
+      );
+    }
+    const meeting = this.requiredMeeting(input.meetingId);
+    const active = this.activeFor(meeting.meetingId);
+    const audio = await this.storedMeetingAudio(meeting.meetingId, active !== null);
+    if (!audio.present) {
+      throw new MeetingRepositoryError("AUDIO_NOT_FOUND", "This meeting has no stored audio");
+    }
+    if (!audio.removable) {
+      throw new MeetingRepositoryError(
+        "INVALID_MEETING_STATE",
+        active === null
+          ? "Active meeting cannot lose its audio"
+          : `Meeting has active job ${active.jobId ?? "publishing"}; stop it before deleting audio`,
+      );
+    }
+    // The row records the removal before the bytes go: a crash between the two
+    // leaves an intact transcript that claims no audio, and the retry of this
+    // call removes the leftover files without touching the transcript.
+    const recorded = this.dependencies.repository.recordAudioDeletion({
+      meetingId: meeting.meetingId,
+      nowMs: this.now(),
+    });
+    if (recorded.audioDeletedAtMs === null) {
+      throw new MeetingRepositoryError("RUN_STATE_CONFLICT", "Audio removal was not recorded");
+    }
+    const { freedBytes } = await this.dependencies.audioStore.removeAudio(meeting.meetingId);
+    return { freedBytes, meetingId: meeting.meetingId };
+  }
+
+  /**
+   * Whether managed audio still backs this meeting, as sizes only. The managed
+   * store decides by looking at its own tree: the database holds no audio path
+   * and none is returned to a caller.
+   */
+  async storedMeetingAudio(meetingId: string, active = false): Promise<StoredMeetingAudioState> {
+    this.assertAccepting();
+    const meeting = this.requiredMeeting(meetingId);
+    const deleted = meeting.audioDeletedAtMs !== null;
+    const presence = await this.dependencies.audioStore.inspect(meetingId, { active: active || deleted });
+    // A recorded deletion outranks a measured file: a leftover tree from an
+    // interrupted removal must never make the panel offer audio that the user
+    // already decided to be gone.
+    return {
+      present: presence.present && !deleted,
+      removable: presence.removable && !deleted && !active,
+      sizeBytes: deleted ? 0 : presence.sizeBytes,
+    };
+  }
+
   async deleteMeeting(input: DeleteMeetingInput): Promise<DeleteMeetingResult> {
     this.assertAccepting();
     const meeting = this.requiredMeeting(input.meetingId);
@@ -551,6 +633,14 @@ export class MeetingApplication {
   private assertRetranscriptionTarget(meeting: MeetingRecord, expectedVersion: number): void {
     if (meeting.transcriptVersion !== expectedVersion) {
       throw new MeetingRepositoryError("TRANSCRIPT_VERSION_CONFLICT", "Transcript version changed");
+    }
+    // Checked before the managed source so a user who deleted the audio always
+    // reads the same reason, whatever else became stale in the meantime.
+    if (meeting.audioDeletedAtMs !== null) {
+      throw new MeetingRepositoryError(
+        "AUDIO_DELETED",
+        "Audio for this meeting was deleted; import the original recording again to retranscribe",
+      );
     }
     if (!["completed", "empty", "partial", "failed", "cancelled"].includes(meeting.status)) {
       throw new MeetingRepositoryError("INVALID_MEETING_STATE", "Meeting cannot be retranscribed");

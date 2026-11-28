@@ -91,7 +91,7 @@ it("keeps the ingestion table at the current schema version", async () => {
   const table = fixture.database.prepare(`
     SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'okf_ingestion'
   `).get() as Record<string, unknown>;
-  expect(version.user_version).toBe(6);
+  expect(version.user_version).toBe(9);
   expect(table.sql).toContain("PRIMARY KEY (meeting_id, transcript_version, directory)");
 });
 

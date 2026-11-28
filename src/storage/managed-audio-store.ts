@@ -66,6 +66,14 @@ export interface VerifiedAudioInput {
   persist(meetingId: string): Promise<ManagedSource>;
 }
 
+/** What the managed store holds for one meeting; never carries a path. */
+export interface ManagedAudioPresence {
+  readonly present: boolean;
+  readonly sizeBytes: number;
+  /** `true` only for stored audio that is still the source of its transcript. */
+  readonly removable: boolean;
+}
+
 export interface ManagedAudioStore {
   assertManagedSource(
     meetingId: string,
@@ -74,6 +82,17 @@ export interface ManagedAudioStore {
   ): Promise<void>;
   cleanupAllWork(): Promise<void>;
   cleanupWork(meetingId: string): Promise<void>;
+  /**
+   * Size of the meeting's managed tree and whether its bytes still back a
+   * transcript. `removable` is false while nothing is stored or while a run
+   * still records into the tree, so a caller cannot free live audio.
+   */
+  inspect(meetingId: string, options?: { readonly active?: boolean }): Promise<ManagedAudioPresence>;
+  /**
+   * Irreversible removal of the meeting's managed tree. The SQLite rows are
+   * untouched; recording that the audio is gone is the caller's transaction.
+   */
+  removeAudio(meetingId: string): Promise<{ readonly freedBytes: number }>;
   deleteMeeting(meetingId: string): Promise<{ readonly freedBytes: number }>;
   normalize(
     meetingId: string,
@@ -300,6 +319,38 @@ class FileManagedAudioStore implements ManagedAudioStore {
       await rm(workDirectory, { force: true, recursive: true });
     } catch (error) {
       throw storageFailure("Managed audio work could not be cleaned", error);
+    }
+  }
+
+  async inspect(
+    meetingId: string,
+    options: { readonly active?: boolean } = {},
+  ): Promise<ManagedAudioPresence> {
+    const paths = managedPaths(this.dataRoot, meetingId, "wav");
+    const nothing = join(this.dataRoot, "work", ".inspect-none");
+    const [meetingBytes, workBytes] = await Promise.all([
+      managedTreeBytes(paths.meetingDirectory, nothing),
+      managedTreeBytes(paths.workDirectory, nothing),
+    ]).catch((error: unknown) => {
+      throw storageFailure("Managed audio could not be inspected", error);
+    });
+    const present = meetingBytes > 0;
+    return {
+      present,
+      sizeBytes: meetingBytes + workBytes,
+      removable: present && options.active !== true,
+    };
+  }
+
+  async removeAudio(meetingId: string): Promise<{ readonly freedBytes: number }> {
+    const paths = managedPaths(this.dataRoot, meetingId, "wav");
+    try {
+      const freedBytes = await managedTreeBytes(paths.meetingDirectory, paths.workDirectory);
+      await rm(paths.meetingDirectory, { force: true, recursive: true });
+      await rm(paths.workDirectory, { force: true, recursive: true });
+      return { freedBytes };
+    } catch (error) {
+      throw storageFailure("Managed meeting audio could not be deleted", error);
     }
   }
 

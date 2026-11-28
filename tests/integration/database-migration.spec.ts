@@ -163,7 +163,8 @@ it("打开 v2 数据库后无损增加 nullable 录音始止字段", async () =>
   repositories.splice(repositories.indexOf(repository), 1);
   const database = new DatabaseSync(filename);
   const version = database.prepare("PRAGMA user_version").get() as Record<string, unknown>;
-  expect(version.user_version).toBe(6);
+  // Sibling slices own v7 and v8; this build lands on v9 once they are in.
+  expect(version.user_version).toBe(9);
   expect(database.prepare("SELECT segment_pk FROM segments").get())
     .toEqual({ segment_pk: 51 });
   expect(() => database.prepare(`
@@ -181,7 +182,7 @@ it("打开 v2 数据库后无损增加 nullable 录音始止字段", async () =>
   database.close();
 });
 
-it("新数据库直接创建 schema v6 与录音时间约束", async () => {
+it("新数据库直接创建 schema v9 与录音时间约束", async () => {
   const root = await mkdtemp(join(tmpdir(), "dsh-asr-schema-v3-"));
   const filename = join(root, "meetings.sqlite3");
   roots.push(root);
@@ -196,10 +197,12 @@ it("新数据库直接创建 schema v6 与录音时间约束", async () => {
   `).get() as Record<string, unknown> | undefined;
   database.close();
 
-  expect(version.user_version).toBe(6);
+  // Sibling slices own v7 and v8; this build lands on v9 once they are in.
+  expect(version.user_version).toBe(9);
   expect(columns.map((column) => column.name)).toContain("origin");
   expect(columns.map((column) => column.name)).toContain("recording_started_at_ms");
   expect(columns.map((column) => column.name)).toContain("recording_ended_at_ms");
+  expect(columns.map((column) => column.name)).toContain("audio_deleted_at_ms");
   expect(activeIndex?.sql).toContain("'recording', 'processing'");
 });
 
@@ -270,7 +273,8 @@ it("migrates v4 through v5 to v6 without losing meetings and adds the ingestion 
     SELECT sql FROM sqlite_master
     WHERE type = 'index' AND name = 'idx_okf_ingestion_latest'
   `).get() as Record<string, unknown> | undefined;
-  expect(version.user_version).toBe(6);
+  // Sibling slices own v7 and v8; this build lands on v9 once they are in.
+  expect(version.user_version).toBe(9);
   expect(table?.sql).toContain("state IN ('running', 'succeeded', 'failed')");
   expect(table?.sql).toContain("ON DELETE CASCADE");
   expect(columns.map((column) => column.name)).toEqual([
@@ -294,7 +298,7 @@ it("migrates v4 through v5 to v6 without losing meetings and adds the ingestion 
   migrated.close();
 });
 
-it("migrates v5 to v6 without losing meetings and adds the speaker names table", async () => {
+it("migrates v5 to v9 without losing meetings and adds the speaker names table", async () => {
   const root = await mkdtemp(join(tmpdir(), "dsh-asr-schema-v5-speakers-"));
   roots.push(root);
   const filename = join(root, "meetings.sqlite3");
@@ -324,7 +328,8 @@ it("migrates v5 to v6 without losing meetings and adds the speaker names table",
   `).get() as Record<string, unknown> | undefined;
   const columns = migrated.prepare("PRAGMA table_info(meeting_speaker_names)")
     .all() as Record<string, unknown>[];
-  expect(version.user_version).toBe(6);
+  // Sibling slices own v7 and v8; this build lands on v9 once they are in.
+  expect(version.user_version).toBe(9);
   expect(table?.sql).toContain("PRIMARY KEY (meeting_id, label)");
   expect(table?.sql).toContain("ON DELETE CASCADE");
   expect(columns.map((column) => column.name)).toEqual(["meeting_id", "label", "name"]);

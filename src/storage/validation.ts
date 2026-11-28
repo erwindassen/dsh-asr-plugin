@@ -16,6 +16,7 @@ import type {
   RecordRecordingStartedInput,
   RecordRecoveredRecordingSourceInput,
   RecordRecordingRecoveryFailureInput,
+  RecordAudioDeletionInput,
   RecordDeletionFailureInput,
   SourceFormat,
   TranscriptSegment,
@@ -300,4 +301,9 @@ export function validateFinishOkfIngestion(input: FinishOkfIngestionInput): void
   if (input.errorCode !== undefined || input.errorMessage !== undefined) {
     invalidInput("Succeeded OKF ingestion cannot carry error details");
   }
+}
+
+export function validateRecordAudioDeletion(input: RecordAudioDeletionInput): void {
+  if (!UUID_PATTERN.test(input.meetingId)) invalidInput("Meeting id is invalid");
+  validateNow(input.nowMs);
 }

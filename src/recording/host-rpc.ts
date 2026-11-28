@@ -6,11 +6,17 @@ import { normalizeSpeakerName } from "../transcripts/speaker-attribution.js";
 import type { AudioDeviceService } from "./audio-devices.js";
 import type { MeetingApplication } from "../application/meeting-application.js";
 import type { MeetingReferenceCandidate } from "../application/meeting-reference.js";
+import type { StoredMeetingPanelPort } from "../application/stored-meeting-panel.js";
 import type { RecordingControlInput } from "../application/recording-application.js";
 import {
   RECORDING_RPC_CHANNEL,
   type MeetingReferenceRpcCandidatesPayload,
   type MeetingReferenceRpcResolvePayload,
+  type StoredMeetingAudioRpcPayload,
+  type StoredMeetingTranscriptRpcPayload,
+  type StoredMeetingsRpcPayload,
+  type StoredMeetingsSyncRpcPayload,
+  type StoredMeetingsSyncRpcValue,
   type RecordingRpcControlPayload,
   type RecordingRpcResult,
   type TranscriptExportRpcPayload,
@@ -143,6 +149,48 @@ function failure(error: unknown): RecordingRpcResult {
   return { ok: false, error: { code: "internal", message: code, details: {} } };
 }
 
+/** The stored-meeting panel and its bundle sync, kept out of the positional list. */
+export interface StoredMeetingRpcPorts {
+  readonly panel: StoredMeetingPanelPort;
+  readonly sync: {
+    sync(input: { readonly apply?: boolean }, signal?: AbortSignal): Promise<StoredMeetingsSyncRpcValue>;
+  };
+}
+
+function storedMeetingsPayload(payload: unknown): StoredMeetingsRpcPayload {
+  const value = record(payload);
+  if (value === null || !exact(value, ["limit"])) inputError();
+  if (value.limit !== undefined
+    && (typeof value.limit !== "number" || !Number.isSafeInteger(value.limit) || value.limit < 1
+      || value.limit > 100)) inputError();
+  return value.limit === undefined ? {} : { limit: value.limit };
+}
+
+function storedMeetingTranscriptPayload(payload: unknown): StoredMeetingTranscriptRpcPayload {
+  const value = record(payload);
+  if (value === null || !exact(value, ["meeting_id"])
+    || typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id)) inputError();
+  return { meeting_id: value.meeting_id };
+}
+
+function storedMeetingsSyncPayload(payload: unknown): StoredMeetingsSyncRpcPayload {
+  const value = record(payload);
+  if (value === null || !exact(value, ["apply"])) inputError();
+  if (value.apply !== undefined && typeof value.apply !== "boolean") inputError();
+  return value.apply === undefined ? {} : { apply: value.apply };
+}
+
+function storedMeetingAudioPayload(payload: unknown): StoredMeetingAudioRpcPayload {
+  const value = record(payload);
+  if (value === null || !exact(value, ["meeting_id", "confirm"])
+    || typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id)
+    || (value.confirm !== undefined && typeof value.confirm !== "boolean")) inputError();
+  return {
+    meeting_id: value.meeting_id,
+    ...(value.confirm === undefined ? {} : { confirm: value.confirm }),
+  };
+}
+
 function referenceCandidatesPayload(payload: unknown): MeetingReferenceRpcCandidatesPayload {
   const value = record(payload);
   if (value === null || !exact(value, ["session_id", "locale", "query"])
@@ -189,6 +237,7 @@ export function registerRecordingHostRpc(
   devices?: AudioDeviceService,
   chooseOkfDirectory?: (signal?: AbortSignal) => Promise<string | null>,
   speakerNames?: SpeakerNameStore,
+  stored?: StoredMeetingRpcPorts,
 ): () => Promise<void> {
   return connection.rpc.handle(RECORDING_RPC_CHANNEL, async (endpoint, payload, signal) => {
     try {
@@ -280,16 +329,13 @@ export function registerRecordingHostRpc(
         return { ok: true, value: { speaker_names: speakerNamesValue(speakerNames, request.meeting_id) } };
       }
       if (endpoint.startsWith("transcripts/") && transcripts !== undefined) {
-        if (endpoint === "transcripts/choose-directory") {
-          emptyPayload(payload);
-          return { ok: true, value: await transcripts.chooseDirectory(signal) };
-        }
         if (endpoint === "transcripts/export") {
           const request = transcriptExportPayload(payload);
+          // The frozen payload still offers a destination, a folder and four
+          // formats; the host has exactly one action now — a Markdown file the
+          // user names in the native save dialog — so the extras are accepted
+          // and ignored rather than rejected.
           const outcome = await transcripts.exportTranscript({
-            ...(request.directory === undefined ? {} : { directory: request.directory }),
-            destination: request.destination,
-            format: request.format,
             includeSpeakers: request.include_speakers,
             includeTimestamps: request.include_timestamps,
             meetingId: request.meeting_id,
@@ -307,6 +353,34 @@ export function registerRecordingHostRpc(
             },
           };
         }
+      }
+      if (endpoint === "meetings/list" && stored !== undefined) {
+        const request = storedMeetingsPayload(payload);
+        return { ok: true, value: await stored.panel.listMeetings(request, signal) };
+      }
+      if (endpoint === "meetings/transcript" && stored !== undefined) {
+        const request = storedMeetingTranscriptPayload(payload);
+        return {
+          ok: true,
+          value: await stored.panel.meetingTranscript({ meetingId: request.meeting_id }, signal),
+        };
+      }
+      if (endpoint === "meetings/sync" && stored !== undefined) {
+        const request = storedMeetingsSyncPayload(payload);
+        return { ok: true, value: await stored.sync.sync(request, signal) };
+      }
+      if (endpoint === "meetings/audio/delete") {
+        const request = storedMeetingAudioPayload(payload);
+        // The application refuses without `confirm: true`, so a stale client or
+        // a mistyped payload can never free audio by accident.
+        const result = await application.deleteMeetingAudio({
+          meetingId: request.meeting_id,
+          confirm: request.confirm === true,
+        });
+        return {
+          ok: true,
+          value: { freed_bytes: result.freedBytes, meeting_id: result.meetingId },
+        };
       }
       if (endpoint === "references/candidates") {
         const request = referenceCandidatesPayload(payload);

@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 9;
 
 const MEETINGS_V2_TEMPLATE = `
 CREATE TABLE __MEETINGS_TABLE__ (
@@ -278,3 +278,29 @@ PRAGMA user_version = 6;
 `;
 
 export const SCHEMA_V6_SQL = `${SCHEMA_V5_SQL}${MIGRATE_SCHEMA_V5_TO_V6_SQL}`;
+
+const AUDIO_DELETED_AT_COLUMN_SQL = `
+ALTER TABLE meetings ADD COLUMN audio_deleted_at_ms INTEGER
+  CHECK (
+    audio_deleted_at_ms IS NULL OR
+    (audio_deleted_at_ms > 0 AND audio_deleted_at_ms >= created_at_ms)
+  )
+`;
+
+/**
+ * Recording the removal of managed audio is a fact the rows must keep telling
+ * after the bytes are gone: without it a retranscription would fail with a
+ * generic storage error, and a panel could not distinguish "never had audio"
+ * from "audio was deleted on purpose".
+ */
+export const MIGRATE_SCHEMA_V8_TO_V9_SQL = `
+${AUDIO_DELETED_AT_COLUMN_SQL};
+PRAGMA user_version = 9;
+`;
+
+/**
+ * Fresh install. Sibling slices (v7 recording duration, v8 pause) sit between
+ * v6 and this column; the migration chain here only declares its own step, so
+ * the base a fresh database builds from must already carry their revisions.
+ */
+export const SCHEMA_V9_SQL = `${SCHEMA_V6_SQL}${MIGRATE_SCHEMA_V8_TO_V9_SQL}`;

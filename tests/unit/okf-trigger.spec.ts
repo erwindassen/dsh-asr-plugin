@@ -36,6 +36,7 @@ function meetingRecord(overrides: Partial<MeetingRecord> = {}): MeetingRecord {
     updatedAtMs: 2_000,
     recordingStartedAtMs: null,
     recordingEndedAtMs: null,
+    audioDeletedAtMs: null,
     ...overrides,
   };
 }
@@ -108,6 +109,8 @@ class FakeMeetingRepository implements MeetingRepository {
   recordRecoveredRecordingSource(_input: In<"recordRecoveredRecordingSource">) { return unsupported(); }
   recordRecordingRecoveryFailure(_input: In<"recordRecordingRecoveryFailure">) { return unsupported(); }
   recordRecordingStarted(_input: In<"recordRecordingStarted">) { return unsupported(); }
+  recordAudioDeletion(_input: In<"recordAudioDeletion">) { return unsupported(); }
+  listAudioRemovalCandidates(_limit: number) { return unsupported(); }
   reconcileOrphanedRuns(_nowMs: number) { return unsupported(); }
   searchMeetings(_input: In<"searchMeetings">) { return unsupported(); }
 }

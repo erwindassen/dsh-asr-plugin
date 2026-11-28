@@ -103,7 +103,7 @@ it("creates the speaker names table at schema version 6", async () => {
   const table = fixture.database.prepare(`
     SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'meeting_speaker_names'
   `).get() as Record<string, unknown>;
-  expect(version.user_version).toBe(6);
+  expect(version.user_version).toBe(9);
   expect(table.sql).toContain("PRIMARY KEY (meeting_id, label)");
   expect(table.sql).toContain("ON DELETE CASCADE");
   expect(table.sql).toContain("STRICT");

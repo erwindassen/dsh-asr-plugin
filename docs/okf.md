@@ -1,8 +1,8 @@
 # Open knowledge base ingestion
 
 Optional post-processing that turns every committed transcript into a readable,
-linkable knowledge bundle in a folder the user chooses. The transcript itself
-stays the source of truth; the bundle is a derived, versioned view of it.
+linkable knowledge bundle. The transcript itself stays the source of truth; the
+bundle is a derived, versioned view of it.
 
 ## What the user sets up
 
@@ -10,14 +10,19 @@ Settings gains an "Open knowledge base" section with two values:
 
 | Setting | Config key | Default | Meaning |
 | --- | --- | --- | --- |
-| Bundle folder | `okf_directory` | empty | Empty disables the feature entirely |
+| Bundle folder | `okf_directory` | `<DSH data dir>/dsh-asr-plugin/okf` | A blank value disables the feature entirely |
 | Automatic ingestion | `okf_ingest` | `true` | Summarise each committed transcript without asking |
 
-Choosing a folder is the consent step: it authorises the plugin and the
-summarising child agent to create and update files in that tree, makes the folder
-a Git repository, and records one commit per ingested meeting. The plugin writes
-into the folder with `node:fs` from host code, exactly like transcript export, so
-neither DSH Approval nor the filesystem sandbox stands in the way.
+The bundle lives inside the plugin data directory by default, so it needs no
+setup: the default folder is created on first use, made a Git repository, and
+recorded with one commit per ingested meeting. Pointing `okf_directory` at another
+folder — or choosing one with **Open knowledge base → Choose folder** — is the
+consent step for that tree: it authorises the plugin and the summarising child
+agent to create and update files there. Clearing the value switches ingestion off
+on purpose; the panel then reports the reason instead of asking for a folder. The
+plugin writes into the folder with `node:fs` from host code, exactly like
+transcript export, so neither DSH Approval nor the filesystem sandbox stands in
+the way.
 
 ## Bundle layout
 

@@ -135,10 +135,11 @@ schema, the validation rules and the failure behaviour.
 
 ## Open knowledge base (optional)
 
-Set a **Bundle folder** under **Open knowledge base** in plugin settings to have
-each committed transcript summarised into an OKF bundle: a meeting page with
-extracted entities, concepts, action items and deadlines, linked to a copy of the
-transcript, plus generated indexes for upcoming deadlines and pending actions.
+Each committed transcript can be summarised into an OKF bundle: a meeting page
+with extracted entities, concepts, action items and deadlines, linked to a copy of
+the transcript, plus generated indexes for upcoming deadlines and pending actions.
+The bundle lives in `<DSH data dir>/dsh-asr-plugin/okf` unless **Open knowledge
+base → Bundle folder** points elsewhere; an empty value switches the feature off.
 The folder becomes a Git repository and one ingestion is one commit, so every
 change is inspectable and reversible. Automatic ingestion is on by default and can
 be switched off; `/asr-ingest <meeting-id> [--force]` re-runs it manually.
