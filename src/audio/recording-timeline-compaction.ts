@@ -53,16 +53,28 @@ function microsecondsForFrames(frames: number): number {
   return Math.round((frames * 1_000_000) / PCM_SAMPLE_RATE);
 }
 
-/** True when any track has a hole before audio that was already captured. */
+/**
+ * The smallest hole worth moving audio for.
+ *
+ * Where a track sits relative to the other is not a hole in the meeting: a track
+ * that starts later than its sibling has simply not been capturing yet, because
+ * the two never begin on the same microsecond. Only a hole *inside* a track,
+ * after it has already produced audio, can come from a pause, and only a hole of
+ * human length can, since frame rounding shifts a chunk boundary by a frame at
+ * most.
+ */
+const MIN_PAUSED_FRAMES = 2;
+
+/** True when a track captured audio after a hole where it should have been recording. */
 function hasGap(timeline: RecordingTimeline): boolean {
   for (const track of ["mic", "system"] as const) {
-    let cursor = 0;
     const chunks = timeline.chunks
       .filter((chunk) => chunk.track === track)
       .sort((left, right) => left.startFrame - right.startFrame);
+    let cursor: number | null = null;
     for (const chunk of chunks) {
-      if (chunk.startFrame > cursor) return true;
-      cursor = chunk.endFrame;
+      if (cursor !== null && chunk.startFrame - cursor > MIN_PAUSED_FRAMES) return true;
+      cursor = cursor === null ? chunk.endFrame : Math.max(cursor, chunk.endFrame);
     }
   }
   return false;

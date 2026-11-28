@@ -105,6 +105,8 @@ it("持久化并读回新导入的 processing 会议", async () => {
     updatedAtMs: 1_000,
     recordingStartedAtMs: null,
     recordingEndedAtMs: null,
+    // An import has no paused clock of its own; only a recording can pause.
+    pausedMs: null,
     audioDeletedAtMs: null,
   });
 });
