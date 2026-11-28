@@ -7,7 +7,7 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({ Button: () => null, Sw
 
 import { apply, inject } from "../../src/client/index.js";
 
-it("注册 DSH 原生 Meeting @ source、locale 与既有录音浮层", () => {
+it("注册 DSH 原生 Meeting @ source、locale 与右栏录音面板", () => {
   let source: InputTriggerSource | undefined;
   const registerSource = vi.fn((value: InputTriggerSource) => {
     source = value;
@@ -16,6 +16,9 @@ it("注册 DSH 原生 Meeting @ source、locale 与既有录音浮层", () => {
   const registerLocale = vi.fn(() => vi.fn());
   const registerSlot = vi.fn((_options: { name: string; key?: string }) => vi.fn());
   const connection = { rpc: { call: vi.fn() } };
+  const openRightbar = vi.fn();
+  const closeRightbar = vi.fn();
+  const registerShortcut = vi.fn<(definition: { id: string }) => () => void>(() => vi.fn());
   const getConfigForm = vi.fn(() => ({}));
   const meetingId = "11111111-1111-4111-8111-111111111111";
   const mention = `@[产品周会](dsh-meeting:${meetingId})`;
@@ -54,6 +57,8 @@ it("注册 DSH 原生 Meeting @ source、locale 与既有录音浮层", () => {
       scope: vi.fn(() => scope),
     },
     workspaces: { list: { getSnapshot: () => ({ recentWorkspaceId: undefined }) } },
+    layout: { closeRightbar, openRightbar },
+    shortcuts: { register: registerShortcut },
   } as unknown as ClientContext;
 
   apply(ctx);
@@ -64,12 +69,24 @@ it("注册 DSH 原生 Meeting @ source、locale 与既有录音浮层", () => {
 
   expect(inject).toEqual([
     "slots", "connection", "inputTriggers", "locale", "sessions", "uiWorkspace", "conversation", "configForms",
+    "layout",
   ]);
   expect(getConfigForm).toHaveBeenCalledExactlyOnceWith("dsh-asr");
   expect(registerLocale).toHaveBeenCalledTimes(2);
   expect(registerSource).toHaveBeenCalledOnce();
   expect(source).toMatchObject({ trigger: "@", name: "meeting-reference" });
-  expect(registerSlot).toHaveBeenCalledTimes(2);
+  // The panel claims DSH's right column and puts its toggle in the conversation
+  // header corner, where DSH keeps a column's expand control.
+  expect(registerSlot.mock.calls.slice(1).map(call => call[0]?.name)).toEqual([
+    "rightbar", "conversation.session.header.corner",
+  ]);
+  // The chord is registered once and the floating overlay is gone.
+  expect(registerSlot.mock.calls.map(call => call[0]?.name)).not.toContain("shell.overlay");
+  expect(registerShortcut).toHaveBeenCalledTimes(1);
+  expect(registerShortcut.mock.calls[0]?.[0]).toMatchObject({ id: "dsh-asr.recording.toggle", regions: ["page"] });
+  // Nothing has opened the column yet: a panel opens on demand or on a start.
+  expect(openRightbar).not.toHaveBeenCalled();
+  expect(closeRightbar).not.toHaveBeenCalled();
   expect(source?.onPick({
     candidate: { name: "产品周会", value: JSON.stringify({ meetingId, label: "产品周会" }) },
     session: { sessionId: "session-1" as never },

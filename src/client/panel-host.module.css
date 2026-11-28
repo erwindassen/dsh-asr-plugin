@@ -1,0 +1,30 @@
+/* Header toggle and panel seat for the recording panel in DSH's right column. */
+
+.toggleIcon {
+  display: block;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.toggleButton[data-recording-toggle="open"] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* The seat fills the column the frame reserved for it; it is never sized here. */
+.seat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.seat[hidden] {
+  display: none;
+}
+
+.seat > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}

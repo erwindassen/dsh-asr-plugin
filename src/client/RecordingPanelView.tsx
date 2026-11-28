@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import { recordingErrorCopy } from "./recording-error-copy.js";
 import { Button, Tooltip, StateDot, IconWarningOutlineRegular, IconRefreshOutlineRegular } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { StateDotState } from "@deepseek-ai/dsh-client-ui-primitives";
@@ -13,7 +13,7 @@ import type { RecordingPendingAction, SpeakerAttribution, Translate } from "./Re
 import { RecordingControls, RecordingIcon } from "./RecordingPanelControls.js";
 import type { ConfigForm } from "@deepseek-ai/dsh-client-ui-settings/client";
 import { RecognizerSelect } from "./RecognizerSelect.js";
-import { useRecordingPanelLayout } from "./use-recording-panel-layout.js";
+import { useHostedPanelLayout } from "./hosted-panel-layout.js";
 import styles from "./RecordingPanel.module.css";
 
 export interface PanelViewProps {
@@ -149,41 +149,17 @@ export function RecordingPanelView(props: PanelViewProps) {
     .filter((code): code is string => code != null))];
   const noSignal = codes.length === 1 && codes[0] === "SYSTEM_AUDIO_NO_SIGNAL";
   const failure = codes.length === 0 ? null : [...new Set(codes.map(code => recordingErrorCopy(code, translate)))].join("\n");
-  const headerRef = useRef<HTMLDivElement | null>(null);
-  const [headerWidth, setHeaderWidth] = useState(0);
-  // The header controls keep their natural size, so their total width is the narrowest
-  // window the panel can open at without squeezing the buttons.
-  const compactWidth = Math.max(260, headerWidth);
-  const layout = useRecordingPanelLayout(compactWidth, Math.max(300, compactWidth));
+  // The column supplies width and height; the panel only decides whether its body shows.
+  const layout = useHostedPanelLayout();
   useEffect(() => {
     if (!layout.expanded || props.prepare === undefined) return;
     const controller = new AbortController();
     void props.prepare(controller.signal).catch(() => undefined);
     return () => controller.abort();
   }, [layout.expanded, props.prepare]);
-  useEffect(() => {
-    const header = headerRef.current;
-    if (header === null) return undefined;
-    const measure = () => {
-      const children = Array.from(header.children) as HTMLElement[];
-      const gap = 4;
-      const padding = 10;
-      setHeaderWidth(Math.ceil(children.reduce((total, child) => total + child.offsetWidth, 0)
-        + Math.max(0, children.length - 1) * gap + padding));
-    };
-    measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    observer?.observe(header);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [failure, layout.expanded]);
   const toggleLabel = translate(layout.expanded ? "panel.collapse" : "panel.expand");
   return <section className={styles.panel} data-expanded={layout.expanded} style={layout.style} aria-label={translate("panel.aria")}>
-    <header className={styles.header} ref={headerRef}>
-      <Button className={styles.move} aria-label={translate("panel.move")} {...layout.move}><RecordingIcon name="grip" /></Button>
+    <header className={styles.header}>
       <RecordingControls {...props} />
       <span className={styles.spacer} />
       <RecognizerSelect revision={props.settingsRevision} settings={props.settings} translate={translate} />
@@ -194,7 +170,10 @@ export function RecordingPanelView(props: PanelViewProps) {
       <Button className={styles.toggle} aria-label={toggleLabel} aria-expanded={layout.expanded}
         onClick={layout.toggle}><RecordingIcon name={layout.expanded ? "collapse" : "expand"} /></Button>
     </header>
-    {layout.expanded && <>
+    {/* Collapsing hides the body; it never unmounts it, so drafts and edits survive.
+        A collapsed body also leaves the accessibility tree and the tab order. */}
+    <div className={styles.collapsedBody} hidden={!layout.expanded}
+      aria-hidden={layout.expanded ? undefined : true} data-collapsed={!layout.expanded}>
       <div className={styles.body}>
         <RecordingStatus {...props} />
         {failure !== null && <div className={`${styles.error} ${noSignal ? styles.noSignal : ""}`} role="alert">{failure}</div>}
@@ -216,8 +195,7 @@ export function RecordingPanelView(props: PanelViewProps) {
         <Tooltip label={translate("panel.reset")}>
           <Button size="sm" className={styles.utility} aria-label={translate("panel.reset")} icon={<IconRefreshOutlineRegular />} onClick={layout.reset} />
         </Tooltip>
-        <Button className={styles.resize} aria-label={translate("panel.resize")} {...layout.resize}><RecordingIcon name="resize" /></Button>
       </footer>
-    </>}
+    </div>
   </section>;
 }

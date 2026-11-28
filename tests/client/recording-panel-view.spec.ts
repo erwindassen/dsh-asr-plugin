@@ -15,8 +15,8 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
   IconWarningOutlineRegular: () => null, IconRefreshOutlineRegular: () => null,
 }));
 const layoutState = vi.hoisted(() => ({ expanded: true }));
-vi.mock("../../src/client/use-recording-panel-layout.js", () => ({
-  useRecordingPanelLayout: () => ({ expanded: layoutState.expanded, style: {}, move: {}, resize: {},
+vi.mock("../../src/client/hosted-panel-layout.js", () => ({
+  useHostedPanelLayout: () => ({ expanded: layoutState.expanded, style: undefined,
     toggle: vi.fn(), reset: vi.fn() }),
 }));
 
@@ -35,6 +35,21 @@ function alertText(node: ReactNode): ReactNode {
   if (Array.isArray(node)) return node.map(alertText).find(value => value !== undefined);
   if (!isValidElement<{ role?: string; children?: ReactNode }>(node)) return undefined;
   return node.props.role === "alert" ? node.props.children : alertText(node.props.children);
+}
+
+/** The host element that hides the body when the panel is collapsed. */
+function collapsedBody(node: ReactNode):
+{ hidden?: unknown; children?: ReactNode; [attribute: string]: unknown } | undefined {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = collapsedBody(child);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  if (!isValidElement<{ hidden?: unknown; children?: ReactNode; [attribute: string]: unknown }>(node)) return undefined;
+  if (node.props.hidden !== undefined) return node.props;
+  return collapsedBody(node.props.children);
 }
 
 function renderedText(node: ReactNode): string {
@@ -97,6 +112,38 @@ it.each([zh, en])("separates stopping capture from final transcript processing",
     .toContain(locale === zh ? "正在停止录音" : "Stopping recording");
   expect(renderedText(RecordingPanelView({ ...props, view: { ...recording, recordingEndedAtMs: 101 } })))
     .toContain(locale === zh ? "正在整理转写" : "Preparing transcript");
+});
+
+it("hides the body instead of unmounting it when collapsed, so panel state survives", () => {
+  const props = { hasRecordingHistory: false, failure: null, join: vi.fn(), pending: false,
+    pendingAction: null, preview: [], run: vi.fn(), view: null, translate: (key: keyof typeof zh) => zh[key],
+    devices: null, refreshDevices: vi.fn(), selectDevice: vi.fn(), selectedDevices: { mic: "", system: "" } };
+  layoutState.expanded = false;
+  try {
+    const hidden = collapsedBody(RecordingPanelView(props));
+    if (hidden === undefined) throw new Error("the body wrapper is missing");
+    expect(hidden.hidden).toBe(true);
+    // The body is still rendered while hidden: collapsing hides it, never drops it.
+    expect(hidden.children).toBeTruthy();
+    // ...but it leaves the accessibility tree and the tab order with it.
+    expect(hidden["aria-hidden"]).toBe(true);
+  } finally { layoutState.expanded = true; }
+});
+
+it("keeps a collapsed body out of reach of assistive technology", () => {
+  const props = { hasRecordingHistory: false, failure: null, join: vi.fn(), pending: false,
+    pendingAction: null, preview: [], run: vi.fn(), view: null, translate: (key: keyof typeof zh) => zh[key],
+    devices: null, refreshDevices: vi.fn(), selectDevice: vi.fn(), selectedDevices: { mic: "", system: "" } };
+  layoutState.expanded = false;
+  const collapsed = collapsedBody(RecordingPanelView(props));
+  layoutState.expanded = true;
+  const expanded = collapsedBody(RecordingPanelView(props));
+  try {
+    expect(collapsed?.["aria-hidden"]).toBe(true);
+    // Expanded, the body is announced again rather than left permanently hidden.
+    expect(expanded?.["aria-hidden"]).toBeUndefined();
+    expect(expanded?.hidden).toBe(false);
+  } finally { layoutState.expanded = true; }
 });
 
 it("prepares models only when expanded and cancels the wait on unmount", async () => {

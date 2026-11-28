@@ -64,9 +64,15 @@ interface RecordingPanelProps {
   readonly rpc: ClientConnectionRpc;
   readonly settings?: ConfigForm<Record<string, unknown>>;
   readonly translate: Translate;
+  /**
+   * Receives the panel's latest snapshot. The host uses it to open DSH's right
+   * column when a recording starts; it never changes what the panel renders.
+   */
+  readonly onSnapshot?: (view: RecordingRpcView | null) => void;
 }
 
-function useRecordingSnapshot(client: RecordingRpcClient, references: RecordingReferenceActions) {
+function useRecordingSnapshot(client: RecordingRpcClient, references: RecordingReferenceActions,
+  onSnapshot?: (view: RecordingRpcView | null) => void) {
   const mounted = useRef(true);
   const [view, setView] = useState<RecordingRpcView | null>(null);
   const [hasRecordingHistory, setHasRecordingHistory] = useState(false);
@@ -83,7 +89,8 @@ function useRecordingSnapshot(client: RecordingRpcClient, references: RecordingR
     setPreview(state.preview);
     setHasRecordingHistory(state.hasRecordingHistory);
     references.observeRecording(state.recording);
-  }, [client, references]);
+    onSnapshot?.(state.recording);
+  }, [client, onSnapshot, references]);
 
   useEffect(() => {
     mounted.current = true;
@@ -380,10 +387,10 @@ export function useTranscriptExport(options: TranscriptExportOptions) {
 }
 
 export function RecordingPanel(props: RecordingPanelProps) {
-  const { currentSessionId, locale, references, rpc, settings, translate } = props;
+  const { currentSessionId, locale, onSnapshot, references, rpc, settings, translate } = props;
   useSyncExternalStore(listener => locale.subscribe(listener), () => locale.getSnapshot());
   const client = useMemo(() => new RecordingRpcClient(rpc), [rpc]);
-  const snapshot = useRecordingSnapshot(client, references);
+  const snapshot = useRecordingSnapshot(client, references, onSnapshot);
   const prepare = useCallback((signal: AbortSignal) => client.prepareModels(signal), [client]);
   const [pendingAction, setPending] = useState<RecordingPendingAction>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
