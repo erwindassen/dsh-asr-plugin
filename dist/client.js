@@ -41,15 +41,19 @@ window.__ModuleLoader__.load({
 				value: "SF Mono, Menlo, Monaco, monospace"
 			}
 		];
-		/** Characters that would end the CSS declaration or open a new rule. */
-		const FORBIDDEN_FAMILY = /[;&{}<>"\\]/u;
+		/**
+		* Characters that would end the CSS declaration or open a new rule.
+		* Written without a backslash so it survives every bundler and template layer
+		* unchanged: the family reaches a `style` attribute, and this is its only guard.
+		*/
+		const FORBIDDEN_FAMILY = /[;&{}<>"'|]/u;
 		/**
 		* Whether a font family is safe to put in a CSS declaration.
 		* @param value - the candidate family list.
 		* @returns whether it can be used as-is.
 		*/
 		function isSafeFontFamily(value) {
-			return value.length <= 120 && !FORBIDDEN_FAMILY.test(value);
+			return value.length <= 120 && !FORBIDDEN_FAMILY.test(value) && !value.includes(String.fromCharCode(92));
 		}
 		/**
 		* Read the appearance keys out of an unknown config value.
@@ -1035,9 +1039,11 @@ window.__ModuleLoader__.load({
 				throw new Error("OKF_DIRECTORY_PICK_FAILED");
 			};
 			const saveOkf = async (next) => {
-				if (form?.state.revision === void 0) return false;
+				const target = form;
+				const fence = target?.state.revision;
+				if (target === void 0 || fence === void 0) return false;
 				try {
-					return await form.mutate([{
+					return await target.mutate([{
 						op: "set",
 						path: ["okf_directory"],
 						value: next.directory
@@ -1045,7 +1051,7 @@ window.__ModuleLoader__.load({
 						op: "set",
 						path: ["okf_ingest"],
 						value: next.autoIngest
-					}], form.state.revision);
+					}], fence);
 				} catch {
 					return false;
 				}
@@ -1057,9 +1063,11 @@ window.__ModuleLoader__.load({
 				save: saveOkf
 			};
 			const saveAppearance = async (next) => {
-				if (form?.state.revision === void 0) return false;
+				const target = form;
+				const fence = target?.state.revision;
+				if (target === void 0 || fence === void 0) return false;
 				try {
-					return await form.mutate([{
+					return await target.mutate([{
 						op: "set",
 						path: ["ui_font_family"],
 						value: next.family
@@ -1067,7 +1075,7 @@ window.__ModuleLoader__.load({
 						op: "set",
 						path: ["ui_font_scale"],
 						value: next.scale
-					}], form.state.revision);
+					}], fence);
 				} catch {
 					return false;
 				}

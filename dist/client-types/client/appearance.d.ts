@@ -35,6 +35,8 @@ export interface UiAppearance {
     readonly family: string;
     readonly scale: number;
 }
+/** Longest family list accepted, matching the config schema's `max(120)`. */
+export declare const UI_FONT_FAMILY_MAX_LENGTH = 120;
 /**
  * Whether a font family is safe to put in a CSS declaration.
  * @param value - the candidate family list.
