@@ -5,7 +5,8 @@ import type { ClientConnectionRpc } from "@deepseek-ai/dsh-client-connection/cli
 import { callRecordingRpc } from "./recording-rpc-transport.js";
 import {
   UI_FONT_CHOICES, UI_FONT_SIZE_MAX, UI_FONT_SIZE_MIN,
-  isSafeFontFamily, panelFontSizePx, readUiAppearance, settingsFontSizePx, uiAppearanceStyle,
+  cssFontFamily, isSafeFontFamily, panelFontSizePx, readUiAppearance, settingsFontSizePx,
+  uiAppearanceStyle,
   type UiAppearance,
 } from "./appearance.js";
 import type { ModelSettingsTranslate } from "./model-settings-locales.js";
@@ -205,7 +206,11 @@ function AppearanceSettingsSection({ binding, t }: {
         .replace("{px}", String(settingsFontSizePx(value.scale)))
         .replace("{panelPx}", String(panelFontSizePx(value.scale)))}
     </p>
-    <p className={styles.description} style={{ fontSize: `${settingsFontSizePx(value.scale)}px` }}>
+    {/* The preview carries the family inline and takes its size from the
+        section's own variable: a hard-coded `fontSize` here would lose to the
+        stylesheet's `1em` and never show the chosen text size. */}
+    <p className={styles.description} data-appearance-preview=""
+      style={{ fontFamily: cssFontFamily(value.family) === "" ? undefined : cssFontFamily(value.family) }}>
       {t("appearancePreview")}
     </p>
     {failure === "unsafe" ? <p className={styles.error} role="alert">{t("fontFamilyUnsafe")}</p> : null}

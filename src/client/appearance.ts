@@ -71,13 +71,36 @@ export function readUiAppearance(value: unknown): UiAppearance {
 }
 
 /**
+ * Quote a multi-word family the way CSS expects, so `Hack Nerd Font` resolves
+ * as one family instead of two words that match nothing. A name that cannot be
+ * a CSS identifier without quotes is wrapped in double quotes; the guard above
+ * already refused every character that could escape that quoting.
+ * @param family - the accepted family list.
+ * @returns the value to put in the declaration, or `""` when it is empty.
+ */
+export function cssFontFamily(family: string): string {
+  const value = family.trim();
+  if (value === "") return "";
+  return value.split(",").map(part => {
+    const name = part.trim();
+    if (name === "" ) return "";
+    // A generic family and a single word need no quotes; anything with a space,
+    // a digit first, or punctuation that CSS would split on does.
+    const generic = /^(?:serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z-]+|-apple-system)$/u;
+    const bare = /^[a-zA-Z][a-zA-Z0-9-]*$/u.test(name) || generic.test(name);
+    return bare ? name : `"${name}"`;
+  }).filter(part => part !== "").join(", ");
+}
+
+/**
  * Build the custom properties the stylesheets read.
  * @param appearance - the accepted pair.
  * @returns declarations for a `style` attribute; empty when nothing is set.
  */
 export function uiAppearanceStyle(appearance: UiAppearance): Record<string, string> {
   const style: Record<string, string> = {};
-  if (appearance.family.trim() !== "") style["--dsh-asr-font-family"] = appearance.family;
+  const family = cssFontFamily(appearance.family);
+  if (family !== "") style["--dsh-asr-font-family"] = family;
   if (appearance.scale !== 1) {
     style["--dsh-asr-font-size"] = `${round(PANEL_FONT_SIZE_PX * appearance.scale)}px`;
     style["--dsh-asr-settings-font-size"] = `${round(SETTINGS_FONT_SIZE_PX * appearance.scale)}px`;

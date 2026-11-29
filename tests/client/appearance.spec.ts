@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  isSafeFontFamily, panelFontSizePx, readUiAppearance, settingsFontSizePx, uiAppearanceStyle,
+  cssFontFamily, isSafeFontFamily, panelFontSizePx, readUiAppearance, settingsFontSizePx,
+  uiAppearanceStyle,
 } from "../../src/client/appearance.js";
 
 describe("the appearance of the plugin's own text", () => {
@@ -31,7 +32,7 @@ describe("the appearance of the plugin's own text", () => {
 
   it("carries a chosen family and leaves it out when it is empty", () => {
     expect(uiAppearanceStyle({ family: "Iowan Old Style, Georgia, serif", scale: 1 }))
-      .toEqual({ "--dsh-asr-font-family": "Iowan Old Style, Georgia, serif" });
+      .toEqual({ "--dsh-asr-font-family": '"Iowan Old Style", Georgia, serif' });
   });
 
   it("drops a value that could end the declaration or open a new rule", () => {
@@ -52,6 +53,18 @@ describe("the appearance of the plugin's own text", () => {
       expect(readUiAppearance({ ui_font_family: "", ui_font_scale: scale }).scale).toBe(1);
     }
     expect(readUiAppearance({ ui_font_scale: 1.35 }).scale).toBe(1.35);
+  });
+
+  it("quotes a multi-word family so the browser resolves one family", () => {
+    // `Hack Nerd Font` unquoted is two words that match nothing.
+    expect(cssFontFamily("Hack Nerd Font")).toBe('"Hack Nerd Font"');
+    expect(cssFontFamily("Iowan Old Style, Palatino, Georgia, serif"))
+      .toBe('"Iowan Old Style", Palatino, Georgia, serif');
+    expect(cssFontFamily("Helvetica Neue, Helvetica, Arial, sans-serif"))
+      .toBe('"Helvetica Neue", Helvetica, Arial, sans-serif');
+    expect(cssFontFamily("   ")).toBe("");
+    expect(uiAppearanceStyle({ family: "Hack Nerd Font", scale: 1 }))
+      .toEqual({ "--dsh-asr-font-family": '"Hack Nerd Font"' });
   });
 
   it("never throws on an unexpected config shape", () => {
