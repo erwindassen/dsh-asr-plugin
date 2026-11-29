@@ -1,3 +1,4 @@
+import { readUiAppearance, uiAppearanceStyle } from "./appearance.js";
 import { ModelDownloadSettings } from "./ModelDownloadSettings.js";
 import { RecordingPermissionSettings } from "./RecordingPermissionSettings.js";
 import { TranscriptSettings } from "./TranscriptSettings.js";
@@ -81,7 +82,10 @@ export function ModelSettingsPage({ form, rpc, t }: Props) {
     return () => controller.abort();
   }, [rpc, refresh, form?.state.revision]);
   const installed = useCallback(() => setRefresh(value => value + 1), []);
-  return <div className={styles.page}>
+  // The panel and this page share one typography setting; the page's own base
+  // size differs, which is why the helper emits a second variable.
+  const appearance = readUiAppearance(form?.state.value);
+  return <div className={styles.page} style={uiAppearanceStyle(appearance)}>
     <header className={styles.heading}>
       <div><h3 className={styles.title}>{t("assets")}</h3><p className={styles.description}>{t("downloadIntro")}</p></div>
       <Button size="sm" variant="ghost" icon={<IconRefreshOutlineRegular />} onClick={installed}

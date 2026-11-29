@@ -1,8 +1,13 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button, Input, Switch } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { ConfigPageForm } from "@deepseek-ai/dsh-client-ui-plugin-manager/client";
 import type { ClientConnectionRpc } from "@deepseek-ai/dsh-client-connection/client";
 import { callRecordingRpc } from "./recording-rpc-transport.js";
+import {
+  UI_FONT_CHOICES, UI_FONT_SIZE_MAX, UI_FONT_SIZE_MIN,
+  isSafeFontFamily, panelFontSizePx, readUiAppearance, settingsFontSizePx, uiAppearanceStyle,
+  type UiAppearance,
+} from "./appearance.js";
 import type { ModelSettingsTranslate } from "./model-settings-locales.js";
 import styles from "./ModelSettingsPage.module.css";
 
@@ -118,6 +123,103 @@ function OkfSettingsSection({ binding, t }: { readonly binding: OkfSettingsBindi
  * The macOS chooser runs on the host, so the same dialog is available from the
  * recording panel when no folder is configured yet.
  */
+
+/** The step the size slider moves by, as a fraction of the base size. */
+const SIZE_STEP = 0.05;
+
+/**
+ * Persistence surface for the appearance section. A host that keeps these
+ * settings elsewhere passes its own binding, like the Open knowledge base one.
+ */
+export interface AppearanceSettingsBinding {
+  readonly value: UiAppearance;
+  readonly writable: boolean;
+  save(next: UiAppearance): Promise<boolean>;
+}
+
+function appearanceFailure(family: string): "unsafe" | "save" | null {
+  if (family.trim() !== "" && !isSafeFontFamily(family)) return "unsafe";
+  return null;
+}
+
+/**
+ * Font family and text size for the plugin's own surfaces.
+ *
+ * Both are written as CSS custom properties on a live preview, so the change is
+ * visible before it is saved; an untouched pair keeps DSH's typography.
+ * @param props - the binding and the settings dictionary.
+ */
+function AppearanceSettingsSection({ binding, t }: {
+  readonly binding: AppearanceSettingsBinding;
+  readonly t: ModelSettingsTranslate;
+}) {
+  const [draft, setDraft] = useState<UiAppearance | null>(null);
+  const [failure, setFailure] = useState<"unsafe" | "save" | null>(null);
+  const [saving, setSaving] = useState(false);
+  const familyId = useId();
+  const sizeId = useId();
+  const accepted = binding.value;
+  const value = draft ?? accepted;
+  const writable = binding.writable;
+  const unchanged = value.family.trim() === accepted.family.trim() && value.scale === accepted.scale;
+
+  const persist = async (): Promise<void> => {
+    const problem = appearanceFailure(value.family);
+    if (problem !== null) { setFailure(problem); return; }
+    setSaving(true);
+    setFailure(null);
+    try {
+      const saved = await binding.save({ family: value.family.trim(), scale: value.scale });
+      if (saved) setDraft(null);
+      else setFailure("save");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <section className={styles.card} aria-label={t("appearance")}
+    style={uiAppearanceStyle(value)}>
+    <span className={styles.label}>{t("appearance")}</span>
+    <p className={styles.description}>{t("appearanceIntro")}</p>
+    <label htmlFor={familyId}><span className={styles.label}>{t("fontFamily")}</span></label>
+    <Input id={familyId} value={value.family} disabled={!writable} placeholder={t("fontFamilyDefault")}
+      onChange={(event: { target: { value: string } }) => {
+        setFailure(null);
+        setDraft({ family: event.target.value, scale: value.scale });
+      }} />
+    <div className={styles.row}>
+      {UI_FONT_CHOICES.map(choice => <Button key={choice.value} size="sm" variant="ghost"
+        disabled={!writable} onClick={() => { setFailure(null); setDraft({ family: choice.value, scale: value.scale }); }}>
+        {t(choice.label === "system" ? "fontSystem" : choice.label === "Sans" ? "fontSans"
+          : choice.label === "Serif" ? "fontSerif" : "fontMono")}
+      </Button>)}
+    </div>
+    <label htmlFor={sizeId}><span className={styles.label}>{t("fontSize")}</span></label>
+    <input id={sizeId} type="range" min={UI_FONT_SIZE_MIN} max={UI_FONT_SIZE_MAX} step={SIZE_STEP}
+      value={value.scale} disabled={!writable} aria-valuetext={`${settingsFontSizePx(value.scale)} px`}
+      onChange={(event: { target: { value: string } }) => {
+        setDraft({ family: value.family, scale: Number(event.target.value) });
+      }} />
+    <p className={styles.description} aria-live="polite">
+      {t("fontSizeValue")
+        .replace("{px}", String(settingsFontSizePx(value.scale)))
+        .replace("{panelPx}", String(panelFontSizePx(value.scale)))}
+    </p>
+    <p className={styles.description} style={{ fontSize: `${settingsFontSizePx(value.scale)}px` }}>
+      {t("appearancePreview")}
+    </p>
+    {failure === "unsafe" ? <p className={styles.error} role="alert">{t("fontFamilyUnsafe")}</p> : null}
+    {failure === "save" ? <p className={styles.error} role="alert">{t("appearanceSaveFailed")}</p> : null}
+    <div className={styles.row}>
+      <Button size="sm" disabled={!writable || saving || unchanged} onClick={() => void persist()}>
+        {saving ? t("appearanceSaving") : t("save")}
+      </Button>
+      <Button size="sm" variant="ghost" disabled={draft === null}
+        onClick={() => { setDraft(null); setFailure(null); }}>{t("reset")}</Button>
+    </div>
+  </section>;
+}
+
 /**
  * The plugin's settings page.
  *
@@ -153,5 +255,25 @@ export function TranscriptSettings({ form, rpc, t, okf }: Props) {
     chooseDirectory: chooseOkf,
     save: saveOkf,
   };
-  return <OkfSettingsSection binding={binding} t={t} />;
+  const saveAppearance = async (next: UiAppearance): Promise<boolean> => {
+    if (form?.state.revision === undefined) return false;
+    try {
+      return await form.mutate([
+        { op: "set", path: ["ui_font_family"], value: next.family },
+        { op: "set", path: ["ui_font_scale"], value: next.scale },
+      ], form.state.revision);
+    } catch {
+      return false;
+    }
+  };
+
+  const appearance: AppearanceSettingsBinding = {
+    value: readUiAppearance(form?.state.value),
+    writable,
+    save: saveAppearance,
+  };
+  return <>
+    <OkfSettingsSection binding={binding} t={t} />
+    <AppearanceSettingsSection binding={appearance} t={t} />
+  </>;
 }

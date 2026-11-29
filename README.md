@@ -87,6 +87,17 @@ Enabling the plugin does not initiate a model download. Downloads support
 cancellation and retry; complete verified files can be reused after failure.
 See [model assets](docs/model-assets.md) for sources, proxy behavior and offline staging.
 
+## Text appearance
+
+**Appearance** in plugin settings sets the typeface and text size for the
+recorder panel and that same settings page. Text size is a multiplier from 0.75×
+to 1.75×, applied to each surface's own base size; a preview shows the result
+before you save. Leave the family empty to keep DSH's typography.
+
+The two values live in `ui_font_family` and `ui_font_scale`. They affect only the
+plugin's own text, never the DSH conversation, and they never reach exported
+transcripts or the knowledge bundle.
+
 ## Recording and meeting access
 
 Use **Recording permissions** in plugin settings to check microphone and system

@@ -12,6 +12,8 @@ import {
 import type { RecordingPendingAction, SpeakerAttribution, Translate } from "./RecordingPanel.js";
 import type { MeetingIngestion, StoredMeetings } from "./use-stored-meetings.js";
 import { freedLabel } from "./use-stored-meetings.js";
+import type { UiAppearance } from "./appearance.js";
+import { uiAppearanceStyle } from "./appearance.js";
 import type { StoredMeetingRpcEntry } from "../recording/rpc-contract.js";
 import { RecordingControls, RecordingIcon } from "./RecordingPanelControls.js";
 import type { ConfigForm } from "@deepseek-ai/dsh-client-ui-settings/client";
@@ -22,6 +24,8 @@ import styles from "./RecordingPanel.module.css";
 
 export interface PanelViewProps {
   readonly attribution?: SpeakerAttribution | undefined;
+  /** Typeface and text size chosen in the plugin settings. */
+  readonly appearance?: UiAppearance | undefined;
   readonly exportNotice?: string | null;
   readonly exportTranscript?: () => Promise<void>;
   readonly prepare?: (signal: AbortSignal) => Promise<void>;
@@ -392,7 +396,8 @@ export function RecordingPanelView(props: PanelViewProps) {
     return () => controller.abort();
   }, [layout.expanded, props.prepare]);
   const toggleLabel = translate(layout.expanded ? "panel.collapse" : "panel.expand");
-  return <section className={styles.panel} data-expanded={layout.expanded} style={layout.style} aria-label={translate("panel.aria")}>
+  return <section className={styles.panel} data-expanded={layout.expanded}
+    style={uiAppearanceStyle(props.appearance ?? { family: "", scale: 1 })} aria-label={translate("panel.aria")}>
     <header className={styles.header}>
       <RecordingControls {...props} />
       <span className={styles.spacer} />

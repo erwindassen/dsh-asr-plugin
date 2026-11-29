@@ -143,9 +143,26 @@ describe("DSH 插件基础装配", () => {
     expect(plugin.Config({ data_dir: "/isolated", punctuation_enabled: false }).punctuation_enabled.get()).toBe(false);
     expect(plugin.name).toBe("dsh-asr");
     expect(plugin.inject).toEqual(["tools", "jobs", "subprocess"]);
-    expect(Object.keys(plugin.Config.dict ?? {}).sort()).toEqual(["asr_engine", "data_dir", "hf_download_route", "hf_proxy_kind", "hf_proxy_url", "mic_device_uid", "okf_directory", "okf_ingest", "punctuation_enabled", "system_device_uid"]);
+    expect(Object.keys(plugin.Config.dict ?? {}).sort()).toEqual(["asr_engine", "data_dir", "hf_download_route", "hf_proxy_kind", "hf_proxy_url", "mic_device_uid", "okf_directory", "okf_ingest", "punctuation_enabled", "system_device_uid", "ui_font_family", "ui_font_scale"]);
   });
 
+
+  it("accepts a font family but refuses one that could escape its declaration", () => {
+    // The family reaches a CSS declaration, so the schema is the only guard
+    // between a hand-edited config and the stylesheet.
+    expect(plugin.Config({ data_dir: "/isolated" }).ui_font_family.get()).toBe("");
+    expect(plugin.Config({ data_dir: "/isolated", ui_font_family: "Georgia, serif" }).ui_font_family.get())
+      .toBe("Georgia, serif");
+    expect(() => plugin.Config({ data_dir: "/isolated", ui_font_family: "x; color: red" })).toThrow();
+    expect(() => plugin.Config({ data_dir: "/isolated", ui_font_family: 'x"}' })).toThrow();
+    expect(() => plugin.Config({ data_dir: "/isolated", ui_font_family: "x".repeat(121) })).toThrow();
+  });
+  it("bounds the text size multiplier to the range the panel can render", () => {
+    expect(plugin.Config({ data_dir: "/isolated" }).ui_font_scale).toBe(1);
+    expect(plugin.Config({ data_dir: "/isolated", ui_font_scale: 1.4 }).ui_font_scale).toBe(1.4);
+    expect(() => plugin.Config({ data_dir: "/isolated", ui_font_scale: 0.5 })).toThrow();
+    expect(() => plugin.Config({ data_dir: "/isolated", ui_font_scale: 2 })).toThrow();
+  });
 
   it("updates only the new-task punctuation preference without restarting active work", async () => {
     const context = await hostContext();

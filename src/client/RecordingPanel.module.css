@@ -13,9 +13,11 @@
      light/dark theme instead of sitting on the greyer card fill. */
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-family);
-  font-size: 12px;
-  line-height: 18px;
+  /* Appearance settings override these two; without them this is DSH's own
+     typography, so the panel's default look is unchanged. */
+  font-family: var(--dsh-asr-font-family, var(--dsw-font-family));
+  font-size: var(--dsh-asr-font-size, 12px);
+  line-height: 1.5;
 }
 /* A fullscreen column covers the app: the panel has to paint a surface of its own. */
 [data-recording-panel-presentation="fullscreen"] .panel,
@@ -39,11 +41,11 @@
   border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-alias-settings-card-fill);
   box-shadow: 0 6px 20px -4px rgb(0 0 0 / 12%); }
 .menuItem { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; border-radius: 6px;
-  background: transparent; color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px;
+  background: transparent; color: var(--dsw-alias-label-primary); font-size: 1em; line-height: 1.5;
   text-align: left; overflow-wrap: anywhere; }
 .menuItem:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .menu[data-below="true"] { top: calc(100% + 6px); bottom: auto; }
-.menuEmpty { display: block; padding: 6px 8px; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
+.menuEmpty { display: block; padding: 6px 8px; color: var(--dsw-alias-label-tertiary); font-size: 1em; line-height: 1.5; }
 .menuCheck { display: inline-block; width: 10px; color: var(--dsw-alias-label-primary); }
 .mainControl { width: 60px; min-width: 48px; height: 36px; flex-shrink: 0; gap: 6px; }
 .move { display: none; width: 16px; min-width: 12px; height: 36px; cursor: grab; touch-action: none; color: var(--dsw-alias-label-tertiary); }
@@ -64,14 +66,14 @@
 .status { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 16px; flex-shrink: 0; }
 .phase { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
 .tracks { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px; flex-shrink: 0; }
-.chip { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 8px; background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 17px; }
+.chip { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 8px; background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-secondary); font-size: calc(11em / 12); line-height: calc(17em / 11); }
 .chip.warning { color: var(--dsw-alias-state-warn-label); }
 .body > .error { margin: 8px 16px 0; }
 .recognizer { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
-.recognizerLabel { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 17px; white-space: nowrap; }
-.recognizerSelect { height: 22px; padding: 0 4px; border: 1px solid var(--dsw-alias-interactive-border); border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); font-size: 11px; font-family: inherit; }
+.recognizerLabel { color: var(--dsw-alias-label-secondary); font-size: calc(11em / 12); line-height: calc(17em / 11); white-space: nowrap; }
+.recognizerSelect { height: 22px; padding: 0 4px; border: 1px solid var(--dsw-alias-interactive-border); border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); font-size: calc(11em / 12); font-family: inherit; }
 .recognizerSelect:disabled { opacity: 0.5; }
-.hint, .segmentMeta { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 17px; font-variant-numeric: tabular-nums; }
+.hint, .segmentMeta { color: var(--dsw-alias-label-secondary); font-size: calc(11em / 12); line-height: calc(17em / 11); font-variant-numeric: tabular-nums; }
 .hint.warning { color: var(--dsw-alias-state-warn-label); }
 .preview { display: flex; flex: 1; flex-direction: column; min-height: 80px; padding: 16px; }
 .previewHeading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px; }
@@ -79,7 +81,7 @@
 .segments { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .segment { display: grid; gap: 4px; margin-bottom: 12px; color: var(--dsw-alias-label-secondary); }
 .segment:last-child { color: var(--dsw-alias-label-primary); margin-bottom: 0; }
-.text { font-size: 14px; line-height: 23px; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.text { font-size: calc(14em / 12); line-height: calc(23em / 14); overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
 .footer { display: flex; align-items: center; gap: 4px; flex-shrink: 0; padding: 10px 8px 10px 12px; border-top: 1px solid var(--dsw-alias-border-l2); }
 .footer > .hint { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .utility { width: 24px; min-width: 24px; height: 24px; color: var(--dsw-alias-label-tertiary); }
@@ -107,11 +109,11 @@
 .attributionField { display: grid; grid-template-columns: minmax(64px, 0.4fr) 1fr; align-items: center; gap: 8px; }
 .attributionLabel { color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .attributionInput { min-width: 0; height: 24px; padding: 0 6px; border: 1px solid var(--dsw-alias-interactive-border); border-radius: 6px; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; }
-.attributionError { margin: 6px 16px 0; color: var(--dsw-alias-state-error-primary); font-size: 11px; line-height: 17px; overflow-wrap: anywhere; }
+.attributionError { margin: 6px 16px 0; color: var(--dsw-alias-state-error-primary); font-size: calc(11em / 12); line-height: calc(17em / 11); overflow-wrap: anywhere; }
 
 /* The stored-meeting sections: list on top, transcript actions under it. */
 .section { display: flex; flex-direction: column; gap: 6px; padding: 8px 16px 0; flex-shrink: 0; }
-.sectionHeading { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 17px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.sectionHeading { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-secondary); font-size: calc(11em / 12); line-height: calc(17em / 11); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .sectionHeading > span:first-child { flex: 1; min-width: 0; }
 .sectionHeading > .chip { text-transform: none; font-weight: 400; letter-spacing: 0; }
 .meetingList { display: flex; flex-direction: column; gap: 2px; max-height: 232px; overflow-y: auto; }
@@ -123,9 +125,9 @@
 .meetingRow:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .meetingRow[data-selected="true"] { background: var(--dsw-alias-interactive-bg-selected); }
 .meetingRow:focus-visible { outline: 2px solid var(--dsw-alias-border-outline); outline-offset: -2px; }
-.meetingTitle { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 18px; }
-.meetingFacts { grid-column: 1; display: flex; gap: 8px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 17px; font-variant-numeric: tabular-nums; }
-.meetingState { grid-column: 2; grid-row: 1 / span 2; display: inline-flex; align-items: center; gap: 4px; align-self: center; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 17px; white-space: nowrap; }
+.meetingTitle { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1em; line-height: 1.5; }
+.meetingFacts { grid-column: 1; display: flex; gap: 8px; color: var(--dsw-alias-label-tertiary); font-size: calc(11em / 12); line-height: calc(17em / 11); font-variant-numeric: tabular-nums; }
+.meetingState { grid-column: 2; grid-row: 1 / span 2; display: inline-flex; align-items: center; gap: 4px; align-self: center; color: var(--dsw-alias-label-secondary); font-size: calc(11em / 12); line-height: calc(17em / 11); white-space: nowrap; }
 .meetingState[data-tone="ongoing"] { color: var(--dsw-alias-state-info-label, var(--dsw-alias-label-secondary)); }
 .meetingState[data-tone="error"] { color: var(--dsw-alias-state-error-primary); }
 .meetingState[data-tone="done"] { color: var(--dsw-alias-state-success-label, var(--dsw-alias-label-secondary)); }

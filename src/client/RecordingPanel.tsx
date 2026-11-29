@@ -30,6 +30,7 @@ import {
 import { RecordingPanelView, type AudioActions } from "./RecordingPanelView.js";
 import { useStoredMeetings, type StoredMeetings } from "./use-stored-meetings.js";
 import { RecordingRpcClient } from "./recording-rpc-client.js";
+import { readUiAppearance } from "./appearance.js";
 
 const POLL_MS = 2_000;
 const SPEAKER_SAVE_DELAY_MS = 400;
@@ -478,7 +479,8 @@ export function RecordingPanel(props: RecordingPanelProps) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   useEffect(() => { setConfirmingDelete(false); }, [stored.transcript?.meeting_id]);
   const audioActions = useAudioActions(stored, confirmingDelete, setConfirmingDelete, translate);
-  return <RecordingPanelView audioActions={audioActions} stored={stored} devices={devices} exportNotice={exportNotice} exportTranscript={exportTranscript}
+  const appearance = useMemo(() => readUiAppearance(settingsSnapshot?.value), [settingsSnapshot?.value]);
+  return <RecordingPanelView appearance={appearance} audioActions={audioActions} stored={stored} devices={devices} exportNotice={exportNotice} exportTranscript={exportTranscript}
     refreshDevices={refreshDevices} selectDevice={selectDevice} selectedDevices={selectedDevices}
     failure={failure} join={join} pending={pendingAction !== null} pendingAction={pendingAction}
     attribution={attribution} hasRecordingHistory={snapshot.hasRecordingHistory} prepare={prepare}
