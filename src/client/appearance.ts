@@ -32,8 +32,15 @@ export interface UiAppearance {
   readonly scale: number;
 }
 
-/** Characters that would end the CSS declaration or open a new rule. */
-const FORBIDDEN_FAMILY = /[;&{}<>"\\]/u;
+/**
+ * Characters that would end the CSS declaration or open a new rule.
+ * Written without a backslash so it survives every bundler and template layer
+ * unchanged: the family reaches a `style` attribute, and this is its only guard.
+ */
+const FORBIDDEN_FAMILY = /[;&{}<>"'|]/u;
+
+/** Longest family list accepted, matching the config schema's `max(120)`. */
+export const UI_FONT_FAMILY_MAX_LENGTH = 120;
 
 /**
  * Whether a font family is safe to put in a CSS declaration.
@@ -41,7 +48,9 @@ const FORBIDDEN_FAMILY = /[;&{}<>"\\]/u;
  * @returns whether it can be used as-is.
  */
 export function isSafeFontFamily(value: string): boolean {
-  return value.length <= 120 && !FORBIDDEN_FAMILY.test(value);
+  return value.length <= UI_FONT_FAMILY_MAX_LENGTH
+    && !FORBIDDEN_FAMILY.test(value)
+    && !value.includes(String.fromCharCode(92));
 }
 
 /**

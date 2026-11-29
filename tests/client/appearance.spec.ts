@@ -35,7 +35,9 @@ describe("the appearance of the plugin's own text", () => {
   });
 
   it("drops a value that could end the declaration or open a new rule", () => {
-    for (const family of ["x; color: red", "x}", "x{", 'x"', "x\\", "a < b"]) {
+    // A backslash, a quote or a brace could close the declaration and start a
+    // new rule; every one of them must be refused, and ordinary names pass.
+    for (const family of ["x; color: red", "x}", "x{", 'x"', "x'", "x\\", "a < b", "x|y"]) {
       expect(isSafeFontFamily(family)).toBe(false);
       expect(readUiAppearance({ ui_font_family: family, ui_font_scale: 1 }).family).toBe("");
     }

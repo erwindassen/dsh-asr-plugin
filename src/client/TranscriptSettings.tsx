@@ -238,12 +238,14 @@ export function TranscriptSettings({ form, rpc, t, okf }: Props) {
   };
 
   const saveOkf = async (next: OkfSettingsValues): Promise<boolean> => {
-    if (form?.state.revision === undefined) return false;
+    const target = form;
+    const fence = target?.state.revision;
+    if (target === undefined || fence === undefined) return false;
     try {
-      return await form.mutate([
+      return await target.mutate([
         { op: "set", path: ["okf_directory"], value: next.directory },
         { op: "set", path: ["okf_ingest"], value: next.autoIngest },
-      ], form.state.revision);
+      ], fence);
     } catch {
       return false;
     }
@@ -256,12 +258,14 @@ export function TranscriptSettings({ form, rpc, t, okf }: Props) {
     save: saveOkf,
   };
   const saveAppearance = async (next: UiAppearance): Promise<boolean> => {
-    if (form?.state.revision === undefined) return false;
+    const target = form;
+    const fence = target?.state.revision;
+    if (target === undefined || fence === undefined) return false;
     try {
-      return await form.mutate([
+      return await target.mutate([
         { op: "set", path: ["ui_font_family"], value: next.family },
         { op: "set", path: ["ui_font_scale"], value: next.scale },
-      ], form.state.revision);
+      ], fence);
     } catch {
       return false;
     }

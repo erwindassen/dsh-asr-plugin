@@ -153,8 +153,14 @@ describe("DSH 插件基础装配", () => {
     expect(plugin.Config({ data_dir: "/isolated" }).ui_font_family.get()).toBe("");
     expect(plugin.Config({ data_dir: "/isolated", ui_font_family: "Georgia, serif" }).ui_font_family.get())
       .toBe("Georgia, serif");
+    // Real system fonts are accepted, including the multi-family form.
+    expect(plugin.Config({ data_dir: "/isolated", ui_font_family: "Iowan Old Style" }).ui_font_family.get())
+      .toBe("Iowan Old Style");
+    expect(plugin.Config({ data_dir: "/isolated", ui_font_family: "Helvetica Neue, Arial, sans-serif" })
+      .ui_font_family.get()).toBe("Helvetica Neue, Arial, sans-serif");
     expect(() => plugin.Config({ data_dir: "/isolated", ui_font_family: "x; color: red" })).toThrow();
     expect(() => plugin.Config({ data_dir: "/isolated", ui_font_family: 'x"}' })).toThrow();
+    expect(() => plugin.Config({ data_dir: "/isolated", ui_font_family: "x\\y" })).toThrow();
     expect(() => plugin.Config({ data_dir: "/isolated", ui_font_family: "x".repeat(121) })).toThrow();
   });
   it("bounds the text size multiplier to the range the panel can render", () => {

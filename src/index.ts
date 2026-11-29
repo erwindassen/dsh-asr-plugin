@@ -63,13 +63,17 @@ const DEFAULT_DATA_DIRECTORY = dshHomePath("dsh-asr-plugin");
  */
 const DEFAULT_OKF_DIRECTORY = join(DEFAULT_DATA_DIRECTORY, "okf");
 /**
- * A font family the panel may use. The value is interpolated into a CSS
- * declaration, so characters that could end it or open a new rule are refused
- * at parse time rather than escaped at render time.
+ * Characters a font family may not contain. These would end the CSS declaration
+ * it is interpolated into or open a new rule, so they are refused at parse time.
+ * The guard is duplicated in src/client/appearance.ts, because the client
+ * bundle cannot import host code; tests assert both reject the same set.
  */
+const FONT_FAMILY_SAFE = /^[^;&{}<>"'|\u005C]*$/u;
+
+/** A font family the panel may use. */
 const FontFamily = z.string().default("").max(120)
   .description("Font family for the plugin's own text; empty keeps DSH's typography")
-  .pattern(/^[^;&{}<>\\"]*$/u);
+  .pattern(FONT_FAMILY_SAFE);
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const MANIFEST_PATH = fileURLToPath(new URL("./assets/manifest.json", import.meta.url));
 
