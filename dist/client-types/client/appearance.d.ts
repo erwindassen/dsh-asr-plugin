@@ -50,6 +50,15 @@ export declare function isSafeFontFamily(value: string): boolean;
  */
 export declare function readUiAppearance(value: unknown): UiAppearance;
 /**
+ * Quote a multi-word family the way CSS expects, so `Hack Nerd Font` resolves
+ * as one family instead of two words that match nothing. A name that cannot be
+ * a CSS identifier without quotes is wrapped in double quotes; the guard above
+ * already refused every character that could escape that quoting.
+ * @param family - the accepted family list.
+ * @returns the value to put in the declaration, or `""` when it is empty.
+ */
+export declare function cssFontFamily(family: string): string;
+/**
  * Build the custom properties the stylesheets read.
  * @param appearance - the accepted pair.
  * @returns declarations for a `style` attribute; empty when nothing is set.
