@@ -27,10 +27,11 @@ import type { ShortcutRegistration } from "./panel-host.js";
 import { readOptionalService } from "./panel-tab.js";
 import { seatRecordingPanel } from "./panel-seat.js";
 import { RecordingRpcClient } from "./recording-rpc-client.js";
+import type { SettingsMutator } from "./TranscriptSettings.js";
 
 export const inject = [
   "slots", "connection", "inputTriggers", "locale", "sessions", "uiWorkspace", "conversation", "configForms",
-  "layout",
+  "layout", "remote", "remote.settings",
 ];
 
 function hasMeetingReference(ctx: ClientContext, sessionId: string, meetingId: string): boolean {
@@ -77,7 +78,8 @@ export function apply(ctx: ClientContext): void {
     return ctx.slots.register({
       name: "plugins.bundle.config", key: "@huliux/dsh-asr-plugin", locale: MODEL_SETTINGS_NAMESPACE,
     }, ({ t, view }) => view === "summary" ? t("summary")
-      : <ModelSettingsBundle source={settings} rpc={connection.rpc} t={t} />);
+      : <ModelSettingsBundle source={settings} rpc={connection.rpc} t={t}
+        remote={readOptionalService<SettingsMutator>(ctx, "remote.settings")} />);
   });
   seatRecordingPanel(ctx, {
     connection,

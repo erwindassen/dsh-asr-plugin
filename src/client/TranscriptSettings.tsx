@@ -1,7 +1,9 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button, Input, Switch } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { ConfigPageForm } from "@deepseek-ai/dsh-client-ui-plugin-manager/client";
 import type { ClientConnectionRpc } from "@deepseek-ai/dsh-client-connection/client";
+/** One field write on the settings Remote; the shape the shared form sends. */
+type SettingsOp = { readonly op: "set"; readonly path: readonly string[]; readonly value: unknown };
 import { callRecordingRpc } from "./recording-rpc-transport.js";
 import {
   UI_FONT_CHOICES, UI_FONT_SIZE_MAX, UI_FONT_SIZE_MIN,
@@ -18,6 +20,18 @@ interface Props {
   readonly t: ModelSettingsTranslate;
   /** Host-supplied binding; omitted, the section reads the plugin Config keys. */
   readonly okf?: OkfSettingsBinding;
+  /**
+   * The settings Remote, for a refusal the shared form swallows. Its `mutate`
+   * returns `false` and discards the Host's reason, so a write that is refused
+   * looks identical to a write that did nothing.
+   */
+  readonly remote?: SettingsMutator | undefined;
+}
+
+/** The one call this page makes on the settings Remote, and what a refusal says. */
+export interface SettingsMutator {
+  mutate(namespace: string, ops: readonly SettingsOp[], revision: number):
+    Promise<{ readonly ok: true } | { readonly ok: false; readonly error: { readonly message: string } }>;
 }
 
 export interface OkfSettingsValues {
@@ -125,6 +139,9 @@ function OkfSettingsSection({ binding, t }: { readonly binding: OkfSettingsBindi
  * recording panel when no folder is configured yet.
  */
 
+/** The Config namespace this page edits, which is also the plugin entry id. */
+const APPEARANCE_NAMESPACE = "dsh-asr";
+
 /** The step the size slider moves by, as a fraction of the base size. */
 const SIZE_STEP = 0.05;
 
@@ -135,7 +152,13 @@ const SIZE_STEP = 0.05;
 export interface AppearanceSettingsBinding {
   readonly value: UiAppearance;
   readonly writable: boolean;
+  /** @returns whether the Host accepted the write. */
   save(next: UiAppearance): Promise<boolean>;
+  /**
+   * The Host's own words for the last refusal, when the Remote could report
+   * one. Shown verbatim: a paraphrase of a validation error is worse than none.
+   */
+  refusal?(): string | null;
 }
 
 function appearanceFailure(family: string): "unsafe" | "save" | null {
@@ -156,6 +179,7 @@ function AppearanceSettingsSection({ binding, t }: {
 }) {
   const [draft, setDraft] = useState<UiAppearance | null>(null);
   const [failure, setFailure] = useState<"unsafe" | "save" | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const familyId = useId();
   const sizeId = useId();
@@ -169,10 +193,14 @@ function AppearanceSettingsSection({ binding, t }: {
     if (problem !== null) { setFailure(problem); return; }
     setSaving(true);
     setFailure(null);
+    setRefusal(null);
     try {
       const saved = await binding.save({ family: value.family.trim(), scale: value.scale });
       if (saved) setDraft(null);
-      else setFailure("save");
+      else {
+        setFailure("save");
+        setRefusal(binding.refusal?.() ?? null);
+      }
     } finally {
       setSaving(false);
     }
@@ -214,7 +242,9 @@ function AppearanceSettingsSection({ binding, t }: {
       {t("appearancePreview")}
     </p>
     {failure === "unsafe" ? <p className={styles.error} role="alert">{t("fontFamilyUnsafe")}</p> : null}
-    {failure === "save" ? <p className={styles.error} role="alert">{t("appearanceSaveFailed")}</p> : null}
+    {failure === "save" ? <p className={styles.error} role="alert" data-appearance-refusal={refusal === null ? "" : refusal}>
+      {refusal === null ? t("appearanceSaveFailed") : `${t("appearanceSaveFailed")} (${refusal})`}
+    </p> : null}
     <div className={styles.row}>
       <Button size="sm" disabled={!writable || saving || unchanged} onClick={() => void persist()}>
         {saving ? t("appearanceSaving") : t("save")}
@@ -232,7 +262,7 @@ function AppearanceSettingsSection({ binding, t }: {
  * there is no transcript folder to configure: the Open knowledge base section is
  * the whole page.
  */
-export function TranscriptSettings({ form, rpc, t, okf }: Props) {
+export function TranscriptSettings({ form, rpc, t, okf, remote }: Props) {
   const writable = form?.state.writable === true && form.state.status === "ready";
 
   const chooseOkf = async (): Promise<string | null> => {
@@ -262,16 +292,28 @@ export function TranscriptSettings({ form, rpc, t, okf }: Props) {
     chooseDirectory: chooseOkf,
     save: saveOkf,
   };
+  // A refused write is the one failure the shared form cannot explain: it
+  // returns `false` and throws the Host's reason away. Replaying the same two
+  // fields through the Remote keeps that reason, so the section can print it.
+  const lastRefusal = useRef<string | null>(null);
   const saveAppearance = async (next: UiAppearance): Promise<boolean> => {
+    lastRefusal.current = null;
     const target = form;
     const fence = target?.state.revision;
     if (target === undefined || fence === undefined) return false;
+    const ops = [
+      { op: "set" as const, path: ["ui_font_family"], value: next.family },
+      { op: "set" as const, path: ["ui_font_scale"], value: next.scale },
+    ];
     try {
-      return await target.mutate([
-        { op: "set", path: ["ui_font_family"], value: next.family },
-        { op: "set", path: ["ui_font_scale"], value: next.scale },
-      ], fence);
-    } catch {
+      const accepted = await target.mutate(ops, fence);
+      if (accepted || remote === undefined) return accepted;
+      const answer = await remote.mutate(APPEARANCE_NAMESPACE, ops, fence)
+        .catch((error: unknown) => ({ ok: false as const, error: { message: String(error) } }));
+      lastRefusal.current = answer.ok ? null : answer.error.message;
+      return answer.ok;
+    } catch (error) {
+      lastRefusal.current = String(error);
       return false;
     }
   };
@@ -280,6 +322,7 @@ export function TranscriptSettings({ form, rpc, t, okf }: Props) {
     value: readUiAppearance(form?.state.value),
     writable,
     save: saveAppearance,
+    refusal: () => lastRefusal.current,
   };
   return <>
     <OkfSettingsSection binding={binding} t={t} />

@@ -1,7 +1,7 @@
 import { readUiAppearance, uiAppearanceStyle } from "./appearance.js";
 import { ModelDownloadSettings } from "./ModelDownloadSettings.js";
 import { RecordingPermissionSettings } from "./RecordingPermissionSettings.js";
-import { TranscriptSettings } from "./TranscriptSettings.js";
+import { TranscriptSettings, type SettingsMutator } from "./TranscriptSettings.js";
 import { useCallback, useEffect, useState } from "react";
 import {
   Button, CodeBlock, DisclosureRow, IconInfoOutlineRegular, IconRefreshOutlineRegular,
@@ -15,7 +15,11 @@ import type { ModelSettingsTranslate } from "./model-settings-locales.js";
 
 import styles from "./ModelSettingsPage.module.css";
 
-type Props = { form: ConfigPageForm | undefined; rpc: ClientConnectionRpc; t: ModelSettingsTranslate };
+type Props = {
+  form: ConfigPageForm | undefined; rpc: ClientConnectionRpc; t: ModelSettingsTranslate;
+  /** The settings Remote, so a refused write can name the Host's reason. */
+  remote?: SettingsMutator | undefined;
+};
 
 export function ModelInstructions({ t }: { status: ModelSettingsStatus; t: ModelSettingsTranslate }) {
   const [open, setOpen] = useState(false);
@@ -68,7 +72,7 @@ function ModelDiagnostics({ status, t }: { status: ModelSettingsStatus; t: Model
   </section>;
 }
 
-export function ModelSettingsPage({ form, rpc, t }: Props) {
+export function ModelSettingsPage({ form, rpc, t, remote }: Props) {
   const [status, setStatus] = useState<ModelSettingsStatus | null>(null);
   const [error, setError] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -94,7 +98,7 @@ export function ModelSettingsPage({ form, rpc, t }: Props) {
     {loading ? <p className={styles.loading} role="status"><StateDot state="ongoing" />{t("loading")}</p> : null}
     <ModelDownloadSettings form={form} rpc={rpc} t={t} models={status} onInstalled={installed} />
     <RecordingPermissionSettings rpc={rpc} t={t} />
-    <TranscriptSettings form={form} rpc={rpc} t={t} />
+    <TranscriptSettings form={form} rpc={rpc} t={t} remote={remote} />
     {error ? <p className={styles.error} role="status"><StateDot state="error" />{t("failed")}</p> : null}
     {status !== null ? <><ModelDiagnostics status={status} t={t} /><ModelInstructions status={status} t={t} /></> : null}
   </div>;

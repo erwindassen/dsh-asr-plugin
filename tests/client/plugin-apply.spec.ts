@@ -80,7 +80,7 @@ it("注册 DSH 原生 Meeting @ source、locale 与右栏录音面板", () => {
 
   expect(inject).toEqual([
     "slots", "connection", "inputTriggers", "locale", "sessions", "uiWorkspace", "conversation", "configForms",
-    "layout",
+    "layout", "remote", "remote.settings",
   ]);
   expect(getConfigForm).toHaveBeenCalledExactlyOnceWith("dsh-asr");
   expect(registerLocale).toHaveBeenCalledTimes(2);
