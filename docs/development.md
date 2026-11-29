@@ -55,6 +55,15 @@ normalizes composer send states before applying the meeting reference policy.
 Check admission and client and host integration before expanding the supported
 series. `probe:p0-07:config` checks the CLI against the development host version.
 
+The plugin's own text scales through two client-side CSS custom properties,
+`--dsh-asr-font-family`, `--dsh-asr-font-size` and `--dsh-asr-settings-font-size`,
+set from `ui_font_family` and `ui_font_scale` by `src/client/appearance.ts`. The
+panel and the settings page each read their own base size, so a rule that
+hard-codes a px `font-size` on a text surface would silently ignore the setting;
+`tests/unit/appearance-settings.spec.ts` fails when one appears. A family that
+could close the CSS declaration is refused by the config schema and again by
+`isSafeFontFamily` before it reaches a style attribute.
+
 Release preparation follows [publishing](publishing.md). The development
 manifest remains private.
 

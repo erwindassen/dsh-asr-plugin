@@ -39,6 +39,14 @@ const DEFAULT_DATA_DIRECTORY = dshHomePath("dsh-asr-plugin");
  * still works, and clearing it is the way to switch ingestion off.
  */
 const DEFAULT_OKF_DIRECTORY = join(DEFAULT_DATA_DIRECTORY, "okf");
+/**
+ * A font family the panel may use. The value is interpolated into a CSS
+ * declaration, so characters that could end it or open a new rule are refused
+ * at parse time rather than escaped at render time.
+ */
+const FontFamily = z.string().default("").max(120)
+    .description("Font family for the plugin's own text; empty keeps DSH's typography")
+    .pattern(/^[^;&{}<>\\"]*$/u);
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const MANIFEST_PATH = fileURLToPath(new URL("./assets/manifest.json", import.meta.url));
 export const Config = z.object({
@@ -56,6 +64,10 @@ export const Config = z.object({
         .description("Summarise each committed transcript into the Open knowledge base automatically"),
     mic_device_uid: z.string().default("").volatile()
         .description("Microphone device UID; empty follows the macOS default input"),
+    ui_font_family: FontFamily.volatile()
+        .description("Font family for the recording panel and the plugin settings page"),
+    ui_font_scale: z.number().min(0.75).max(1.75).step(0.05).default(1)
+        .description("Text size multiplier for the recording panel and the plugin settings page"),
     system_device_uid: z.string().default("").volatile()
         .description("System-audio device UID; empty follows the macOS default output"),
 });

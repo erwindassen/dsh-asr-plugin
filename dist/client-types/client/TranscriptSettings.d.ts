@@ -1,5 +1,6 @@
 import type { ConfigPageForm } from "@deepseek-ai/dsh-client-ui-plugin-manager/client";
 import type { ClientConnectionRpc } from "@deepseek-ai/dsh-client-connection/client";
+import { type UiAppearance } from "./appearance.js";
 import type { ModelSettingsTranslate } from "./model-settings-locales.js";
 interface Props {
     readonly form: ConfigPageForm | undefined;
@@ -25,10 +26,14 @@ export interface OkfSettingsBinding {
     save(next: OkfSettingsValues): Promise<boolean>;
 }
 /**
- * Default folder for exported transcripts and the Open knowledge base section.
- * The macOS chooser runs on the host, so the same dialog is available from the
- * recording panel when no folder is configured yet.
+ * Persistence surface for the appearance section. A host that keeps these
+ * settings elsewhere passes its own binding, like the Open knowledge base one.
  */
+export interface AppearanceSettingsBinding {
+    readonly value: UiAppearance;
+    readonly writable: boolean;
+    save(next: UiAppearance): Promise<boolean>;
+}
 /**
  * The plugin's settings page.
  *

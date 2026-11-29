@@ -14,6 +14,8 @@ export interface Config {
     readonly okf_ingest?: boolean;
     readonly mic_device_uid?: string;
     readonly system_device_uid?: string;
+    readonly ui_font_family?: string;
+    readonly ui_font_scale?: number;
 }
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     asr_engine: z<"parakeet" | "paraformer", "parakeet" | "paraformer", "volatile-defined">;
@@ -25,6 +27,8 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     okf_directory: z<string, string, "volatile-defined">;
     okf_ingest: z<boolean, boolean, "volatile-defined">;
     mic_device_uid: z<string, string, "volatile-defined">;
+    ui_font_family: z<string, string, "volatile-defined">;
+    ui_font_scale: z<number, number, "defined">;
     system_device_uid: z<string, string, "volatile-defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
     asr_engine: z<"parakeet" | "paraformer", "parakeet" | "paraformer", "volatile-defined">;
@@ -36,6 +40,8 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     okf_directory: z<string, string, "volatile-defined">;
     okf_ingest: z<boolean, boolean, "volatile-defined">;
     mic_device_uid: z<string, string, "volatile-defined">;
+    ui_font_family: z<string, string, "volatile-defined">;
+    ui_font_scale: z<number, number, "defined">;
     system_device_uid: z<string, string, "volatile-defined">;
 }>>, "plain">;
 type ParsedConfig = ReturnType<typeof Config>;

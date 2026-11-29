@@ -2,10 +2,13 @@ import type { StateDotState } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { AudioDeviceInventoryRpc, RecordingRpcControlPayload, RecordingRpcSegment, RecordingRpcView } from "../recording/rpc-contract.js";
 import type { RecordingPendingAction, SpeakerAttribution, Translate } from "./RecordingPanel.js";
 import type { StoredMeetings } from "./use-stored-meetings.js";
+import type { UiAppearance } from "./appearance.js";
 import type { StoredMeetingRpcEntry } from "../recording/rpc-contract.js";
 import type { ConfigForm } from "@deepseek-ai/dsh-client-ui-settings/client";
 export interface PanelViewProps {
     readonly attribution?: SpeakerAttribution | undefined;
+    /** Typeface and text size chosen in the plugin settings. */
+    readonly appearance?: UiAppearance | undefined;
     readonly exportNotice?: string | null;
     readonly exportTranscript?: () => Promise<void>;
     readonly prepare?: (signal: AbortSignal) => Promise<void>;
