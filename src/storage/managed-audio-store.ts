@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import {
   chmod,
+  link,
   lstat,
   mkdir,
   open,
@@ -115,10 +116,19 @@ export interface ManagedAudioStore {
   ): Promise<NormalizedAudio>;
 }
 
+/**
+ * Creates one directory entry at `destinationPath` that names the same inode as
+ * the verified input at `sourcePath`, like `link(2)`. It must never remove or
+ * change the source entry.
+ */
+export type LinkVerifiedAudio = (sourcePath: string, destinationPath: string) => Promise<void>;
+
 export interface ManagedAudioStoreOptions {
   readonly capacityBytes?: (dataRoot: string) => Promise<bigint>;
   readonly conversionDeadline?: () => AbortSignal;
   readonly dataRoot: string;
+  /** Defaults to `fs.promises.link`; tests inject failures such as `EXDEV`. */
+  readonly linkSource?: LinkVerifiedAudio;
   readonly subprocess: ManagedAudioSubprocess;
 }
 
@@ -156,24 +166,46 @@ async function writeAll(handle: FileHandle, buffer: Buffer): Promise<void> {
   }
 }
 
-async function copyOpenedSource(
+/** What reading the verified range of the opened source produced. */
+interface SourceDigest {
+  /** False when the source ended early: the bytes read are fewer than verified. */
+  readonly complete: boolean;
+  readonly sha256: string;
+}
+
+/**
+ * Reads exactly the verified size from the opened source. Both the copy path
+ * and the link path take their sha256 from here, so the recorded digest never
+ * depends on which one stored the bytes.
+ */
+async function digestOpenedSource(
   source: FileHandle,
-  destination: FileHandle,
   sourceSizeBytes: number,
-): Promise<string> {
+  sink?: (bytes: Buffer) => Promise<void>,
+): Promise<SourceDigest> {
   const hash = createHash("sha256");
   const buffer = Buffer.allocUnsafe(Math.min(COPY_BUFFER_BYTES, sourceSizeBytes));
   let position = 0;
   while (position < sourceSizeBytes) {
     const requested = Math.min(buffer.byteLength, sourceSizeBytes - position);
     const { bytesRead } = await source.read(buffer, 0, requested, position);
-    if (bytesRead === 0) throw new ManagedAudioError("INVALID_PATH", "Audio file changed during import");
+    if (bytesRead === 0) return { complete: false, sha256: hash.digest("hex") };
     const bytes = buffer.subarray(0, bytesRead);
     hash.update(bytes);
-    await writeAll(destination, bytes);
+    await sink?.(bytes);
     position += bytesRead;
   }
-  return hash.digest("hex");
+  return { complete: true, sha256: hash.digest("hex") };
+}
+
+async function copyOpenedSource(
+  source: FileHandle,
+  destination: FileHandle,
+  sourceSizeBytes: number,
+): Promise<string> {
+  const digest = await digestOpenedSource(source, sourceSizeBytes, (bytes) => writeAll(destination, bytes));
+  if (!digest.complete) throw new ManagedAudioError("INVALID_PATH", "Audio file changed during import");
+  return digest.sha256;
 }
 
 function sameOpenedFile(before: BigIntStats, after: BigIntStats): boolean {
@@ -182,6 +214,17 @@ function sameOpenedFile(before: BigIntStats, after: BigIntStats): boolean {
     && before.size === after.size
     && before.mtimeNs === after.mtimeNs;
 }
+
+function sameLinkedEntry(verified: BigIntStats, linked: BigIntStats): boolean {
+  return sameOpenedFile(verified, linked) && linked.isFile() && !linked.isSymbolicLink();
+}
+
+/** Default link primitive: `link(2)` semantics, an existing target fails with EEXIST. */
+async function defaultLinkSource(sourcePath: string, destinationPath: string): Promise<void> {
+  await link(sourcePath, destinationPath);
+}
+
+class LinkUnavailable extends Error {}
 
 async function syncDirectory(directory: string): Promise<void> {
   const handle = await open(directory, constants.O_RDONLY);
@@ -224,6 +267,8 @@ class OpenVerifiedAudioInput implements VerifiedAudioInput {
     private readonly root: string,
     private readonly handle: FileHandle,
     private readonly initialStats: BigIntStats,
+    private readonly linkSource: LinkVerifiedAudio,
+    private readonly inputPath: string,
     readonly sourceFormat: AudioSourceFormat,
     readonly sourceName: string,
     readonly sourceSizeBytes: number,
@@ -255,19 +300,25 @@ class OpenVerifiedAudioInput implements VerifiedAudioInput {
       await chmod(paths.meetingDirectory, 0o700);
       await chmod(paths.workDirectory, 0o700);
       await rm(paths.sourceTemporaryPath, { force: true });
-      destination = await open(paths.sourceTemporaryPath, "wx", 0o600);
-      const sourceSha256 = await copyOpenedSource(
-        this.handle,
-        destination,
-        this.sourceSizeBytes,
-      );
-      if (!sameOpenedFile(this.initialStats, await this.handle.stat({ bigint: true }))) {
-        throw new ManagedAudioError("INVALID_PATH", "Audio file changed during import");
+      // The link is staged beside the meeting so the import never keeps a
+      // source in the temporary work directory.
+      await rm(paths.sourceStagingPath, { force: true });
+      let sourceSha256 = await this.linkInto(paths);
+      if (sourceSha256 === undefined) {
+        destination = await open(paths.sourceTemporaryPath, "wx", 0o600);
+        sourceSha256 = await copyOpenedSource(
+          this.handle,
+          destination,
+          this.sourceSizeBytes,
+        );
+        if (!sameOpenedFile(this.initialStats, await this.handle.stat({ bigint: true }))) {
+          throw new ManagedAudioError("INVALID_PATH", "Audio file changed during import");
+        }
+        await destination.sync();
+        await destination.close();
+        destination = undefined;
+        await rename(paths.sourceTemporaryPath, paths.sourcePath);
       }
-      await destination.sync();
-      await destination.close();
-      destination = undefined;
-      await rename(paths.sourceTemporaryPath, paths.sourcePath);
       await syncDirectory(paths.meetingDirectory);
       await syncDirectory(paths.workDirectory);
       return {
@@ -279,9 +330,60 @@ class OpenVerifiedAudioInput implements VerifiedAudioInput {
     } catch (error) {
       await destination?.close().catch(() => undefined);
       await rm(paths.sourceTemporaryPath, { force: true }).catch(() => undefined);
+      await rm(paths.sourceStagingPath, { force: true }).catch(() => undefined);
       if (error instanceof ManagedAudioError) throw error;
       throw storageFailure("Managed audio source could not be persisted", error);
     }
+  }
+
+  /**
+   * Hard-links the verified input to the staging entry in the meeting directory
+   * and returns the sha256 of the linked bytes, or undefined when the link is
+   * not usable; the caller then copies instead, and the existing copy-path
+   * checks still decide whether a changed source is accepted. Every refusal
+   * leaves no entry behind.
+   */
+  private async linkInto(paths: ManagedPaths): Promise<string | undefined> {
+    // An earlier uncommitted import may have left a source entry for this
+    // meeting; the link path replaces it deliberately, as the copy path does
+    // through rename.
+    await rm(paths.sourcePath, { force: true });
+    const stagingPath = paths.sourceStagingPath;
+    try {
+      const linked = await this.linkVerifiedInput(stagingPath);
+      if (!linked) throw new LinkUnavailable();
+      // The link shares the input inode, so restricting the mode would change
+      // the user's own file. The copy path keeps its owner-only mode.
+      if (linked.mode !== this.initialStats.mode) throw new LinkUnavailable();
+      const digest = await digestOpenedSource(this.handle, this.sourceSizeBytes);
+      if (!digest.complete) throw new LinkUnavailable();
+      if (!sameOpenedFile(this.initialStats, await this.handle.stat({ bigint: true }))) {
+        throw new LinkUnavailable();
+      }
+      await syncDirectory(paths.meetingDirectory);
+      await rename(stagingPath, paths.sourcePath);
+      return digest.sha256;
+    } catch {
+      await rm(stagingPath, { force: true }).catch(() => undefined);
+      return undefined;
+    }
+  }
+
+  /**
+   * The second name of the verified input, or undefined when the link could not
+   * be created or does not name the verified inode (and size, mode and mtime).
+   */
+  private async linkVerifiedInput(destination: string): Promise<BigIntStats | undefined> {
+    try {
+      await this.linkSource(this.inputPath, destination);
+    } catch {
+      // EXDEV, EPERM, EEXIST and anything else: the copy path decides.
+      return undefined;
+    }
+    const linked = await lstat(destination, { bigint: true }).catch(() => undefined);
+    if (linked !== undefined && sameLinkedEntry(this.initialStats, linked)) return linked;
+    await rm(destination, { force: true }).catch(() => undefined);
+    return undefined;
   }
 }
 
@@ -291,6 +393,7 @@ class FileManagedAudioStore implements ManagedAudioStore {
     private readonly subprocess: ManagedAudioSubprocess,
     private readonly capacityBytes: (dataRoot: string) => Promise<bigint>,
     private readonly conversionDeadline: (() => AbortSignal) | undefined,
+    private readonly linkSource: LinkVerifiedAudio,
   ) {}
 
   async assertManagedSource(
@@ -392,6 +495,8 @@ class FileManagedAudioStore implements ManagedAudioStore {
         this.dataRoot,
         handle,
         stats,
+        this.linkSource,
+        inputPath,
         sourceFormat,
         basename(inputPath),
         sourceSizeBytes,
@@ -526,6 +631,7 @@ export async function openManagedAudioStore(
       options.subprocess,
       options.capacityBytes ?? defaultCapacityBytes,
       options.conversionDeadline,
+      options.linkSource ?? defaultLinkSource,
     );
   } catch (error) {
     if (error instanceof ManagedAudioError) throw error;

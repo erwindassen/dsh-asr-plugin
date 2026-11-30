@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 import {
   chmod,
+  link,
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   realpath,
   rename,
   rm,
@@ -19,6 +22,7 @@ import { afterEach, expect, it } from "vitest";
 
 import {
   openManagedAudioStore,
+  type LinkVerifiedAudio,
   type ManagedAudioStore,
   type ManagedAudioSubprocess,
 } from "../../src/storage/managed-audio-store.js";
@@ -35,6 +39,7 @@ const noSubprocess: ManagedAudioSubprocess = {
 
 async function createStore(
   availableBytes: bigint = 10n * 1024n * 1024n * 1024n,
+  linkSource: LinkVerifiedAudio = link,
 ): Promise<{ root: string; store: ManagedAudioStore }> {
   const root = await mkdtemp(join(tmpdir(), "dsh-asr-audio-"));
   roots.push(root);
@@ -42,8 +47,13 @@ async function createStore(
     dataRoot: root,
     subprocess: noSubprocess,
     capacityBytes: async () => availableBytes,
+    linkSource,
   });
   return { root: await realpath(root), store };
+}
+
+function sha256(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 function isoBmffHeader(): Buffer {
@@ -324,4 +334,204 @@ it("启动清理整体重建 work 根且保留所有 meeting 音频", async () =
 
   expect((await stat(join(root, "work"))).isDirectory()).toBe(true);
   expect(await readFile(join(root, "meetings", MEETING_ID, "audio.wav"), "utf8")).toBe("audio");
+});
+
+it("同卷导入把源文件硬链接为受管 source 且共享 inode", async () => {
+  const { root, store } = await createStore();
+  const inputPath = join(root, "会议 录音.wav");
+  const wave = createWave(new Int16Array(8_000));
+  await writeFile(inputPath, wave);
+  const inputStats = await stat(inputPath, { bigint: true });
+  const input = await store.openInput(inputPath);
+
+  const managed = await input.persist(MEETING_ID);
+  await input.close();
+
+  expect(managed).toEqual({
+    sourceFormat: "wav",
+    sourcePath: join(root, "meetings", MEETING_ID, "source.wav"),
+    sourceSha256: sha256(wave),
+    sourceSizeBytes: wave.byteLength,
+  });
+  const managedStats = await stat(managed.sourcePath, { bigint: true });
+  expect({ dev: managedStats.dev, ino: managedStats.ino })
+    .toEqual({ dev: inputStats.dev, ino: inputStats.ino });
+  expect(managedStats.nlink).toBe(2n);
+  expect(await readFile(managed.sourcePath)).toEqual(wave);
+  // 硬链接共享 inode，因此用户文件自身的权限位不能被收紧
+  expect(managedStats.mode).toBe(inputStats.mode);
+  await expect(lstat(join(root, "meetings", MEETING_ID, "source.tmp.wav")))
+    .rejects.toMatchObject({ code: "ENOENT" });
+  await expect(lstat(join(root, "work", MEETING_ID, "source.tmp")))
+    .rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it.each([
+  { name: "跨设备 EXDEV", fail: (): Error => Object.assign(new Error("EXDEV: cross-device link"), { code: "EXDEV" }) },
+  { name: "权限 EPERM", fail: (): Error => Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" }) },
+  { name: "已存在 EEXIST", fail: (): Error => Object.assign(new Error("EEXIST: file already exists"), { code: "EEXIST" }) },
+])("链接失败（$name）时回退为校验复制且契约不变", async ({ fail }) => {
+  const calls: string[] = [];
+  const { root, store } = await createStore(10n * 1024n * 1024n * 1024n, async () => {
+    calls.push("link");
+    throw fail();
+  });
+  const inputPath = join(root, "input.wav");
+  const wave = createWave(new Int16Array(8_000));
+  await writeFile(inputPath, wave);
+  const input = await store.openInput(inputPath);
+
+  const managed = await input.persist(MEETING_ID);
+  await input.close();
+
+  expect(calls).toEqual(["link"]);
+  expect(managed).toEqual({
+    sourceFormat: "wav",
+    sourcePath: join(root, "meetings", MEETING_ID, "source.wav"),
+    sourceSha256: sha256(wave),
+    sourceSizeBytes: wave.byteLength,
+  });
+  const managedStats = await stat(managed.sourcePath, { bigint: true });
+  expect(managedStats.ino).not.toBe((await stat(inputPath, { bigint: true })).ino);
+  expect(managedStats.mode & 0o777n).toBe(0o600n);
+  expect(await readFile(managed.sourcePath)).toEqual(wave);
+  expect(await readFile(inputPath)).toEqual(wave);
+  await expect(lstat(join(root, "meetings", MEETING_ID, "source.tmp.wav")))
+    .rejects.toMatchObject({ code: "ENOENT" });
+  await expect(lstat(join(root, "work", MEETING_ID, "source.tmp")))
+    .rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("链接后复查发现输入已变化时放弃链接并走校验复制", async () => {
+  // 用同目录的副本顶替：已验证 fd 仍读出原始字节，路径上却是另一份文件
+  const { root, store } = await createStore(10n * 1024n * 1024n * 1024n, async (sourcePath, destinationPath) => {
+    await link(sourcePath, destinationPath);
+    const changed = createWave(new Int16Array(8_000));
+    changed[changed.byteLength - 1] = 0xff;
+    const replacement = join(root, "replacement.wav");
+    await writeFile(replacement, changed);
+    const staged = join(root, "staged.wav");
+    await link(replacement, staged);
+    await rename(staged, sourcePath);
+  });
+  const inputPath = join(root, "input.wav");
+  const original = createWave(new Int16Array(8_000));
+  await writeFile(inputPath, original);
+  const input = await store.openInput(inputPath);
+
+  const managed = await input.persist(MEETING_ID);
+  await input.close();
+
+  expect(managed.sourceSha256).toBe(sha256(original));
+  expect(managed.sourceSizeBytes).toBe(original.byteLength);
+  expect(await readFile(managed.sourcePath)).toEqual(original);
+  expect((await stat(managed.sourcePath, { bigint: true })).ino)
+    .not.toBe((await stat(inputPath, { bigint: true })).ino);
+  expect(await readdir(join(root, "meetings", MEETING_ID))).toEqual(["source.wav"]);
+  await expect(lstat(join(root, "work", MEETING_ID, "source.tmp")))
+    .rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("链接后输入变短时复查拒绝链接并保留既有变化错误", async () => {
+  const { root, store } = await createStore(10n * 1024n * 1024n * 1024n, async (sourcePath, destinationPath) => {
+    await link(sourcePath, destinationPath);
+    await truncate(sourcePath, 64);
+  });
+  const inputPath = join(root, "input.wav");
+  await writeFile(inputPath, createWave(new Int16Array(8_000)));
+  const input = await store.openInput(inputPath);
+
+  await expect(input.persist(MEETING_ID))
+    .rejects.toMatchObject({ code: "INVALID_PATH", message: "Audio file changed during import" });
+  expect(await readdir(join(root, "meetings", MEETING_ID))).toEqual([]);
+  await expect(lstat(join(root, "work", MEETING_ID, "source.tmp")))
+    .rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("成功导入不改动、不移动也不删除用户源文件", async () => {
+  for (const [index, linkFails] of [[0, false], [1, true]] as const) {
+    const { root, store } = await createStore(10n * 1024n * 1024n * 1024n, async (sourcePath, destinationPath) => {
+      if (linkFails) throw Object.assign(new Error("EXDEV"), { code: "EXDEV" });
+      await link(sourcePath, destinationPath);
+    });
+    const directory = join(root, `folder ${index}`);
+    await mkdir(directory);
+    const inputPath = join(directory, "原始 录音.wav");
+    const wave = createWave(new Int16Array(8_000));
+    await writeFile(inputPath, wave);
+    const before = await stat(inputPath, { bigint: true });
+    const input = await store.openInput(inputPath);
+
+    const managed = await input.persist(MEETING_ID);
+    await input.close();
+
+    const after = await lstat(inputPath, { bigint: true });
+    expect(after.isFile()).toBe(true);
+    expect({ dev: after.dev, ino: after.ino, mode: after.mode, mtimeNs: after.mtimeNs })
+      .toEqual({ dev: before.dev, ino: before.ino, mode: before.mode, mtimeNs: before.mtimeNs });
+    expect(await readFile(inputPath)).toEqual(wave);
+    expect((await stat(managed.sourcePath, { bigint: true })).size).toBe(BigInt(wave.byteLength));
+  }
+});
+
+it("失败的导入不留下任何条目，重跑重新预检后正常导入", async () => {
+  let attempts = 0;
+  const { root, store } = await createStore(10n * 1024n * 1024n * 1024n, async (sourcePath, destinationPath) => {
+    attempts += 1;
+    await link(sourcePath, destinationPath);
+    if (attempts === 1) {
+      const changed = createWave(new Int16Array(8_000));
+      changed[changed.byteLength - 1] = 0xfe;
+      await writeFile(sourcePath, changed);
+    }
+  });
+  const inputPath = join(root, "input.wav");
+  const original = createWave(new Int16Array(8_000));
+  await writeFile(inputPath, original);
+  const meeting = join(root, "meetings", MEETING_ID);
+
+  const failed = await store.openInput(inputPath);
+  await expect(failed.persist(MEETING_ID)).rejects.toMatchObject({ code: "INVALID_PATH" });
+  expect(attempts).toBe(1);
+  expect(await readdir(meeting)).toEqual([]);
+  expect(await readdir(join(root, "work", MEETING_ID))).toEqual([]);
+
+  // 用户恢复文件后重跑：重新预检，链接路径再次生效
+  await writeFile(inputPath, original);
+  const retried = await store.openInput(inputPath);
+  const managed = await retried.persist(MEETING_ID);
+  await retried.close();
+  expect(managed.sourceSha256).toBe(sha256(original));
+  expect(attempts).toBe(2);
+  expect(await readdir(meeting)).toEqual(["source.wav"]);
+  expect((await stat(managed.sourcePath, { bigint: true })).ino)
+    .toBe((await stat(inputPath, { bigint: true })).ino);
+  await expect(lstat(join(root, "work", MEETING_ID, "source.tmp")))
+    .rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("成功导入不改动、不移动也不删除用户源文件", async () => {
+  for (const [index, linkFails] of [[0, false], [1, true]] as const) {
+    const { root, store } = await createStore(10n * 1024n * 1024n * 1024n, async (sourcePath, destinationPath) => {
+      if (linkFails) throw Object.assign(new Error("EXDEV"), { code: "EXDEV" });
+      await link(sourcePath, destinationPath);
+    });
+    const directory = join(root, `folder ${index}`);
+    await mkdir(directory);
+    const inputPath = join(directory, "原始 录音.wav");
+    const wave = createWave(new Int16Array(8_000));
+    await writeFile(inputPath, wave);
+    const before = await stat(inputPath, { bigint: true });
+    const input = await store.openInput(inputPath);
+
+    const managed = await input.persist(MEETING_ID);
+    await input.close();
+
+    const after = await lstat(inputPath, { bigint: true });
+    expect(after.isFile()).toBe(true);
+    expect({ dev: after.dev, ino: after.ino, mode: after.mode, mtimeNs: after.mtimeNs })
+      .toEqual({ dev: before.dev, ino: before.ino, mode: before.mode, mtimeNs: before.mtimeNs });
+    expect(await readFile(inputPath)).toEqual(wave);
+    expect((await stat(managed.sourcePath, { bigint: true })).size).toBe(BigInt(wave.byteLength));
+  }
 });

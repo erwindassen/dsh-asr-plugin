@@ -11,6 +11,8 @@ export interface ManagedPaths {
   readonly audioTemporaryPath: string;
   readonly meetingDirectory: string;
   readonly sourcePath: string;
+  /** Hard-link destination before it is renamed onto `sourcePath`. */
+  readonly sourceStagingPath: string;
   readonly sourceTemporaryPath: string;
   readonly workDirectory: string;
 }
@@ -41,6 +43,7 @@ export function managedPaths(
     meetingDirectory,
     workDirectory,
     sourcePath: join(meetingDirectory, `source.${format}`),
+    sourceStagingPath: join(meetingDirectory, `source.tmp.${format}`),
     sourceTemporaryPath: join(workDirectory, "source.tmp"),
   };
 }
