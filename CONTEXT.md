@@ -5,6 +5,10 @@
 - **Meeting reference**: an explicit stable meeting ID in one DSH message. It does
   not bind a session to a meeting or copy meeting facts.
 - **Meeting audio**: original or normalized managed audio belonging to a meeting.
+  An imported meeting's original audio is a hard link to the user's file when the
+  volume allows one; the link is a second name, never a claim on the file.
+- **Panel import**: a user choosing an existing audio file in the panel instead of
+  recording one. It starts the same transcription run as a recorded meeting.
 - **Recording track**: microphone or system-audio input on a shared meeting timeline;
   a track is neither a speaker nor an output channel.
 - **Meeting speaker**: a voice identity distinguished within one meeting. It does

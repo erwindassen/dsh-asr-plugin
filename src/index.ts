@@ -2,7 +2,7 @@ import { ModelDownloadController } from "./assets/model-download-controller.js";
 import { readModelSettings } from "./assets/model-settings.js";
 import { chmod, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -385,7 +385,17 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
     });
     // The panel's import action picks one audio file in the native dialog; the
     // path never crosses RPC, only the ids of the run it started.
-    const chooseAudioFile = createMacFilePicker({ subprocess: context.subprocess });
+    // The dialog opens where the user last chose audio, so a second import does
+    // not walk back to `/` every time.
+    const pickAudioFile = createMacFilePicker({ subprocess: context.subprocess });
+    let lastImportedDirectory = paths.dataRoot;
+    const chooseAudioFile = (signal?: AbortSignal) => pickAudioFile({
+      defaultDirectory: lastImportedDirectory,
+      ...(signal === undefined ? {} : { signal }),
+    }).then((path) => {
+      if (path !== null) lastImportedDirectory = dirname(path);
+      return path;
+    });
     // The stored-meeting panel reads the same live handles the RPC layer uses, so
     // a row never reports audio or a run that the application disagrees with.
     // Audio presence is measured from the managed store on every call: the

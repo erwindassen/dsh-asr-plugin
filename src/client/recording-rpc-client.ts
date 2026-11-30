@@ -19,6 +19,7 @@ import {
   type OkfIngestRpcPayload,
   type OkfIngestRpcValue,
   type RecordingEventRpc,
+  type RecordingImportRpcResult,
   type RecordingRpcControlPayload,
   type RecordingRpcPhase,
   type RecordingRpcSegment,
@@ -415,17 +416,6 @@ function audioDeletedValue(value: unknown, meetingId: string): StoredMeetingAudi
   exact(item, ["meeting_id", "freed_bytes"]);
   if (item.meeting_id !== meetingId) throw new Error("INVALID_RESPONSE");
   return { meeting_id: meetingId, freed_bytes: nonnegativeInteger(item.freed_bytes) };
-}
-
-/**
- * Mirrors `RecordingImportRpcResult` in the RPC contract; the contract copy is
- * merged separately and this local shape is checked against it there.
- */
-export interface RecordingImportRpcResult {
-  readonly outcome: "imported" | "cancelled";
-  readonly meetingId: string | null;
-  readonly jobId: string | null;
-  readonly status: "processing" | null;
 }
 
 function importResult(value: unknown): RecordingImportRpcResult {
