@@ -20,6 +20,11 @@ const groups: readonly [MeetingReferenceLocaleKey, readonly string[]][] = [
   ["panel.error.export", ["EXPORT_PATH_INVALID", "EXPORT_TARGET_EXISTS", "EXPORT_PERMISSION_DENIED", "EXPORT_WRITE_FAILED", "EXPORT_PICKER_FAILED", "TRANSCRIPT_NOT_COMMITTED", "TRANSCRIPT_EMPTY"]],
   ["panel.error.exportSpeaker", ["EXPORT_SPEAKER_UNKNOWN", "EXPORT_SPEAKER_INVALID"]],
   ["panel.error.exportSpeakerDuplicate", ["EXPORT_SPEAKER_DUPLICATE"]],
+  ["panel.error.importUnavailable", ["IMPORT_PICKER_UNAVAILABLE"]],
+  ["panel.error.import", [
+    "IMPORT_PICKER_FAILED", "IMPORT_PATH_INVALID", "IMPORT_FILE_MISSING", "IMPORT_FILE_UNREADABLE",
+    "IMPORT_FORMAT_UNSUPPORTED", "UNSUPPORTED_MEDIA", "UNSUPPORTED_CONTAINER",
+  ]],
 ];
 
 export function recordingErrorCopy(code: string, translate: (key: MeetingReferenceLocaleKey) => string): string {

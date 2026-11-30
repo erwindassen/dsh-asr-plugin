@@ -203,3 +203,55 @@ it("prepares models with a fixed empty request and validates the acknowledgement
   expect(connection.call).toHaveBeenCalled();
   await expect(new RecordingRpcClient(rpc({ path: "/other" })).prepareModels()).rejects.toThrow("INVALID_RESPONSE");
 });
+
+it("imports audio through a fixed empty request and validates the committed ids", async () => {
+  const connection = rpc({
+    outcome: "imported",
+    meetingId: "11111111-1111-4111-8111-111111111111",
+    jobId: "job-1",
+    status: "processing",
+  });
+  const client = new RecordingRpcClient(connection);
+
+  await expect(client.importAudio()).resolves.toEqual({
+    outcome: "imported",
+    meetingId: "11111111-1111-4111-8111-111111111111",
+    jobId: "job-1",
+    status: "processing",
+  });
+  // The picker lives in the main process: the renderer never names a path.
+  expect(connection.call).toHaveBeenCalledWith("/api", "dsh-asr-recording/meetings/import", {}, undefined);
+});
+
+it("treats a dismissed picker as an outcome rather than a failure", async () => {
+  const client = new RecordingRpcClient(rpc({
+    outcome: "cancelled", meetingId: null, jobId: null, status: null,
+  }));
+
+  await expect(client.importAudio()).resolves.toEqual({
+    outcome: "cancelled", meetingId: null, jobId: null, status: null,
+  });
+});
+
+it("maps an import failure to the engine error code the panel already shows", async () => {
+  const connection: ClientConnectionRpc = {
+    call: vi.fn(async () => ({
+      ok: false as const,
+      error: { code: "IMPORT_FORMAT_UNSUPPORTED", message: "IMPORT_FORMAT_UNSUPPORTED", details: {} },
+    })),
+  };
+
+  await expect(new RecordingRpcClient(connection).importAudio()).rejects.toThrow("IMPORT_FORMAT_UNSUPPORTED");
+});
+
+it("rejects an import result that claims ids without a committed import", async () => {
+  const partial = new RecordingRpcClient(rpc({
+    outcome: "cancelled", meetingId: "11111111-1111-4111-8111-111111111111", jobId: null, status: null,
+  }));
+  const uncommitted = new RecordingRpcClient(rpc({
+    outcome: "imported", meetingId: "11111111-1111-4111-8111-111111111111", jobId: "job-1", status: null,
+  }));
+
+  await expect(partial.importAudio()).rejects.toThrow("INVALID_RESPONSE");
+  await expect(uncommitted.importAudio()).rejects.toThrow("INVALID_RESPONSE");
+});

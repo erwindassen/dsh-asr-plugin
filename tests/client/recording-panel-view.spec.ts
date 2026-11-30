@@ -11,7 +11,9 @@ vi.mock("react", async importOriginal => ({
 }));
 
 vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
-  Button: () => null, Tooltip: () => null, StateDot: () => null,
+  Button: () => null,
+  // The tooltip only names its trigger, so it passes the trigger through.
+  Tooltip: ({ children }: { children?: ReactNode }) => children ?? null, StateDot: () => null,
   IconWarningOutlineRegular: () => null, IconRefreshOutlineRegular: () => null,
 }));
 const layoutState = vi.hoisted(() => ({ expanded: true }));
@@ -20,6 +22,7 @@ vi.mock("../../src/client/hosted-panel-layout.js", () => ({
     toggle: vi.fn(), reset: vi.fn() }),
 }));
 
+import { RecordingControls } from "../../src/client/RecordingPanelControls.js";
 import { RecordingPanelView } from "../../src/client/RecordingPanelView.js";
 import { en, zh } from "../../src/client/meeting-reference-locales.js";
 
@@ -182,9 +185,11 @@ function tooltipLabels(node: ReactNode, found: string[] = []): string[] {
   return found;
 }
 
-const storedProps = (transcript: unknown, exportTranscript = vi.fn(async () => undefined)) => ({
+const storedProps = (transcript: unknown, exportTranscript = vi.fn(async () => undefined),
+  importAudio?: () => Promise<void>) => ({
   ...deviceProps,
   exportTranscript,
+  ...(importAudio === undefined ? {} : { importAudio }),
   hasRecordingHistory: false,
   join: vi.fn(),
   pending: false,
@@ -212,4 +217,105 @@ it("offers the save dialog for a stored meeting even though no live view exists"
   // One label for saving, whatever the meeting: the copy no longer names a folder.
   expect(labels).toContain("panel.exportHint");
   expect(en["panel.exportHint"]).toBe("Save transcript markdown");
+});
+
+/** The primitives that render controls, collected as the row renders them. */
+const PRIMITIVES = new Set<string>(["Button", "Tooltip", "StateDot"]);
+
+/**
+ * Walks the rendered row. Component elements are rendered (the test doubles
+ * stand in for React) and primitives are collected with the props they were
+ * given; `tooltips` records what the tooltips named their triggers.
+ */
+function walk(node: ReactNode, seen: { tooltips: string[]; labels: unknown[] }): Array<Record<string, unknown>> {
+  if (Array.isArray(node)) return node.flatMap(child => walk(child, seen));
+  if (!isValidElement(node)) return [];
+  const props = node.props as { children?: ReactNode; label?: unknown; "aria-label"?: unknown };
+  if (typeof node.type !== "function") {
+    if (typeof props["aria-label"] === "string") seen.labels.push(props["aria-label"]);
+    return [props as Record<string, unknown>, ...walk(props.children, seen)];
+  }
+  const name = (node.type as { name?: string }).name ?? "";
+  if (name === "Tooltip" && typeof props.label === "string") seen.tooltips.push(props.label);
+  const rendered = (node.type as (input: unknown) => ReactNode)(node.props);
+  const own = PRIMITIVES.has(name) ? [props as Record<string, unknown>] : [];
+  return [...own, ...walk(rendered, seen)];
+}
+
+/**
+ * Renders the row once and returns, in DOM order, the accessible labels and the
+ * elements carrying one, so order and attributes come from the same traversal.
+ */
+function renderRow(props: Record<string, unknown>) {
+  const tooltips: string[] = [];
+  const elements = walk((RecordingControls as unknown as (input: unknown) => ReactNode)(props),
+    { tooltips, labels: [] });
+  const labelled = elements.filter(element => typeof element["aria-label"] === "string");
+  return { tooltips, labels: labelled.map(element => element["aria-label"]) as string[], labelled, elements };
+}
+
+function importButton(props: Record<string, unknown>, label: string): Record<string, unknown> | undefined {
+  return renderRow(props).elements.find(element => element["aria-label"] === label);
+}
+
+it("puts the import control first in the transport row, before the main control", () => {
+  const props = storedProps(null);
+  // Accessible labels only, in render order.
+  const { labels } = renderRow(props as never);
+  // First in the row, ahead of the start/stop control, and it keeps that place
+  // because the row is a fragment rather than a reordered list.
+  expect(labels.indexOf("panel.import")).toBe(0);
+  expect(labels.indexOf("panel.start")).toBe(1);
+  expect(labels.filter(label => label === "panel.import")).toHaveLength(1);
+  expect(RecordingPanelView(props as never)).toBeTruthy();
+});
+
+it("runs exactly one import per press", async () => {
+  const importAudio = vi.fn(async () => undefined);
+  // Labels come from the raw key here, so the accessible name is the key.
+  const button = importButton(storedProps(null, undefined, importAudio) as never, "panel.import");
+  expect(button?.disabled).toBe(false);
+  (button!.onClick as () => void)();
+  await Promise.resolve();
+  expect(importAudio).toHaveBeenCalledTimes(1);
+});
+
+it("does not queue a second import while one is in flight", () => {
+  // The pending flag is the panel's, so a press that arrives before the state
+  // has travelled back is the case the local guard exists for.
+  const importAudio = vi.fn(() => new Promise<void>(() => {}));
+  const button = importButton(storedProps(null, undefined, importAudio) as never, "panel.import");
+  (button!.onClick as () => void)();
+  (button!.onClick as () => void)();
+  expect(importAudio).toHaveBeenCalledTimes(1);
+});
+
+it("blocks importing while a run is active and says why", () => {
+  const recording = {
+    ...storedProps(null),
+    view: { draftRevision: 0, draftStale: false, errorCode: null, finalizationMs: null, jobId: "job",
+      pausedMs: 0, latestAudioAtMs: null, latestDraftAtMs: null, meetingId: "meeting",
+      mic: { state: "on", requested: true, errorCode: null },
+      system: { state: "off", requested: false, errorCode: null }, phase: "recording" as const,
+      recordingEndedAtMs: null, recordingElapsedMs: 1_000, recordingStartedAtMs: 0,
+      durationMs: null, resultStatus: null, transcriptVersion: null },
+  };
+  const importAudio = vi.fn(async () => undefined);
+  const button = importButton({ ...recording, importAudio } as never, "panel.import");
+
+  expect(button?.disabled).toBe(true);
+  // The attribute alone does not prove a no-op: a synthetic click must not run.
+  expect(button?.["aria-disabled"]).toBe(true);
+  (button?.onClick as (() => void) | undefined)?.();
+  expect(importAudio).not.toHaveBeenCalled();
+  expect(renderRow({ ...recording } as never).tooltips).toContain("panel.import · panel.importDisabled.recording");
+  // Both languages carry the reason, so the tooltip is never a bare key.
+  expect(zh["panel.importDisabled.recording"]).not.toBe(en["panel.importDisabled.recording"]);
+});
+
+it("shows import progress while the call is in flight", () => {
+  const button = importButton({ ...storedProps(null), importPending: true } as never, "panel.importBusy");
+  expect(button?.["aria-busy"]).toBe(true);
+  expect(button?.disabled).toBe(true);
+  expect(zh["panel.importBusy"]).not.toBe(en["panel.importBusy"]);
 });
