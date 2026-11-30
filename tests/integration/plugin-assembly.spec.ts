@@ -163,9 +163,19 @@ describe("DSH 插件基础装配", () => {
     expect(() => plugin.Config({ data_dir: "/isolated", ui_font_family: "x\\y" })).toThrow();
     expect(() => plugin.Config({ data_dir: "/isolated", ui_font_family: "x".repeat(121) })).toThrow();
   });
+  it("keeps both appearance fields editable from the settings page", () => {
+    // The Host refuses a settings write to a field that is not volatile
+    // ("Config field ... is not volatile"), so this is a contract, not a taste.
+    const resolved = plugin.Config({ data_dir: "/isolated" });
+    for (const field of ["ui_font_family", "ui_font_scale"]) {
+      expect(typeof (resolved as Record<string, { get?: unknown }>)[field]?.get, field).toBe("function");
+    }
+  });
   it("bounds the text size multiplier to the range the panel can render", () => {
-    expect(plugin.Config({ data_dir: "/isolated" }).ui_font_scale).toBe(1);
-    expect(plugin.Config({ data_dir: "/isolated", ui_font_scale: 1.4 }).ui_font_scale).toBe(1.4);
+    // Volatile, so the settings page may change it without a restart; the value
+    // is read through `.get()` like every other field the panel refreshes.
+    expect(plugin.Config({ data_dir: "/isolated" }).ui_font_scale.get()).toBe(1);
+    expect(plugin.Config({ data_dir: "/isolated", ui_font_scale: 1.4 }).ui_font_scale.get()).toBe(1.4);
     expect(() => plugin.Config({ data_dir: "/isolated", ui_font_scale: 0.5 })).toThrow();
     expect(() => plugin.Config({ data_dir: "/isolated", ui_font_scale: 2 })).toThrow();
   });

@@ -109,7 +109,10 @@ export const Config = z.object({
     .description("Microphone device UID; empty follows the macOS default input"),
   ui_font_family: FontFamily.volatile()
     .description("Font family for the recording panel and the plugin settings page"),
-  ui_font_scale: z.number().min(0.75).max(1.75).step(0.05).default(1)
+  // Volatile like every setting the panel can change at run time: only volatile
+  // fields are editable from the settings page, and this one has no reason to
+  // wait for a restart.
+  ui_font_scale: z.number().min(0.75).max(1.75).step(0.05).default(1).volatile()
     .description("Text size multiplier for the recording panel and the plugin settings page"),
   system_device_uid: z.string().default("").volatile()
     .description("System-audio device UID; empty follows the macOS default output"),
