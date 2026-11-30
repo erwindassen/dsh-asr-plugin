@@ -27,10 +27,10 @@ import {
   normalizeSpeakerName,
   type SpeakerNameMap,
 } from "../transcripts/speaker-attribution.js";
-import { RecordingPanelView } from "./RecordingPanelView.js";
-import { isRecordingActive } from "./recording-view-state.js";
+import { RecordingPanelView, type AudioActions } from "./RecordingPanelView.js";
+import { useStoredMeetings, type StoredMeetings } from "./use-stored-meetings.js";
 import { RecordingRpcClient } from "./recording-rpc-client.js";
-import { useMeetingIngestion, useStoredMeetings } from "./use-stored-meetings.js";
+import { readUiAppearance } from "./appearance.js";
 
 const POLL_MS = 2_000;
 const SPEAKER_SAVE_DELAY_MS = 400;
@@ -66,9 +66,15 @@ interface RecordingPanelProps {
   readonly rpc: ClientConnectionRpc;
   readonly settings?: ConfigForm<Record<string, unknown>>;
   readonly translate: Translate;
+  /**
+   * Receives the panel's latest snapshot. The host uses it to open DSH's right
+   * column when a recording starts; it never changes what the panel renders.
+   */
+  readonly onSnapshot?: (view: RecordingRpcView | null) => void;
 }
 
-function useRecordingSnapshot(client: RecordingRpcClient, references: RecordingReferenceActions) {
+function useRecordingSnapshot(client: RecordingRpcClient, references: RecordingReferenceActions,
+  onSnapshot?: (view: RecordingRpcView | null) => void) {
   const mounted = useRef(true);
   const [view, setView] = useState<RecordingRpcView | null>(null);
   const [hasRecordingHistory, setHasRecordingHistory] = useState(false);
@@ -85,7 +91,8 @@ function useRecordingSnapshot(client: RecordingRpcClient, references: RecordingR
     setPreview(state.preview);
     setHasRecordingHistory(state.hasRecordingHistory);
     references.observeRecording(state.recording);
-  }, [client, references]);
+    onSnapshot?.(state.recording);
+  }, [client, onSnapshot, references]);
 
   useEffect(() => {
     mounted.current = true;
@@ -104,6 +111,27 @@ function useRecordingSnapshot(client: RecordingRpcClient, references: RecordingR
     };
   }, [refresh]);
   return { error: error ?? readError, hasRecordingHistory, mounted, preview, refresh, setError, setView, view };
+}
+
+/**
+ * Delete-audio needs two presses. The first only changes the label; the second
+ * runs. A new meeting resets it, so a confirmation never carries across rows.
+ */
+function useAudioActions(
+  stored: Pick<StoredMeetings, "deleteAudio">,
+  confirmingDelete: boolean,
+  setConfirmingDelete: (value: boolean) => void,
+  translate: Translate,
+): AudioActions {
+  return {
+    confirmingDelete,
+    deleteLabel: translate(confirmingDelete ? "panel.audioDeleteConfirm" : "panel.audioDelete"),
+    requestDelete: () => {
+      if (!confirmingDelete) { setConfirmingDelete(true); return; }
+      setConfirmingDelete(false);
+      void stored.deleteAudio();
+    },
+  };
 }
 
 function useRecordingControl(options: {
@@ -342,8 +370,9 @@ interface TranscriptExportOptions {
   readonly setPending: (value: RecordingPendingAction) => void;
   readonly settings: ConfigForm<Record<string, unknown>> | undefined;
   readonly speakerNames: SpeakerNameMap;
+  /** The meeting whose transcript is on screen: the stored one, else the live one. */
+  readonly meetingId: string | null;
   readonly translate: Translate;
-  readonly view: RecordingRpcView | null;
 }
 
 /**
@@ -353,20 +382,22 @@ interface TranscriptExportOptions {
  * and an untouched map leaves the payload exactly as before.
  */
 export function useTranscriptExport(options: TranscriptExportOptions) {
-  return useCallback(async (choose: boolean) => {
-    const view = options.view;
-    if (view === null) return;
+  // Saving always opens the dialog and asks for one file, so there is no
+  // "default folder" and no modifier: the host always shows the picker.
+  return useCallback(async () => {
+    const meetingId = options.meetingId;
+    if (meetingId === null) return;
     const speakerNames = assignedSpeakerNames(options.labels, options.speakerNames);
     options.setPending("export");
     options.setError(null);
     options.setNotice(null);
     try {
       const result = await options.client.exportTranscript({
-        destination: choose ? "choose" : "default",
+        destination: "choose",
         format: "md",
         include_speakers: true,
         include_timestamps: true,
-        meeting_id: view.meetingId,
+        meeting_id: meetingId,
         ...(Object.keys(speakerNames).length === 0 ? {} : { speaker_names: speakerNames }),
       });
       if (!options.mounted.current) return;
@@ -382,10 +413,10 @@ export function useTranscriptExport(options: TranscriptExportOptions) {
 }
 
 export function RecordingPanel(props: RecordingPanelProps) {
-  const { currentSessionId, locale, references, rpc, settings, translate } = props;
+  const { currentSessionId, locale, onSnapshot, references, rpc, settings, translate } = props;
   useSyncExternalStore(listener => locale.subscribe(listener), () => locale.getSnapshot());
   const client = useMemo(() => new RecordingRpcClient(rpc), [rpc]);
-  const snapshot = useRecordingSnapshot(client, references);
+  const snapshot = useRecordingSnapshot(client, references, onSnapshot);
   const prepare = useCallback((signal: AbortSignal) => client.prepareModels(signal), [client]);
   const [pendingAction, setPending] = useState<RecordingPendingAction>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
@@ -426,41 +457,33 @@ export function RecordingPanel(props: RecordingPanelProps) {
     mic: typeof configValues.mic_device_uid === "string" ? configValues.mic_device_uid : "",
     system: typeof configValues.system_device_uid === "string" ? configValues.system_device_uid : "",
   }), [configValues]);
-  const storedMeetings = useStoredMeetings({
-    active: isRecordingActive(snapshot.view), client, mounted: snapshot.mounted,
-  });
-  // Ingest what the panel is showing: the meeting picked from the list, or the
-  // panel's own meeting once its transcript is committed.
-  const committed = snapshot.view?.transcriptVersion === null || snapshot.view?.transcriptVersion === undefined
-    ? null
-    : snapshot.view.meetingId;
-  const ingestion = useMeetingIngestion({
-    client, meetingId: storedMeetings.selected?.meeting_id ?? committed,
-    mounted: snapshot.mounted, onIngested: storedMeetings.reload,
-  });
-  const preview = storedMeetings.selected === null ? snapshot.preview : (storedMeetings.transcript?.segments ?? []);
-  const stored = storedMeetings.selected === null ? null : {
-    failed: storedMeetings.transcriptError !== null,
-    version: storedMeetings.transcript?.transcript_version ?? null,
-  };
-  const labels = useMemo(() => speakerLabels(preview), [preview]);
+  const labels = useMemo(() => speakerLabels(snapshot.preview), [snapshot.preview]);
   const attribution = useSpeakerAttribution({
-    client, labels, mounted: snapshot.mounted,
-    meetingId: storedMeetings.selected?.meeting_id ?? snapshot.view?.meetingId ?? null,
+    client, labels, meetingId: snapshot.view?.meetingId ?? null, mounted: snapshot.mounted,
+  });
+  const failure = snapshot.error ?? trackError(snapshot.view);
+  // The list follows the host's invalidation events; the container's own poll
+  // only settles the live view, so every render is a cheap read, not a re-read
+  // of every transcript. These hooks stay here rather than in the view so the
+  // view stays a function of its props.
+  const stored = useStoredMeetings({
+    client, mounted: snapshot.mounted, active: true,
+    recordingPhase: snapshot.view?.phase ?? null, translate,
   });
   const exportTranscript = useTranscriptExport({
     client, labels, mounted: snapshot.mounted, setError: snapshot.setError, setNotice: setExportNotice,
-    setPending, settings, translate, view: snapshot.view,
-    // Attribution belongs to the transcript on screen; while a stored meeting is
-    // displayed the export still targets the live one, so its names stay unused.
-    speakerNames: storedMeetings.selected === null ? attribution.names : {},
+    setPending, settings, speakerNames: attribution.names, translate,
+    // The transcript on screen: a selected stored meeting, else the live one.
+    meetingId: stored.transcript?.meeting_id ?? snapshot.view?.meetingId ?? null,
   });
-  const failure = snapshot.error ?? trackError(snapshot.view);
-  return <RecordingPanelView devices={devices} exportNotice={exportNotice} exportTranscript={exportTranscript}
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  useEffect(() => { setConfirmingDelete(false); }, [stored.transcript?.meeting_id]);
+  const audioActions = useAudioActions(stored, confirmingDelete, setConfirmingDelete, translate);
+  const appearance = useMemo(() => readUiAppearance(settingsSnapshot?.value), [settingsSnapshot?.value]);
+  return <RecordingPanelView appearance={appearance} audioActions={audioActions} stored={stored} devices={devices} exportNotice={exportNotice} exportTranscript={exportTranscript}
     refreshDevices={refreshDevices} selectDevice={selectDevice} selectedDevices={selectedDevices}
     failure={failure} join={join} pending={pendingAction !== null} pendingAction={pendingAction}
     attribution={attribution} hasRecordingHistory={snapshot.hasRecordingHistory} prepare={prepare}
-    preview={preview} run={run} settings={settings} settingsRevision={settingsSnapshot?.revision}
-    translate={translate} view={snapshot.view} ingestion={ingestion} stored={stored}
-    storedMeetings={storedMeetings} />;
+    preview={snapshot.preview} run={run} settings={settings} settingsRevision={settingsSnapshot?.revision}
+    translate={translate} view={snapshot.view} />;
 }

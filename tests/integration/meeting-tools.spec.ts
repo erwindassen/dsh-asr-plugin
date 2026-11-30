@@ -68,6 +68,7 @@ function destructiveApplication(
         meetingId: "recording-1",
         jobId: "meeting-10",
         phase: "recording",
+        pausedMs: 0,
         mic: { requested: true, state: "on", errorCode: null },
         system: { requested: true, state: "on", errorCode: null },
         draftRevision: 2,

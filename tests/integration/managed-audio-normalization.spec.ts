@@ -255,7 +255,7 @@ it("afconvert 成功但输出非法时映射为引擎失败", async () => {
   });
 });
 
-it("规范化输出超过四小时即拒绝且不替换旧 audio.wav", async () => {
+it("规范化输出超出单次读取窗口即拒绝且不替换旧 audio.wav", async () => {
   const process = fakeSubprocess({
     run: async (spec) => writeSparseWave(outputPath(spec), MAX_AUDIO_FRAMES + 1),
   });

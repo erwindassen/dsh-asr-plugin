@@ -85,7 +85,7 @@ const NULLABLE_INTEGER_SCHEMA = {
 } as const;
 const PHASE_SCHEMA = {
   type: "string",
-  enum: ["starting", "recording", "finalizing", "completed", "empty", "partial", "failed", "cancelled"],
+  enum: ["starting", "recording", "paused", "finalizing", "completed", "empty", "partial", "failed", "cancelled"],
 } as const;
 
 const STARTED_SCHEMA = {
@@ -757,7 +757,7 @@ function recordingControlTool(application: MeetingToolApplication): ToolDefiniti
     parameters: {
       action: {
         type: "string",
-        enum: ["start", "stop", "mic_on", "mic_off", "system_on", "system_off"],
+        enum: ["start", "pause", "resume", "stop", "mic_on", "mic_off", "system_on", "system_off"],
         required: true,
       },
       meeting_id: { type: "string" },

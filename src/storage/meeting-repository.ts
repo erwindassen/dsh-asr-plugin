@@ -15,7 +15,6 @@ import {
   searchMeetings as queryMeetings,
 } from "./meeting-query.js";
 import { parseMeetingRow } from "./row-mappers.js";
-import { listStoredMeetings as queryStoredMeetings } from "./stored-meeting-query.js";
 import {
   beginRecordingFinalization as beginRecordingFinalizationState,
   createRecording as createRecordingState,
@@ -45,6 +44,7 @@ import type {
   MeetingPage,
   MeetingRecord,
   MeetingStatus,
+  RecordAudioDeletionInput,
   RecordDeletionFailureInput,
   RecordManagedSourceInput,
   RecordManagedSourceResult,
@@ -61,6 +61,7 @@ import {
   validateCompleteDeletion,
   validateCreateImport,
   validateFinishRun,
+  validateRecordAudioDeletion,
   validateRecordDeletionFailure,
   validateRecordManagedSource,
   validateTranscriptCandidate,
@@ -82,7 +83,6 @@ export interface MeetingRepository {
   getCommittedTranscriptSnapshot(meetingId: string): CommittedTranscriptSnapshot;
   getMeetingPage(input: GetMeetingPageInput): MeetingPage;
   listMeetingReferenceRecords(input: ListMeetingReferenceRecordsInput): readonly MeetingRecord[];
-  listStoredMeetings(limit: number): readonly MeetingRecord[];
   listDeletingMeetings(): readonly MeetingRecord[];
   listRecordingsNeedingRecovery(): readonly MeetingRecord[];
   recordDeletionFailure(input: RecordDeletionFailureInput): MeetingRecord;
@@ -90,6 +90,8 @@ export interface MeetingRepository {
   recordRecoveredRecordingSource(input: RecordRecoveredRecordingSourceInput): MeetingRecord;
   recordRecordingRecoveryFailure(input: RecordRecordingRecoveryFailureInput): MeetingRecord;
   recordRecordingStarted(input: RecordRecordingStartedInput): MeetingRecord;
+  recordAudioDeletion(input: RecordAudioDeletionInput): MeetingRecord;
+  listAudioRemovalCandidates(limit: number): readonly MeetingRecord[];
   reconcileOrphanedRuns(nowMs: number): number;
   searchMeetings(input: SearchMeetingsInput): SearchMeetingsPage;
 }
@@ -323,10 +325,6 @@ class SqliteMeetingRepository implements MeetingRepository {
     return queryMeetingReferenceRecords(this.database, input);
   }
 
-  listStoredMeetings(limit: number): readonly MeetingRecord[] {
-    return queryStoredMeetings(this.database, limit);
-  }
-
   listDeletingMeetings(): readonly MeetingRecord[] {
     return inReadOperation(() => this.database.prepare(`
       SELECT * FROM meetings WHERE status = 'deleting'
@@ -336,6 +334,40 @@ class SqliteMeetingRepository implements MeetingRepository {
 
   listRecordingsNeedingRecovery(): readonly MeetingRecord[] {
     return listRecordingsNeedingRecoveryState(this.database);
+  }
+
+  recordAudioDeletion(input: RecordAudioDeletionInput): MeetingRecord {
+    validateRecordAudioDeletion(input);
+    return inWriteTransaction(this.database, () => {
+      const current = this.getRequiredMeeting(input.meetingId);
+      if (current.audioDeletedAtMs !== null) return current;
+      if (["recording", "processing", "deleting"].includes(current.status)) {
+        throw new MeetingRepositoryError(
+          "INVALID_MEETING_STATE",
+          "Active meeting cannot lose its audio",
+        );
+      }
+      const update = this.database.prepare(`
+        UPDATE meetings SET audio_deleted_at_ms = ?, updated_at_ms = max(updated_at_ms, ?)
+        WHERE meeting_id = ? AND audio_deleted_at_ms IS NULL
+      `).run(input.nowMs, input.nowMs, input.meetingId);
+      if (update.changes !== 1) {
+        throw new MeetingRepositoryError("RUN_STATE_CONFLICT", "Audio removal was not recorded");
+      }
+      return this.getRequiredMeeting(input.meetingId);
+    });
+  }
+
+  listAudioRemovalCandidates(limit: number): readonly MeetingRecord[] {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+      throw new MeetingRepositoryError("INVALID_INPUT", "Audio removal limit is invalid");
+    }
+    return inReadOperation(() => this.database.prepare(`
+      SELECT * FROM meetings
+      WHERE status NOT IN ('recording', 'processing', 'deleting')
+        AND audio_deleted_at_ms IS NULL
+      ORDER BY updated_at_ms DESC, meeting_id DESC LIMIT ?
+    `).all(limit).map(parseMeetingRow));
   }
 
   recordDeletionFailure(input: RecordDeletionFailureInput): MeetingRecord {
@@ -414,6 +446,7 @@ class SqliteMeetingRepository implements MeetingRepository {
       UPDATE meetings SET
         status = ?, committed_status = ?, transcript_version = ?, result_reason = ?,
         engine_fingerprint = ?, duration_ms = ?, transcript_identity = run_identity,
+        recording_ended_at_ms = COALESCE(recording_ended_at_ms, ?),
         source_size_bytes = COALESCE(source_size_bytes, ?),
         source_sha256 = COALESCE(source_sha256, ?),
         active_run_id = NULL, run_kind = NULL,
@@ -428,6 +461,7 @@ class SqliteMeetingRepository implements MeetingRepository {
       input.resultReason,
       input.engineFingerprint,
       input.durationMs,
+      input.recordingEndedAtMs ?? null,
       input.sourceSizeBytes ?? null,
       input.sourceSha256 ?? null,
       input.nowMs,

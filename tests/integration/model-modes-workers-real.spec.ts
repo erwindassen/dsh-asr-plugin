@@ -21,7 +21,7 @@ function client(kind: WorkerKind, assets: ResolvedRuntimeAssets) {
     spawner: createNodeWorkerSpawner(),
     launch: { ...launch, argv: [launch.argv[0]!, resolve(`dist/worker/${kind}-entry.js`),
       ...launch.argv.slice(2)] },
-    readyTimeoutMs: 180_000, runDeadlineMs: 600_000, terminationTimeoutMs: 15_000 });
+    readyTimeoutMs: 180_000, runStallTimeoutMs: 600_000, terminationTimeoutMs: 15_000 });
 }
 
 async function asr(assets: ResolvedRuntimeAssets, durationMs: number) {

@@ -72,7 +72,7 @@ RHCommandDisposition RHParseCommandData(
   NSNumber *identifier = value[@"command_id"];
   NSString *action = value[@"action"];
   NSSet *actions = [NSSet setWithArray:@[
-    @"mic_on", @"mic_off", @"system_on", @"system_off", @"stop"
+    @"mic_on", @"mic_off", @"system_on", @"system_off", @"pause", @"resume", @"stop"
   ]];
   if (!RHIsJSONInteger(identifier, 1, RHJSONSafeIntegerMaximum) ||
       ![actions containsObject:action]) {

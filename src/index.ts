@@ -1,8 +1,10 @@
 import { ModelDownloadController } from "./assets/model-download-controller.js";
 import { readModelSettings } from "./assets/model-settings.js";
 import { chmod, mkdir } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { DatabaseSync } from "node:sqlite";
 
 import type { Context } from "@deepseek-ai/cordis";
 import { dshHomePath, expandHomePath } from "@deepseek-ai/dsh-home-paths";
@@ -12,6 +14,8 @@ import {
   MeetingApplication,
   type StartupReconciliationResult,
 } from "./application/meeting-application.js";
+import { createStoredMeetingPanel } from "./application/stored-meeting-panel.js";
+import { createStoredMeetingSync } from "./application/stored-meeting-sync.js";
 import type { AsrEngine } from "./assets/processing-identity.js";
 import { resolveConfiguredRuntimeAssets, resolveRuntimeAssets } from "./assets/runtime-assets.js";
 import type { ResolvedRuntimeAssets } from "./assets/runtime-assets.js";
@@ -23,27 +27,26 @@ import { createProductRecordingFactories } from "./recording/product-factories.j
 import { RecordingModelWorker } from "./recording/model-worker.js";
 import { registerRecordingHostRpc } from "./recording/host-rpc.js";
 import { createMacDirectoryPicker } from "./transcripts/directory-picker.js";
+import { createMacSaveFilePicker } from "./transcripts/save-file-picker.js";
 import { createTranscriptExportControl } from "./transcripts/transcript-export-control.js";
 import { installOkfHost, type OkfHost } from "./host/okf-host.js";
-import { createStoredMeetingPanel } from "./application/stored-meeting-panel.js";
-import { createStoredMeetingSync } from "./application/stored-meeting-sync.js";
-import { panelIngestion } from "./okf/panel-ingestion.js";
+import type { OkfSettings } from "./okf/ingestion-service.js";
 import { admittingThrough, recordingHttpConnection, type RecordingWebServer } from "./recording/http-connection.js";
 import { acquireDataRootLease } from "./storage/data-root-lease.js";
+import { openMeetingDatabase } from "./storage/database.js";
 import { openManagedAudioStore } from "./storage/managed-audio-store.js";
 import {
   openMeetingRepository,
   type MeetingRepository,
 } from "./storage/meeting-repository.js";
 import { registerMeetingTools } from "./tools/meeting-tools.js";
-import { registerOkfTools } from "./tools/okf-tools.js";
 import { createDshWorkerSpawner } from "./worker/dsh-spawner.js";
 import { createPackagedWorkerLaunch } from "./worker/launch.js";
 import {
   WORKER_READY_TIMEOUT_MS,
   WORKER_TERMINATION_GRACE_MS,
+  WORKER_RUN_STALL_TIMEOUT_MS,
   WORKER_TERMINATION_TIMEOUT_MS,
-  workerRunDeadlineMs,
 } from "./worker/timeouts.js";
 import type { WorkerKind, WorkerRunMessage } from "./worker/types.js";
 import { WorkerClient, type WorkerRunOptions } from "./worker/worker-client.js";
@@ -53,6 +56,24 @@ export const name = "dsh-asr";
 export const inject = ["tools", "jobs", "subprocess"];
 
 const DEFAULT_DATA_DIRECTORY = dshHomePath("dsh-asr-plugin");
+/**
+ * Bundle root inside the plugin data directory. The bundle is a normal OKF
+ * directory that survives plugin updates; pointing `okf_directory` elsewhere
+ * still works, and clearing it is the way to switch ingestion off.
+ */
+const DEFAULT_OKF_DIRECTORY = join(DEFAULT_DATA_DIRECTORY, "okf");
+/**
+ * Characters a font family may not contain. These would end the CSS declaration
+ * it is interpolated into or open a new rule, so they are refused at parse time.
+ * The guard is duplicated in src/client/appearance.ts, because the client
+ * bundle cannot import host code; tests assert both reject the same set.
+ */
+const FONT_FAMILY_SAFE = /^[^;&{}<>"'|\u005C]*$/u;
+
+/** A font family the panel may use. */
+const FontFamily = z.string().default("").max(120)
+  .description("Font family for the plugin's own text; empty keeps DSH's typography")
+  .pattern(FONT_FAMILY_SAFE);
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const MANIFEST_PATH = fileURLToPath(new URL("./assets/manifest.json", import.meta.url));
 
@@ -63,11 +84,12 @@ export interface Config {
   readonly hf_download_route?: "default" | "direct" | "proxy";
   readonly hf_proxy_url?: string;
   readonly hf_proxy_kind?: "mirror" | "http";
-  readonly transcript_directory?: string;
   readonly okf_directory?: string;
   readonly okf_ingest?: boolean;
   readonly mic_device_uid?: string;
   readonly system_device_uid?: string;
+  readonly ui_font_family?: string;
+  readonly ui_font_scale?: number;
 }
 
 export const Config = z.object({
@@ -79,14 +101,19 @@ export const Config = z.object({
   hf_proxy_url: z.string().default("").volatile(),
   hf_proxy_kind: z.union(["mirror", "http"]).volatile(),
   data_dir: z.string().default(DEFAULT_DATA_DIRECTORY),
-  transcript_directory: z.string().default("").volatile()
-    .description("Default folder for exported transcripts; empty asks on export"),
-  okf_directory: z.string().default("").volatile()
-    .description("Folder holding the Open knowledge base bundle; empty disables ingestion"),
+  okf_directory: z.string().default(DEFAULT_OKF_DIRECTORY).volatile()
+    .description("Open knowledge base bundle; defaults inside the plugin data directory"),
   okf_ingest: z.boolean().default(true).volatile()
-    .description("Legacy setting; ingestion now starts from the recording panel or /asr-ingest"),
+    .description("Summarise each committed transcript into the Open knowledge base automatically"),
   mic_device_uid: z.string().default("").volatile()
     .description("Microphone device UID; empty follows the macOS default input"),
+  ui_font_family: FontFamily.volatile()
+    .description("Font family for the recording panel and the plugin settings page"),
+  // Volatile like every setting the panel can change at run time: only volatile
+  // fields are editable from the settings page, and this one has no reason to
+  // wait for a restart.
+  ui_font_scale: z.number().min(0.75).max(1.75).step(0.05).default(1).volatile()
+    .description("Text size multiplier for the recording panel and the plugin settings page"),
   system_device_uid: z.string().default("").volatile()
     .description("System-audio device UID; empty follows the macOS default output"),
 });
@@ -128,6 +155,8 @@ interface HostLifetime {
   application: MeetingApplication | undefined;
   readonly lease: AsyncDisposable;
   repository: MeetingRepository | undefined;
+  /** Read-only connection the stored-meeting panel queries through. */
+  storedDatabase: DatabaseSync | undefined;
 }
 
 async function disposeHost(lifetime: HostLifetime): Promise<void> {
@@ -138,7 +167,10 @@ async function disposeHost(lifetime: HostLifetime): Promise<void> {
     else await lifetime.application.shutdown();
   } finally {
     try { await lifetime.models?.dispose(); }
-    finally { await lifetime.lease[Symbol.asyncDispose](); }
+    finally {
+      try { lifetime.storedDatabase?.close(); }
+      finally { await lifetime.lease[Symbol.asyncDispose](); }
+    }
   }
 }
 
@@ -192,7 +224,7 @@ function createWorkerRunner(
           graceMs: WORKER_TERMINATION_GRACE_MS,
         }),
         readyTimeoutMs: WORKER_READY_TIMEOUT_MS,
-        runDeadlineMs: workerRunDeadlineMs(run.payload.duration_ms),
+        runStallTimeoutMs: WORKER_RUN_STALL_TIMEOUT_MS,
         terminationTimeoutMs: WORKER_TERMINATION_TIMEOUT_MS,
       });
       return worker.run(run, options);
@@ -244,6 +276,7 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
   const lifetime: HostLifetime = {
     downloads: undefined,
     okf: undefined,
+    storedDatabase: undefined,
     models: undefined,
     application: undefined,
     lease: await acquireDataRootLease(paths.dataRoot),
@@ -259,10 +292,12 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
     });
     const stored = openMeetingRepository(paths.databasePath);
     lifetime.repository = stored;
-    const okfSettings = (): { readonly directory: string; readonly ingest: boolean } => {
+    const okfSettings = (): OkfSettings => {
       const current = effectiveConfig<ParsedConfig>(context);
+      // A profile that never set a value keeps the schema default; an explicitly
+      // blank value stays blank, which switches ingestion off on purpose.
       return {
-        directory: readVolatile<string>(current.okf_directory) ?? "",
+        directory: (readVolatile<string>(current.okf_directory) ?? DEFAULT_OKF_DIRECTORY).trim(),
         ingest: readVolatile<boolean>(current.okf_ingest) ?? true,
       };
     };
@@ -326,7 +361,6 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
         };
       },
     });
-    registerOkfTools(context, { pages: okf.pages });
     const downloads = new ModelDownloadController({ dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT,
       jobs: context.jobs, transport: context.subprocess, settings: () => {
         const current = effectiveConfig<ParsedConfig>(context);
@@ -339,40 +373,37 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
     lifetime.downloads = downloads;
     const directoryPicker = createMacDirectoryPicker({ subprocess: context.subprocess });
     const transcripts = createTranscriptExportControl({
-      directory: () => readVolatile<string>(effectiveConfig<ParsedConfig>(context).transcript_directory) ?? "",
       meeting: application,
-      picker: directoryPicker,
-      pickerPrompt: () => "Choose a folder for exported transcripts",
+      picker: createMacSaveFilePicker({ subprocess: context.subprocess }),
+      pickerPrompt: () => "Save the transcript",
+      defaultDirectory: () => join(homedir(), "Documents"),
     });
     const chooseOkfDirectory = (signal?: AbortSignal): Promise<string | null> => directoryPicker.choose({
       prompt: "Choose a folder for the Open knowledge base",
       ...(signal === undefined ? {} : { signal }),
     });
+    // The stored-meeting panel reads the same live handles the RPC layer uses, so
+    // a row never reports audio or a run that the application disagrees with.
+    // Audio presence is measured from the managed store on every call: the
+    // database records only that a meeting lost its audio, never a path.
+    const storedDatabase = openMeetingDatabase(paths.databasePath);
+    lifetime.storedDatabase = storedDatabase;
+    const storedMeetings = createStoredMeetingPanel({
+      database: () => storedDatabase,
+      audio: (meetingId, options) => application.storedMeetingAudio(meetingId, options.active),
+      activeJobIdFor: meeting => application.activeJobIdFor(meeting),
+    });
+    const storedMeetingSync = createStoredMeetingSync({
+      database: () => storedDatabase,
+      bundle: () => {
+        const directory = okfSettings().directory;
+        return { directory: directory === "" ? null : directory, hasArtifact: async () => true };
+      },
+    });
     // DSH 0.2.3 resolves the credential verifier through the fiber that calls
     // `connection.admit`, so the call has to come from a context that injected
     // `connection.authentication`. 0.2.2 has no such service, never runs the
     // nested inject, and keeps admitting through the connection it always used.
-    const ingestion = lifetime.okf === undefined ? undefined : panelIngestion(lifetime.okf.service);
-    const panelPorts = lifetime.okf === undefined || ingestion === undefined ? undefined : {
-      meetings: createStoredMeetingPanel({
-        meetings: repository,
-        ingestion: lifetime.okf.attempts,
-        speakerNames: lifetime.okf.speakerNames,
-      }),
-      ingestion,
-      // The folder is what the user can see, so Syncing it removes the stored
-      // meetings it does not hold — the same deletion the delete tool performs.
-      sync: async (apply: boolean) => {
-        const reconciliation = createStoredMeetingSync({
-          repository,
-          remove: async (meetingId: string, expectedVersion: number) => {
-            await application.deleteMeeting({ meetingId, expectedVersion });
-          },
-          directory: () => okfSettings().directory,
-        });
-        return apply ? reconciliation.run() : reconciliation.preview();
-      },
-    };
     let authenticated: Context | undefined;
     context.inject(["connection", "connection.authentication"], (authContext) => {
       authenticated = authContext;
@@ -387,7 +418,24 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
       const removeRpc = registerRecordingHostRpc(connection, application, signal => readModelSettings(
         { dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, engine: selectedEngine(context), signal },
       ), downloads, recording.permissions, signal => application.prepareRecording(signal), transcripts,
-      recording.devices, chooseOkfDirectory, lifetime.okf?.speakerNames, panelPorts);
+      recording.devices, chooseOkfDirectory, lifetime.okf?.speakerNames,
+      {
+        panel: storedMeetings,
+        sync: storedMeetingSync,
+        // Rows, transcript and audio: the same deletion meeting_delete performs.
+        // The OKF bundle is a derived derivative and is deliberately untouched.
+        remove: {
+          remove: async (input: { readonly meeting_id: string }) => {
+            // getMeetingRecord throws MEETING_NOT_FOUND, which the RPC reports.
+            const meeting = application.getMeetingRecord(input.meeting_id);
+            const outcome = await application.deleteMeeting({
+              meetingId: input.meeting_id,
+              expectedVersion: meeting.transcriptVersion,
+            });
+            return { freed_bytes: outcome.freedBytes, meeting_id: outcome.meetingId };
+          },
+        },
+      });
       webContext.effect(() => removeRpc, "dsh-asr: recording client RPC");
     });
   } catch (error) {

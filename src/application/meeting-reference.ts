@@ -5,6 +5,7 @@ import type { MeetingRecord } from "../storage/meeting-repository.js";
 export type MeetingReferencePhase =
   | "starting"
   | "recording"
+  | "paused"
   | "finalizing"
   | "processing"
   | "completed"

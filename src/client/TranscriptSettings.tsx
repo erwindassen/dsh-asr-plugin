@@ -1,8 +1,16 @@
-import { useState } from "react";
-import { Button, Input } from "@deepseek-ai/dsh-client-ui-primitives";
+import { useId, useRef, useState } from "react";
+import { Button, Input, Switch } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { ConfigPageForm } from "@deepseek-ai/dsh-client-ui-plugin-manager/client";
 import type { ClientConnectionRpc } from "@deepseek-ai/dsh-client-connection/client";
+/** One field write on the settings Remote; the shape the shared form sends. */
+type SettingsOp = { readonly op: "set"; readonly path: readonly string[]; readonly value: unknown };
 import { callRecordingRpc } from "./recording-rpc-transport.js";
+import {
+  UI_FONT_CHOICES, UI_FONT_SIZE_MAX, UI_FONT_SIZE_MIN,
+  cssFontFamily, isSafeFontFamily, panelFontSizePx, readUiAppearance, settingsFontSizePx,
+  uiAppearanceStyle,
+  type UiAppearance,
+} from "./appearance.js";
 import type { ModelSettingsTranslate } from "./model-settings-locales.js";
 import styles from "./ModelSettingsPage.module.css";
 
@@ -12,6 +20,18 @@ interface Props {
   readonly t: ModelSettingsTranslate;
   /** Host-supplied binding; omitted, the section reads the plugin Config keys. */
   readonly okf?: OkfSettingsBinding;
+  /**
+   * The settings Remote, for a refusal the shared form swallows. Its `mutate`
+   * returns `false` and discards the Host's reason, so a write that is refused
+   * looks identical to a write that did nothing.
+   */
+  readonly remote?: SettingsMutator | undefined;
+}
+
+/** The one call this page makes on the settings Remote, and what a refusal says. */
+export interface SettingsMutator {
+  mutate(namespace: string, ops: readonly SettingsOp[], revision: number):
+    Promise<{ readonly ok: true } | { readonly ok: false; readonly error: { readonly message: string } }>;
 }
 
 export interface OkfSettingsValues {
@@ -30,12 +50,6 @@ export interface OkfSettingsBinding {
   readonly writable: boolean;
   chooseDirectory(): Promise<string | null>;
   save(next: OkfSettingsValues): Promise<boolean>;
-}
-
-function transcriptDirectory(value: unknown): string {
-  if (typeof value !== "object" || value === null) return "";
-  const field = (value as Record<string, unknown>).transcript_directory;
-  return typeof field === "string" ? field : "";
 }
 
 function okfAccepted(value: unknown): OkfSettingsValues {
@@ -100,6 +114,11 @@ function OkfSettingsSection({ binding, t }: { readonly binding: OkfSettingsBindi
           disabled={!writable || picking}
           onChange={event => setDraft({ directory: event.target.value, autoIngest: value.autoIngest })} />
       </label>
+      <div className={styles.runtimeRow}>
+        <span className={styles.label}>{t("okfAutoIngest")}</span>
+        <Switch checked={value.autoIngest} label={t("okfAutoIngest")} disabled={!writable || picking}
+          onChange={next => setDraft({ directory: value.directory, autoIngest: next })} />
+      </div>
     </div>
     <div className={styles.downloadActions}>
       <Button size="sm" variant="outline" disabled={!writable || picking} onClick={() => { void choose(); }}>
@@ -119,44 +138,132 @@ function OkfSettingsSection({ binding, t }: { readonly binding: OkfSettingsBindi
  * The macOS chooser runs on the host, so the same dialog is available from the
  * recording panel when no folder is configured yet.
  */
-export function TranscriptSettings({ form, rpc, t, okf }: Props) {
-  const accepted = transcriptDirectory(form?.state.value);
-  const [draft, setDraft] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const writable = form?.state.writable === true && form.state.status === "ready";
+
+/** The Config namespace this page edits, which is also the plugin entry id. */
+const APPEARANCE_NAMESPACE = "dsh-asr";
+
+/** The step the size slider moves by, as a fraction of the base size. */
+const SIZE_STEP = 0.05;
+
+/**
+ * Persistence surface for the appearance section. A host that keeps these
+ * settings elsewhere passes its own binding, like the Open knowledge base one.
+ */
+export interface AppearanceSettingsBinding {
+  readonly value: UiAppearance;
+  readonly writable: boolean;
+  /** @returns whether the Host accepted the write. */
+  save(next: UiAppearance): Promise<boolean>;
+  /**
+   * The Host's own words for the last refusal, when the Remote could report
+   * one. Shown verbatim: a paraphrase of a validation error is worse than none.
+   */
+  refusal?(): string | null;
+}
+
+function appearanceFailure(family: string): "unsafe" | "save" | null {
+  if (family.trim() !== "" && !isSafeFontFamily(family)) return "unsafe";
+  return null;
+}
+
+/**
+ * Font family and text size for the plugin's own surfaces.
+ *
+ * Both are written as CSS custom properties on a live preview, so the change is
+ * visible before it is saved; an untouched pair keeps DSH's typography.
+ * @param props - the binding and the settings dictionary.
+ */
+function AppearanceSettingsSection({ binding, t }: {
+  readonly binding: AppearanceSettingsBinding;
+  readonly t: ModelSettingsTranslate;
+}) {
+  const [draft, setDraft] = useState<UiAppearance | null>(null);
+  const [failure, setFailure] = useState<"unsafe" | "save" | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const familyId = useId();
+  const sizeId = useId();
+  const accepted = binding.value;
   const value = draft ?? accepted;
+  const writable = binding.writable;
+  const unchanged = value.family.trim() === accepted.family.trim() && value.scale === accepted.scale;
 
-  const choose = async (): Promise<void> => {
-    setPicking(true);
-    setFailed(false);
+  const persist = async (): Promise<void> => {
+    const problem = appearanceFailure(value.family);
+    if (problem !== null) { setFailure(problem); return; }
+    setSaving(true);
+    setFailure(null);
+    setRefusal(null);
     try {
-      const result = await callRecordingRpc(rpc, "okf/choose-directory", {});
-      if (result.ok && typeof result.value === "string") setDraft(result.value);
-      else if (!result.ok && result.error.message !== "CANCELLED_BY_USER") setFailed(true);
-    } catch {
-      setFailed(true);
-    } finally {
-      setPicking(false);
-    }
-  };
-
-  const save = async (): Promise<void> => {
-    if (form?.state.revision === undefined) return;
-    const next = value.trim();
-    if (next !== "" && !next.startsWith("/")) {
-      setFailed(true);
-      return;
-    }
-    setFailed(false);
-    try {
-      const saved = await form.mutate([{ op: "set", path: ["transcript_directory"], value: next }], form.state.revision);
+      const saved = await binding.save({ family: value.family.trim(), scale: value.scale });
       if (saved) setDraft(null);
-      else setFailed(true);
-    } catch {
-      setFailed(true);
+      else {
+        setFailure("save");
+        setRefusal(binding.refusal?.() ?? null);
+      }
+    } finally {
+      setSaving(false);
     }
   };
+
+  return <section className={styles.card} aria-label={t("appearance")}
+    style={uiAppearanceStyle(value)}>
+    <span className={styles.label}>{t("appearance")}</span>
+    <p className={styles.description}>{t("appearanceIntro")}</p>
+    <label htmlFor={familyId}><span className={styles.label}>{t("fontFamily")}</span></label>
+    <Input id={familyId} value={value.family} disabled={!writable} placeholder={t("fontFamilyDefault")}
+      onChange={(event: { target: { value: string } }) => {
+        setFailure(null);
+        setDraft({ family: event.target.value, scale: value.scale });
+      }} />
+    <div className={styles.row}>
+      {UI_FONT_CHOICES.map(choice => <Button key={choice.value} size="sm" variant="ghost"
+        disabled={!writable} onClick={() => { setFailure(null); setDraft({ family: choice.value, scale: value.scale }); }}>
+        {t(choice.label === "system" ? "fontSystem" : choice.label === "Sans" ? "fontSans"
+          : choice.label === "Serif" ? "fontSerif" : "fontMono")}
+      </Button>)}
+    </div>
+    <label htmlFor={sizeId}><span className={styles.label}>{t("fontSize")}</span></label>
+    <input id={sizeId} type="range" min={UI_FONT_SIZE_MIN} max={UI_FONT_SIZE_MAX} step={SIZE_STEP}
+      value={value.scale} disabled={!writable} aria-valuetext={`${settingsFontSizePx(value.scale)} px`}
+      onChange={(event: { target: { value: string } }) => {
+        setDraft({ family: value.family, scale: Number(event.target.value) });
+      }} />
+    <p className={styles.description} aria-live="polite">
+      {t("fontSizeValue")
+        .replace("{px}", String(settingsFontSizePx(value.scale)))
+        .replace("{panelPx}", String(panelFontSizePx(value.scale)))}
+    </p>
+    {/* The preview carries the family inline and takes its size from the
+        section's own variable: a hard-coded `fontSize` here would lose to the
+        stylesheet's `1em` and never show the chosen text size. */}
+    <p className={styles.description} data-appearance-preview=""
+      style={{ fontFamily: cssFontFamily(value.family) === "" ? undefined : cssFontFamily(value.family) }}>
+      {t("appearancePreview")}
+    </p>
+    {failure === "unsafe" ? <p className={styles.error} role="alert">{t("fontFamilyUnsafe")}</p> : null}
+    {failure === "save" ? <p className={styles.error} role="alert" data-appearance-refusal={refusal === null ? "" : refusal}>
+      {refusal === null ? t("appearanceSaveFailed") : `${t("appearanceSaveFailed")} (${refusal})`}
+    </p> : null}
+    <div className={styles.row}>
+      <Button size="sm" disabled={!writable || saving || unchanged} onClick={() => void persist()}>
+        {saving ? t("appearanceSaving") : t("save")}
+      </Button>
+      <Button size="sm" variant="ghost" disabled={draft === null}
+        onClick={() => { setDraft(null); setFailure(null); }}>{t("reset")}</Button>
+    </div>
+  </section>;
+}
+
+/**
+ * The plugin's settings page.
+ *
+ * Transcripts live in the database and a one-off save asks for its own file, so
+ * there is no transcript folder to configure: the Open knowledge base section is
+ * the whole page.
+ */
+export function TranscriptSettings({ form, rpc, t, okf, remote }: Props) {
+  const writable = form?.state.writable === true && form.state.status === "ready";
 
   const chooseOkf = async (): Promise<string | null> => {
     const result = await callRecordingRpc(rpc, "okf/choose-directory", {});
@@ -166,47 +273,59 @@ export function TranscriptSettings({ form, rpc, t, okf }: Props) {
   };
 
   const saveOkf = async (next: OkfSettingsValues): Promise<boolean> => {
-    if (form?.state.revision === undefined) return false;
+    const target = form;
+    const fence = target?.state.revision;
+    if (target === undefined || fence === undefined) return false;
     try {
-      return await form.mutate([
+      return await target.mutate([
         { op: "set", path: ["okf_directory"], value: next.directory },
         { op: "set", path: ["okf_ingest"], value: next.autoIngest },
-      ], form.state.revision);
+      ], fence);
     } catch {
       return false;
     }
   };
 
-  const okfBinding: OkfSettingsBinding = okf ?? {
+  const binding: OkfSettingsBinding = okf ?? {
     ...okfAccepted(form?.state.value),
     writable,
     chooseDirectory: chooseOkf,
     save: saveOkf,
   };
+  // A refused write is the one failure the shared form cannot explain: it
+  // returns `false` and throws the Host's reason away. Replaying the same two
+  // fields through the Remote keeps that reason, so the section can print it.
+  const lastRefusal = useRef<string | null>(null);
+  const saveAppearance = async (next: UiAppearance): Promise<boolean> => {
+    lastRefusal.current = null;
+    const target = form;
+    const fence = target?.state.revision;
+    if (target === undefined || fence === undefined) return false;
+    const ops = [
+      { op: "set" as const, path: ["ui_font_family"], value: next.family },
+      { op: "set" as const, path: ["ui_font_scale"], value: next.scale },
+    ];
+    try {
+      const accepted = await target.mutate(ops, fence);
+      if (accepted || remote === undefined) return accepted;
+      const answer = await remote.mutate(APPEARANCE_NAMESPACE, ops, fence)
+        .catch((error: unknown) => ({ ok: false as const, error: { message: String(error) } }));
+      lastRefusal.current = answer.ok ? null : answer.error.message;
+      return answer.ok;
+    } catch (error) {
+      lastRefusal.current = String(error);
+      return false;
+    }
+  };
 
+  const appearance: AppearanceSettingsBinding = {
+    value: readUiAppearance(form?.state.value),
+    writable,
+    save: saveAppearance,
+    refusal: () => lastRefusal.current,
+  };
   return <>
-    <section className={styles.card}>
-      <div className={styles.heading}>
-        <div>
-          <h4 className={styles.title}>{t("transcripts")}</h4>
-          <p className={styles.description}>{t("transcriptFolderHint")}</p>
-        </div>
-      </div>
-      <div className={styles.downloadRouting}>
-        <label><span className={styles.label}>{t("transcriptFolder")}</span>
-          <Input value={value} placeholder={t("transcriptFolderUnset")} autoComplete="off" spellCheck={false}
-            disabled={!writable || picking} onChange={event => setDraft(event.target.value)} />
-        </label>
-      </div>
-      <div className={styles.downloadActions}>
-        <Button size="sm" variant="outline" disabled={!writable || picking} onClick={() => { void choose(); }}>
-          {t("chooseFolder")}
-        </Button>
-        <Button size="sm" disabled={!writable || picking || value.trim() === accepted.trim()}
-          onClick={() => { void save(); }}>{t("save")}</Button>
-      </div>
-      {failed ? <p className={styles.error} role="status">{t("transcriptFolderInvalid")}</p> : null}
-    </section>
-    <OkfSettingsSection binding={okfBinding} t={t} />
+    <OkfSettingsSection binding={binding} t={t} />
+    <AppearanceSettingsSection binding={appearance} t={t} />
   </>;
 }

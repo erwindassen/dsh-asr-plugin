@@ -51,6 +51,10 @@ export function deferred<T>(): Deferred<T> {
 
 export interface TestAudioBehavior {
   readonly assertSourceError?: unknown;
+  /** Bytes reported by `inspect`; `0` means the managed tree is gone. */
+  readonly storedAudioBytes?: number;
+  readonly inspectError?: unknown;
+  readonly removeAudioError?: unknown;
   readonly cleanupAllError?: unknown;
   readonly cleanupError?: unknown;
   readonly cleanupGate?: Promise<void>;
@@ -67,7 +71,9 @@ export class TestAudioStore implements ManagedAudioStore {
   readonly asserted: string[] = [];
   readonly cleaned: string[] = [];
   readonly deleted: string[] = [];
+  readonly inspected: string[] = [];
   readonly opened: string[] = [];
+  readonly removed: string[] = [];
   readonly persisted: string[] = [];
   readonly prepared: string[] = [];
   readonly recovered: string[] = [];
@@ -95,6 +101,23 @@ export class TestAudioStore implements ManagedAudioStore {
     this.cleaned.push(meetingId);
     await this.behavior.cleanupGate;
     if (this.behavior.cleanupError !== undefined) throw this.behavior.cleanupError;
+  }
+
+  async inspect(meetingId: string, options: { readonly active?: boolean } = {}) {
+    this.inspected.push(meetingId);
+    if (this.behavior.inspectError !== undefined) throw this.behavior.inspectError;
+    const sizeBytes = this.behavior.storedAudioBytes ?? 0;
+    return {
+      present: sizeBytes > 0,
+      sizeBytes,
+      removable: sizeBytes > 0 && options.active !== true,
+    };
+  }
+
+  async removeAudio(meetingId: string): Promise<{ readonly freedBytes: number }> {
+    this.removed.push(meetingId);
+    if (this.behavior.removeAudioError !== undefined) throw this.behavior.removeAudioError;
+    return { freedBytes: this.behavior.freedBytes ?? 1_024 };
   }
 
   async deleteMeeting(meetingId: string): Promise<{ readonly freedBytes: number }> {

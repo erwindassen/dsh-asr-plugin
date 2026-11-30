@@ -43,7 +43,7 @@ export class RecordingModelWorker {
         expectedFingerprint: assets.engineFingerprint,
         spawner: { spawn: () => entry.process.open(input.meetingId, input.runId) },
         readyTimeoutMs: this.options.readyTimeoutMs ?? WORKER_READY_TIMEOUT_MS,
-        finalizeDeadlineMs: 30_000, terminationTimeoutMs: WORKER_TERMINATION_TIMEOUT_MS });
+        finalizeStallTimeoutMs: 30_000, terminationTimeoutMs: WORKER_TERMINATION_TIMEOUT_MS });
       return client.start({ signal: input.signal, onWarning: input.onWarning });
     } };
   }

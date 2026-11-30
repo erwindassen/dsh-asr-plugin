@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Tooltip } from "@deepseek-ai/dsh-client-ui-primitives";
-import type { AudioDeviceRpcEntry } from "../recording/rpc-contract.js";
+import type { AudioDeviceRpcEntry, RecordingRpcView } from "../recording/rpc-contract.js";
 import type { PanelViewProps } from "./RecordingPanelView.js";
+import type { MeetingReferenceLocaleKey } from "./meeting-reference-locales.js";
 import { recordingIcons, recordingWavePaths } from "./recording-icon-assets.js";
 import styles from "./RecordingPanel.module.css";
 
@@ -21,32 +22,54 @@ function Wave({ view, translate }: Pick<PanelViewProps, "view" | "translate">) {
   </svg>;
 }
 
+/** True while a live meeting is being captured, paused or not. */
+export function isCapturing(view: RecordingRpcView | null): boolean {
+  return view?.phase === "recording" || view?.phase === "paused";
+}
+
 function MainControl({ pending, pendingAction, run, translate, view }: Pick<PanelViewProps, "pending" | "pendingAction" | "run" | "translate" | "view">) {
-  const recording = view?.phase === "recording";
-  const busyPhase = pendingAction === "start" ? "starting" : pendingAction === "stop" ? "finalizing"
+  const capturing = isCapturing(view);
+  // Only start/stop put the main control into a busy state; a pause in flight
+  // leaves the run control alone and disables itself.
+  const busyPhase = pendingAction === "start" || pendingAction === "stop"
+    ? pendingAction === "start" ? "starting" : "finalizing"
     : view?.phase === "starting" || view?.phase === "finalizing" ? view.phase : null;
   const busy = busyPhase !== null;
   const stopping = busyPhase === "finalizing" && view?.recordingEndedAtMs == null;
-  const label = translate(stopping ? "panel.stopping" : busyPhase !== null ? `phase.${busyPhase}` : recording ? "panel.stop" : view ? "panel.startNew" : "panel.start");
+  const label = translate(stopping ? "panel.stopping"
+    : busyPhase !== null ? `phase.${busyPhase}` as MeetingReferenceLocaleKey
+      : capturing ? "panel.stop" : view ? "panel.startNew" : "panel.start");
   return <Tooltip label={label}>
     <Button variant="ghost" className={styles.mainControl} aria-label={label}
-      disabled={pending || busy} onClick={() => void run(recording && view
+      disabled={pending || busy} onClick={() => void run(capturing && view
         ? { action: "stop", meeting_id: view.meetingId } : { action: "start" })}>
       {busy ? <span className={styles.spinner} aria-hidden="true" />
-        : <RecordingIcon name={recording ? "stop" : "play"} />}
-      {recording && !busy && <Wave view={view} translate={translate} />}
+        : <RecordingIcon name={capturing ? "stop" : "play"} />}
+      {view?.phase === "recording" && !busy && <Wave view={view} translate={translate} />}
     </Button>
   </Tooltip>;
 }
 
-function IngestControl({ canIngest, ingestion, translate }: Pick<PanelViewProps, "canIngest" | "ingestion" | "translate">) {
-  const busy = ingestion?.running ?? false;
-  const label = translate(busy ? "panel.ingesting" : "panel.ingest");
-  return <Tooltip label={label}>
-    <Button variant="ghost" className={`${styles.ingest} ${!canIngest ? styles.off : ""}`}
-      aria-label={label} aria-busy={busy} disabled={!canIngest || busy}
-      onClick={() => void ingestion?.start()}>
-      {busy ? <span className={styles.spinner} aria-hidden="true" /> : <RecordingIcon name="ingest" />}
+/**
+ * Pausing is not stopping: the meeting, its clock and its draft all survive, so
+ * the control only exists while one is being captured and turns into its
+ * reverse when the meeting is paused.
+ */
+function PauseControl({ pending, pendingAction, run, translate, view }: Pick<PanelViewProps, "pending" | "pendingAction" | "run" | "translate" | "view">) {
+  // Always visible: the control keeps its place so the row does not reflow when
+  // a recording starts, and it says what it will do.
+  const paused = view?.phase === "paused";
+  const label = paused ? translate("panel.resume") : translate("panel.pause");
+  const busyLabel = pendingAction === "pause" ? translate("panel.pausing") : translate("panel.resuming");
+  const busy = pendingAction === "pause" || pendingAction === "resume";
+  return <Tooltip label={busy ? busyLabel : label}>
+    <Button variant="ghost" className={styles.control} aria-label={label} aria-pressed={paused}
+      disabled={pending || busy || !isCapturing(view) || view === null}
+      onClick={() => void run({
+        action: paused ? "resume" : "pause", meeting_id: view?.meetingId ?? "",
+      })}>
+      {busy ? <span className={styles.spinner} aria-hidden="true" />
+        : <RecordingIcon name={paused ? "resume" : "pause"} />}
     </Button>
   </Tooltip>;
 }
@@ -154,11 +177,12 @@ function TrackButton({ devices, pending, pendingAction, refreshDevices, run, sel
   </div>;
 }
 
+/** The transport row: start or stop, pause or resume, the two tracks, and the reference. */
 export function RecordingControls(props: PanelViewProps) {
   const canReference = props.hasRecordingHistory || props.view?.recordingStartedAtMs != null;
   return <>
     <MainControl {...props} />
-    <IngestControl {...props} />
+    <PauseControl {...props} />
     <TrackButton {...props} track="mic" /><TrackButton {...props} track="system" />
     <Tooltip label={props.translate("panel.join")}>
       <Button variant="ghost" className={`${styles.control} ${!canReference ? styles.off : ""}`}

@@ -65,7 +65,7 @@ function isAborted(signal: AbortSignal | undefined): boolean {
 function mapSourceReadError(error: AudioReadError): ManagedAudioError | null {
   if (error.reason === "UNSUPPORTED_FORMAT") return null;
   if (error.reason === "AUDIO_TOO_LONG") {
-    return new ManagedAudioError("AUDIO_TOO_LONG", "Audio exceeds four hours", { cause: error });
+    return new ManagedAudioError("AUDIO_TOO_LONG", "Audio exceeds the bounded read window", { cause: error });
   }
   if (error.reason === "IO_FAILURE") {
     return storageFailure("Managed audio source could not be read", error);
@@ -130,7 +130,7 @@ async function verifyConvertedWav(filePath: string): Promise<Pcm16WavMetadata> {
     }
   } catch (error) {
     if (error instanceof AudioReadError && error.reason === "AUDIO_TOO_LONG") {
-      throw new ManagedAudioError("AUDIO_TOO_LONG", "Audio exceeds four hours", { cause: error });
+      throw new ManagedAudioError("AUDIO_TOO_LONG", "Audio exceeds the bounded read window", { cause: error });
     }
     throw engineFailure("Audio converter produced an invalid WAV", error);
   }

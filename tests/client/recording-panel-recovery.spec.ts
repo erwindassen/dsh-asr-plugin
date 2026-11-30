@@ -42,18 +42,43 @@ it("clears a recovered read error while retaining an action failure", async () =
   } finally { cleanup(); vi.useRealTimers(); }
 });
 
-it("enables controls after recording starts while reference registration is still pending", async () => {
+it("clears pending before the reference registration settles", async () => {
   const page = fixture();
   const view = { meetingId: "11111111-1111-4111-8111-111111111111", jobId: "job", phase: "recording",
     mic: { requested: true, state: "on", errorCode: null }, system: { requested: true, state: "on", errorCode: null },
     draftRevision: 0, draftStale: false, latestAudioAtMs: null, latestDraftAtMs: null,
-    recordingStartedAtMs: 1, recordingEndedAtMs: null, recordingElapsedMs: 0, durationMs: null,
+    recordingStartedAtMs: 1, recordingEndedAtMs: null, recordingElapsedMs: 0, pausedMs: 0, durationMs: null,
     transcriptVersion: null, resultStatus: null, finalizationMs: null, errorCode: null };
   page.call.mockReset().mockResolvedValue({ ok: true, value: { recording: view, preview: [], hasRecordingHistory: true } })
     .mockResolvedValueOnce({ ok: true, value: view });
   let release!: () => void;
   page.references.recordingStarted.mockImplementation(() => new Promise<void>(resolve => { release = resolve; }));
   const action = page.render().run({ action: "start" });
+  await vi.waitFor(() => { expect(page.references.recordingStarted).toHaveBeenCalled(); });
+  try { expect(page.render().pending).toBe(false); }
+  finally { release(); await action; }
+});
+
+it("keeps the panel usable while a previous control is still registering its reference", async () => {
+  const page = fixture();
+  const view = { meetingId: "11111111-1111-4111-8111-111111111111", jobId: "job", phase: "recording",
+    mic: { requested: true, state: "on", errorCode: null }, system: { requested: true, state: "on", errorCode: null },
+    draftRevision: 0, draftStale: false, latestAudioAtMs: null, latestDraftAtMs: null,
+    recordingStartedAtMs: 1, recordingEndedAtMs: null, recordingElapsedMs: 0, pausedMs: 0, durationMs: null,
+    transcriptVersion: null, resultStatus: null, finalizationMs: null, errorCode: null };
+  page.call.mockReset().mockResolvedValue({ ok: true, value: { recording: view, preview: [], hasRecordingHistory: true } })
+    .mockResolvedValueOnce({ ok: true, value: view });
+  let release!: () => void;
+  page.references.recordingStarted.mockImplementation(() => new Promise<void>(resolve => { release = resolve; }));
+  let action = page.render().run({ action: "start" });
+  await vi.waitFor(() => { expect(page.references.recordingStarted).toHaveBeenCalled(); });
+  // The control clears pending before it registers the reference.
+  expect(page.render().pending).toBe(false);
+  release();
+  await action;
+  // A second control is accepted straight away rather than queueing behind it.
+  page.call.mockResolvedValueOnce({ ok: true, value: view });
+  action = page.render().run({ action: "start" });
   await new Promise(resolve => setTimeout(resolve, 0));
   try { expect(page.render().pending).toBe(false); }
   finally { release(); await action; }

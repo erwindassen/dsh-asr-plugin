@@ -2,7 +2,6 @@ import type {} from "@deepseek-ai/dsh-client-ui-plugin-manager/client";
 import { ModelSettingsBundle } from "./ModelSettingsBundle.js";
 import type {} from "@deepseek-ai/dsh-client-ui-settings/client";
 import { MODEL_SETTINGS_NAMESPACE, modelZh, modelEn } from "./model-settings-locales.js";
-import { currentSessionId } from "./current-session.js";
 import type {} from "@deepseek-ai/dsh-api-session-controller/client";
 import type {} from "@deepseek-ai/dsh-client-ui-workspace/client";
 import type {} from "@deepseek-ai/dsh-client-ui-renderer/client";
@@ -14,7 +13,6 @@ import type {} from "@deepseek-ai/dsh-client-ui-conversation/client";
 import type {} from "@deepseek-ai/dsh-client-ui-input-trigger/client";
 import type {} from "@deepseek-ai/dsh-client-ui-layout/client";
 
-import { RecordingPanel } from "./RecordingPanel.js";
 import { MeetingReferenceCoordinator } from "./meeting-reference-coordinator.js";
 import {
   en,
@@ -25,10 +23,15 @@ import {
   createMeetingReferenceSource,
   parseMeetingReference,
 } from "./meeting-reference-source.js";
+import type { ShortcutRegistration } from "./panel-host.js";
+import { readOptionalService } from "./panel-tab.js";
+import { seatRecordingPanel } from "./panel-seat.js";
 import { RecordingRpcClient } from "./recording-rpc-client.js";
+import type { SettingsMutator } from "./TranscriptSettings.js";
 
 export const inject = [
   "slots", "connection", "inputTriggers", "locale", "sessions", "uiWorkspace", "conversation", "configForms",
+  "layout", "remote", "remote.settings",
 ];
 
 function hasMeetingReference(ctx: ClientContext, sessionId: string, meetingId: string): boolean {
@@ -70,24 +73,24 @@ export function apply(ctx: ClientContext): void {
   );
   ctx.effect(() => ctx.locale.register(MODEL_SETTINGS_NAMESPACE, { zh: modelZh, en: modelEn }),
     "dsh-asr: model settings dictionaries");
+  const settings = ctx.configForms.get<Record<string, unknown>>("dsh-asr");
   ctx.slots.inject("plugins.bundle.config", () => {
-    const source = ctx.configForms.get<Record<string, unknown>>("dsh-asr");
     return ctx.slots.register({
       name: "plugins.bundle.config", key: "@huliux/dsh-asr-plugin", locale: MODEL_SETTINGS_NAMESPACE,
     }, ({ t, view }) => view === "summary" ? t("summary")
-      : <ModelSettingsBundle source={source} rpc={connection.rpc} t={t} />);
+      : <ModelSettingsBundle source={settings} rpc={connection.rpc} t={t}
+        remote={readOptionalService<SettingsMutator>(ctx, "remote.settings")} />);
   });
-  ctx.slots.inject("shell.overlay", () => ctx.slots.register({
-    name: "shell.overlay",
-    id: "dsh-asr-recording",
-    order: 100,
-    label: "Recording assistant",
-  }, () => <RecordingPanel
-    currentSessionId={() => currentSessionId(ctx)}
-    locale={ctx.locale}
-    references={references}
-    rpc={connection.rpc}
-    settings={ctx.configForms.get<Record<string, unknown>>("dsh-asr")}
-    translate={translate}
-  />));
+  seatRecordingPanel(ctx, {
+    connection,
+    references,
+    ...settings === undefined ? {} : { settings },
+    // The shortcut service is optional: DSH ships it, older hosts do not, and a
+    // property read would throw from Cordis and abort the whole plugin.
+    ...(() => {
+      const shortcuts = readOptionalService<ShortcutRegistration>(ctx, "shortcuts");
+      return shortcuts === undefined ? {} : { shortcuts };
+    })(),
+    translate,
+  });
 }

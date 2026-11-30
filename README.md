@@ -87,6 +87,19 @@ Enabling the plugin does not initiate a model download. Downloads support
 cancellation and retry; complete verified files can be reused after failure.
 See [model assets](docs/model-assets.md) for sources, proxy behavior and offline staging.
 
+## Text appearance
+
+**Appearance** in plugin settings sets the typeface and text size for the
+recorder panel and that same settings page. Text size is a multiplier from 0.75×
+to 1.75×, applied to each surface's own base size; a preview shows the result
+before you save. Leave the family empty to keep DSH's typography.
+
+The two values live in `ui_font_family` and `ui_font_scale`. Both are volatile
+config fields, which is what lets the settings page write them without a restart —
+the Host refuses a settings write to a field that is not volatile. They affect
+only the plugin's own text, never the DSH conversation, and they never reach
+exported transcripts or the knowledge bundle.
+
 ## Recording and meeting access
 
 Use **Recording permissions** in plugin settings to check microphone and system
@@ -135,19 +148,14 @@ schema, the validation rules and the failure behaviour.
 
 ## Open knowledge base (optional)
 
-Set a **Bundle folder** under **Open knowledge base** in plugin settings to have
-a transcript summarised into an OKF bundle: a meeting page with extracted
-entities, concepts, action items and deadlines, linked to a copy of the
-transcript, plus generated indexes for upcoming deadlines and pending actions.
+Each committed transcript can be summarised into an OKF bundle: a meeting page
+with extracted entities, concepts, action items and deadlines, linked to a copy of
+the transcript, plus generated indexes for upcoming deadlines and pending actions.
+The bundle lives in `<DSH data dir>/dsh-asr-plugin/okf` unless **Open knowledge
+base → Bundle folder** points elsewhere; an empty value switches the feature off.
 The folder becomes a Git repository and one ingestion is one commit, so every
-change is inspectable and reversible.
-
-Ingestion never starts on its own. Press the **Ingest** button next to start/stop
-once a meeting is on screen, pick a stored meeting from the list below the
-transcript to ingest an older one, or run `/asr-ingest <meeting-id> [--force]`. The
-summarising agent uses the model selected in DSH settings. **Sync**, beside the
-*Saved meetings* label, removes the stored meetings the bundle folder no longer
-holds.
+change is inspectable and reversible. Automatic ingestion is on by default and can
+be switched off; `/asr-ingest <meeting-id> [--force]` re-runs it manually.
 
 See [docs/okf.md](docs/okf.md) for the layout, the transaction and rollback rules,
 and the failure and privacy guarantees.

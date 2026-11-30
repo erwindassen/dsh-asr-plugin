@@ -1,333 +1,326 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { RefObject } from "react";
-
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { RecordingRpcClient } from "./recording-rpc-client.js";
 import type {
   OkfIngestRpcValue,
+  RecordingEventRpc,
   StoredMeetingRpcEntry,
   StoredMeetingTranscriptRpcValue,
 } from "../recording/rpc-contract.js";
-import type { RecordingRpcClient } from "./recording-rpc-client.js";
+import type { Translate } from "./RecordingPanel.js";
 
-/** Poll cadence while the host works on an ingestion. */
-export const INGEST_POLL_MS = 2_000;
-/** Five minutes: long enough for the agent, short enough to stop a stuck spinner. */
-export const INGEST_POLL_ATTEMPTS = 150;
+/** How many meetings the panel asks for; the host clamps to its own maximum. */
+export const STORED_MEETINGS_LIMIT = 50;
+
+/**
+ * The fallback poll interval. Events are the primary source; this only runs
+ * while the event channel is reconnecting, and it is a plain re-read rather
+ * than an inferred change.
+ */
+export const STORED_MEETINGS_POLL_MS = 4_000;
 
 export type IngestionFailure =
   | "notConfigured"
+  | "noTranscript"
   | "busy"
   | "noModel"
-  | "noTranscript"
-  | "unavailable"
-  | "timeout";
+  | "unavailable";
 
 export interface MeetingIngestion {
   readonly running: boolean;
-  readonly outcome: "succeeded" | "failed" | null;
+  readonly outcome: OkfIngestRpcValue | null;
   readonly failure: IngestionFailure | null;
-  /**
-   * The failing step in the host's own words. The category above is all the UI
-   * needs to offer advice; this is what makes a novel failure debuggable instead
-   * of a shrug ("The meeting could not be added…").
-   */
+  /** The host's own words for the last failure, shown under the alert. */
   readonly detail: string | null;
-  readonly start: () => void;
-}
-
-/** Why a folder-to-database sync stopped; the raw message never reaches the UI. */
-export type SyncFailure = "notConfigured" | "missingFolder" | "failed";
-
-export interface StoredMeetingsSync {
-  /** Meetings the folder does not hold, waiting for the user to confirm. */
-  readonly pending: number | null;
-  readonly busy: boolean;
-  readonly failure: SyncFailure | null;
-  /** Meetings the last applied sync removed. */
-  readonly removed: number | null;
-  /** Counts what a sync would remove. */
-  readonly request: () => void;
-  /** Removes those meetings for real. */
-  readonly confirm: () => void;
-  readonly cancel: () => void;
+  readonly start: () => Promise<void>;
 }
 
 export interface StoredMeetings {
   readonly entries: readonly StoredMeetingRpcEntry[];
   readonly loading: boolean;
-  readonly error: string | null;
+  readonly error: boolean;
   readonly selected: StoredMeetingRpcEntry | null;
   readonly transcript: StoredMeetingTranscriptRpcValue | null;
   readonly transcriptLoading: boolean;
   readonly transcriptError: string | null;
-  /** A live recording owns the draft area; stored rows stay inactive meanwhile. */
-  readonly disabled: boolean;
-  readonly select: (entry: StoredMeetingRpcEntry) => void;
+  readonly audioFailure: "delete" | "reveal" | null;
+  readonly freedBytes: number | null;
+  readonly select: (meetingId: string) => void;
   readonly clear: () => void;
   readonly reload: () => void;
-  /** Folder-to-database reconciliation behind the "Sync" button. */
-  readonly sync: StoredMeetingsSync;
-}
-
-function pause(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise(resolve => {
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
-    let timer: ReturnType<typeof setTimeout>;
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-function errorCode(cause: unknown): string | null {
-  if (cause instanceof Error) return cause.message;
-  return typeof cause === "string" ? cause : null;
+  readonly openAudio: () => Promise<void>;
+  readonly deleteAudio: () => Promise<void>;
+  /** Delete one meeting entirely; the bundle keeps whatever it already holds. */
+  readonly deleteMeeting: (meetingId: string) => Promise<void>;
+  readonly meetingFailure: string | null;
+  readonly clearedFailure: () => void;
+  readonly ingestion: MeetingIngestion;
 }
 
 /**
- * Only the categories the panel can explain are kept; the raw message may name
- * a folder, a transcript or an internal failure and must never reach the UI.
- * A failed RPC wraps the host code inside its message, so match on containment.
+ * Read the failure family out of a host code. The code may arrive wrapped in
+ * an RPC error message, so the check is containment, not equality.
  */
-export function ingestionFailure(code: string | null): IngestionFailure {
-  if (code === null) return "unavailable";
+export function ingestionFailure(cause: unknown): IngestionFailure {
+  const code = cause instanceof Error ? cause.message : String(cause ?? "");
   if (code.includes("OKF_NOT_CONFIGURED")) return "notConfigured";
+  if (code.includes("OKF_NO_TRANSCRIPT")) return "noTranscript";
   if (code.includes("OKF_BUSY")) return "busy";
   if (code.includes("OKF_NO_MODEL")) return "noModel";
-  if (code.includes("OKF_NO_TRANSCRIPT")) return "noTranscript";
   return "unavailable";
 }
 
-/** Maps a sync refusal to the one sentence the panel can show. */
-export function syncFailure(code: string | null): SyncFailure {
-  if (code !== null && code.includes("OKF_NOT_CONFIGURED")) return "notConfigured";
-  if (code !== null && code.includes("OKF_INVALID_DIRECTORY")) return "missingFolder";
-  return "failed";
+function failedState(state: OkfIngestRpcValue["state"]): boolean {
+  return state === "failed";
 }
 
-export interface MeetingIngestionOptions {
-  readonly client: RecordingRpcClient;
-  readonly meetingId: string | null;
-  readonly mounted: RefObject<boolean>;
-  readonly onIngested?: ((meetingId: string) => void) | undefined;
+function megabytes(bytes: number): string {
+  return (bytes / 1_048_576).toFixed(bytes < 10_485_760 ? 1 : 0);
 }
 
 /**
- * Starts one user-driven ingestion and polls its attempt until it settles.
- * The poll is bounded; a timeout shows the same short retry message as a
- * failure instead of leaving the button spinning forever.
+ * One ingestion's lifecycle as the panel needs it: started by the user, kept
+ * alive by the host, reported by events, with the status endpoint as the
+ * recovery path after a missed event or a reload.
  */
-export function useMeetingIngestion(options: MeetingIngestionOptions): MeetingIngestion {
-  const { client, meetingId, mounted, onIngested } = options;
-  const [running, setRunning] = useState(false);
-  const [outcome, setOutcome] = useState<"succeeded" | "failed" | null>(null);
+export function useMeetingIngestion(options: {
+  readonly client: RecordingRpcClient;
+  readonly meetingId: string | null;
+  readonly mounted: React.RefObject<boolean>;
+  readonly onSettled: () => void;
+}): MeetingIngestion {
+  const { client, meetingId, mounted, onSettled } = options;
+  const [outcome, setOutcome] = useState<OkfIngestRpcValue | null>(null);
   const [failure, setFailure] = useState<IngestionFailure | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
-  const active = useRef<AbortController | null>(null);
-  const generation = useRef(0);
+  const request = useRef(0);
+  const settled = useRef(onSettled);
+  useEffect(() => { settled.current = onSettled; }, [onSettled]);
 
-  // A new selection (or a recording taking over) cancels the previous attempt
-  // so its result cannot be reported against another meeting.
+  // A new meeting starts from that meeting's own status, never the previous one's.
   useEffect(() => {
-    setOutcome(null);
+    request.current += 1;
     setFailure(null);
     setDetail(null);
-    return () => {
-      generation.current += 1;
-      active.current?.abort();
-      setRunning(false);
-    };
-  }, [meetingId]);
-
-  const start = useCallback(() => {
-    if (meetingId === null) return;
+    if (meetingId === null) { setOutcome(null); return; }
     const controller = new AbortController();
-    active.current?.abort();
-    active.current = controller;
-    const request = ++generation.current;
-    setRunning(true);
-    setOutcome(null);
+    void client.ingestionStatus(meetingId, controller.signal)
+      .then(status => { if (mounted.current) setOutcome(status); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [client, meetingId, mounted]);
+
+  const apply = useCallback((next: OkfIngestRpcValue) => {
+    setOutcome(next);
+    if (next.state === "running") { setFailure(null); setDetail(null); }
+    if (failedState(next.state)) {
+      setFailure("unavailable");
+      setDetail(next.message ?? next.error_code);
+    }
+    if (next.state === "succeeded") { setFailure(null); setDetail(null); }
+  }, []);
+
+  const start = useCallback(async () => {
+    if (meetingId === null) return;
+    const mine = ++request.current;
     setFailure(null);
     setDetail(null);
-    void (async () => {
-      let status: OkfIngestRpcValue;
-      try {
-        status = await client.ingestMeeting({ meeting_id: meetingId }, controller.signal);
-        for (let attempt = 0;
-          status.state !== "succeeded" && status.state !== "failed" && attempt < INGEST_POLL_ATTEMPTS;
-          attempt += 1) {
-          await pause(INGEST_POLL_MS, controller.signal);
-          if (controller.signal.aborted || !mounted.current) return;
-          status = await client.ingestionStatus({ meeting_id: meetingId }, controller.signal);
-        }
-      } catch (cause) {
-        if (controller.signal.aborted || !mounted.current || generation.current !== request) return;
-        setRunning(false);
-        setFailure(ingestionFailure(errorCode(cause)));
-        setDetail(cause instanceof Error ? cause.message : null);
-        setOutcome("failed");
-        return;
-      }
-      if (controller.signal.aborted || !mounted.current || generation.current !== request) return;
-      setRunning(false);
-      if (status.state === "succeeded") {
-        setOutcome("succeeded");
-        onIngested?.(meetingId);
-        return;
-      }
-      setFailure(status.state === "failed" ? ingestionFailure(status.error_code) : "timeout");
-      setDetail(status.state === "failed" ? status.message : null);
-      setOutcome("failed");
-    })();
-  }, [client, meetingId, mounted, onIngested]);
+    try {
+      const started = await client.ingestMeeting({ meeting_id: meetingId });
+      if (mounted.current && request.current === mine) apply(started);
+    } catch (cause) {
+      if (!mounted.current || request.current !== mine) return;
+      setFailure(ingestionFailure(cause));
+      setDetail(cause instanceof Error ? cause.message : null);
+    }
+  }, [apply, client, meetingId, mounted]);
+
+  const running = outcome?.state === "running";
+  // While the host reports a run, the status endpoint supplies its progress and
+  // its end. There is no client-side deadline: a healthy long run keeps running.
+  useEffect(() => {
+    if (!running || meetingId === null) return undefined;
+    const controller = new AbortController();
+    const timer = setInterval(() => {
+      void client.ingestionStatus(meetingId, controller.signal)
+        .then(status => {
+          if (!mounted.current) return;
+          apply(status);
+          if (status.state !== "running") settled.current();
+        })
+        .catch(() => undefined);
+    }, 2_000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [apply, client, meetingId, mounted, running]);
 
   return { running, outcome, failure, detail, start };
 }
 
-export interface StoredMeetingsOptions {
-  readonly client: RecordingRpcClient;
-  readonly mounted: RefObject<boolean>;
-  readonly active: boolean;
-}
-
 /**
- * Lists committed meetings and loads one committed transcript on demand. A
- * live recording clears the selection so the draft area always follows it.
+ * The meeting list and the selected transcript.
+ *
+ * Invalidation events decide when to re-read; the list never guesses. The
+ * fallback poll only runs while the event channel is reconnecting, and a
+ * recording that ends triggers one more read so a new meeting appears.
  */
-export function useStoredMeetings(options: StoredMeetingsOptions): StoredMeetings {
-  const { active, client, mounted } = options;
+export function useStoredMeetings(options: {
+  readonly client: RecordingRpcClient;
+  readonly mounted: React.RefObject<boolean>;
+  readonly active: boolean;
+  readonly recordingPhase: string | null;
+  readonly translate: Translate;
+}): StoredMeetings {
+  const { client, mounted, active, recordingPhase, translate } = options;
   const [entries, setEntries] = useState<readonly StoredMeetingRpcEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
-  const [selected, setSelected] = useState<StoredMeetingRpcEntry | null>(null);
+  const [error, setError] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<StoredMeetingTranscriptRpcValue | null>(null);
-  const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [transcriptError, setTranscriptError] = useState<string | null>(null);
-  const [selectionAttempt, setSelectionAttempt] = useState(0);
+  const [transcriptLoading, setTranscriptLoading] = useState(false);
+  const [audioFailure, setAudioFailure] = useState<"delete" | "reveal" | null>(null);
+  const [freedBytes, setFreedBytes] = useState<number | null>(null);
+  const tick = useRef(0);
+  const wasCapturing = useRef(false);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    void client.listMeetings(undefined, controller.signal).then(items => {
-      if (!mounted.current || controller.signal.aborted) return;
-      setEntries(items);
-      setError(null);
-      setLoading(false);
-    }).catch(() => {
-      if (!mounted.current || controller.signal.aborted) return;
-      setError("LOAD_FAILED");
-      setLoading(false);
-    });
-    return () => controller.abort();
-  }, [client, mounted, reloadToken]);
-
-  const wasActive = useRef(false);
-  useEffect(() => {
-    if (active) {
-      setSelected(null);
-      wasActive.current = true;
-      return;
-    }
-    // A finished recording adds a meeting; list again so it can be picked.
-    if (wasActive.current) {
-      wasActive.current = false;
-      setReloadToken(token => token + 1);
-    }
-  }, [active]);
-
-  useEffect(() => {
-    if (selected === null) {
-      setTranscript(null);
-      setTranscriptLoading(false);
-      setTranscriptError(null);
-      return undefined;
-    }
-    const controller = new AbortController();
-    setTranscript(null);
-    setTranscriptError(null);
-    setTranscriptLoading(true);
-    void client.meetingTranscript({ meeting_id: selected.meeting_id }, controller.signal).then(value => {
-      if (!mounted.current || controller.signal.aborted) return;
-      setTranscript(value);
-      setTranscriptLoading(false);
-    }).catch(() => {
-      if (!mounted.current || controller.signal.aborted) return;
-      setTranscriptError("LOAD_FAILED");
-      setTranscriptLoading(false);
-    });
-    return () => controller.abort();
-  }, [client, mounted, selected, selectionAttempt]);
-
-  const select = useCallback((entry: StoredMeetingRpcEntry) => {
-    setSelected(entry);
-    setSelectionAttempt(attempt => attempt + 1);
-  }, []);
-  const clear = useCallback(() => setSelected(null), []);
-  const reload = useCallback(() => setReloadToken(token => token + 1), []);
-
-  const [syncPending, setSyncPending] = useState<number | null>(null);
-  const [syncBusy, setSyncBusy] = useState(false);
-  const [syncProblem, setSyncProblem] = useState<SyncFailure | null>(null);
-  const [syncRemoved, setSyncRemoved] = useState<number | null>(null);
-  const syncController = useRef<AbortController | null>(null);
-
-  useEffect(() => () => syncController.current?.abort(), []);
-
-  const runSync = useCallback((apply: boolean) => {
-    syncController.current?.abort();
-    const controller = new AbortController();
-    syncController.current = controller;
-    setSyncBusy(true);
-    setSyncProblem(null);
-    if (apply) setSyncRemoved(null);
-    void client.syncMeetings({ apply }, controller.signal).then(result => {
-      if (!mounted.current || controller.signal.aborted) return;
-      setSyncBusy(false);
-      if (apply) {
-        setSyncPending(null);
-        setSyncRemoved(result.removed);
-        // The list the user is looking at changed underneath them.
-        setSelected(null);
-        setReloadToken(token => token + 1);
-        return;
-      }
-      setSyncPending(result.removed);
-    }).catch((cause: unknown) => {
-      if (!mounted.current || controller.signal.aborted) return;
-      setSyncBusy(false);
-      setSyncPending(null);
-      setSyncProblem(syncFailure(errorCode(cause)));
-    });
+  const reload = useCallback(() => {
+    const mine = ++tick.current;
+    void client.listMeetings({ limit: STORED_MEETINGS_LIMIT })
+      .then(value => {
+        if (!mounted.current || tick.current !== mine) return;
+        setEntries(value.items);
+        setError(false);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!mounted.current || tick.current !== mine) return;
+        setError(true);
+        setLoading(false);
+      });
   }, [client, mounted]);
 
-  const requestSync = useCallback(() => runSync(false), [runSync]);
-  const confirmSync = useCallback(() => runSync(true), [runSync]);
-  const cancelSync = useCallback(() => {
-    syncController.current?.abort();
-    setSyncBusy(false);
-    setSyncPending(null);
+  // The channel is the source of truth for "something changed".
+  useEffect(() => {
+    if (!active) return undefined;
+    const subscription = client.subscribeEvents(
+      (_event: RecordingEventRpc) => { reload(); },
+      () => reload(),
+    );
+    return () => subscription.unsubscribe();
+  }, [active, client, reload]);
+
+  useEffect(() => {
+    if (!active) return;
+    reload();
+  }, [active, reload]);
+
+  // A recording that ends produces one meeting that is not in the list yet.
+  useEffect(() => {
+    const capturing = recordingPhase === "recording" || recordingPhase === "paused"
+      || recordingPhase === "finalizing" || recordingPhase === "starting";
+    if (wasCapturing.current && !capturing) reload();
+    wasCapturing.current = capturing;
+  }, [recordingPhase, reload]);
+
+  const selected = useMemo(
+    () => entries.find(entry => entry.meeting_id === selectedId) ?? null,
+    [entries, selectedId],
+  );
+
+  useEffect(() => {
+    if (selectedId === null) { setTranscript(null); setTranscriptError(null); return undefined; }
+    const controller = new AbortController();
+    setTranscriptLoading(true);
+    setTranscriptError(null);
+    void client.meetingTranscript({ meeting_id: selectedId }, controller.signal)
+      .then(value => {
+        if (!mounted.current) return;
+        setTranscript(value);
+        setTranscriptLoading(false);
+      })
+      .catch(cause => {
+        if (!mounted.current) return;
+        setTranscript(null);
+        setTranscriptError(cause instanceof Error ? cause.message : "TRANSCRIPT_UNAVAILABLE");
+        setTranscriptLoading(false);
+      });
+    return () => controller.abort();
+  }, [client, mounted, selectedId]);
+
+  // The selected row can disappear (sync, deletion); drop the selection then.
+  useEffect(() => {
+    if (selectedId !== null && !loading && !error && !entries.some(entry => entry.meeting_id === selectedId)) {
+      setSelectedId(null);
+    }
+  }, [entries, error, loading, selectedId]);
+
+  const select = useCallback((meetingId: string) => {
+    setAudioFailure(null);
+    setFreedBytes(null);
+    setSelectedId(meetingId);
+  }, []);
+  const clear = useCallback(() => {
+    setSelectedId(null);
+    setAudioFailure(null);
+    setFreedBytes(null);
   }, []);
 
+  const audioMeetingId = transcript?.meeting_id ?? selected?.meeting_id ?? null;
+  const openAudio = useCallback(async () => {
+    if (audioMeetingId === null) return;
+    setAudioFailure(null);
+    try {
+      await client.revealMeetingAudio({ meeting_id: audioMeetingId });
+    } catch {
+      if (mounted.current) setAudioFailure("reveal");
+    }
+  }, [audioMeetingId, client, mounted]);
+
+  const deleteAudio = useCallback(async () => {
+    if (audioMeetingId === null) return;
+    setAudioFailure(null);
+    try {
+      const result = await client.deleteMeetingAudio({ meeting_id: audioMeetingId, confirm: true });
+      if (!mounted.current) return;
+      setFreedBytes(result.freed_bytes);
+      setTranscript(current => current === null ? current
+        : { ...current, audio: { present: false, size_bytes: 0, removable: false } });
+      reload();
+    } catch {
+      if (mounted.current) setAudioFailure("delete");
+    }
+  }, [audioMeetingId, client, mounted, reload]);
+
+  const [meetingFailure, setMeetingFailure] = useState<string | null>(null);
+  const deleteMeeting = useCallback(async (meetingId: string) => {
+    setMeetingFailure(null);
+    try {
+      await client.deleteMeeting({ meeting_id: meetingId });
+      if (!mounted.current) return;
+      setTranscript(current => current?.meeting_id === meetingId ? null : current);
+      setFreedBytes(null);
+      reload();
+    } catch {
+      if (mounted.current) setMeetingFailure(translate("panel.deleteMeetingFailed"));
+    }
+  }, [client, mounted, reload, translate]);
+  const clearedFailure = useCallback(() => setMeetingFailure(null), []);
+
+  const ingestion = useMeetingIngestion({
+    client, meetingId: audioMeetingId, mounted, onSettled: reload,
+  });
+
+  const failureText = audioFailure === null ? null : audioFailure === "delete"
+    ? translate("panel.audioDeleteFailed") : translate("panel.audioRevealFailed");
+
   return {
-    entries, loading, error, selected, transcript, transcriptLoading, transcriptError,
-    disabled: active, select, clear, reload,
-    sync: {
-      pending: syncPending,
-      busy: syncBusy,
-      failure: syncProblem,
-      removed: syncRemoved,
-      request: requestSync,
-      confirm: confirmSync,
-      cancel: cancelSync,
-    },
+    entries, loading, error, selected, transcript, transcriptLoading,
+    transcriptError: transcriptError === null ? null : failureText === null ? transcriptError : transcriptError,
+    audioFailure, freedBytes, select, clear, reload, openAudio, deleteAudio,
+    deleteMeeting, meetingFailure, clearedFailure, ingestion,
   };
+}
+
+/** Format freed bytes for the confirmation line. */
+export function freedLabel(bytes: number, translate: Translate): string {
+  return translate("panel.audioDeleted", { megabytes: megabytes(bytes) });
 }

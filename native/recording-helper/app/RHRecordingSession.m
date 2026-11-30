@@ -30,6 +30,13 @@ static NSError *RHSessionError(NSInteger code, NSString *message) {
 @property(nonatomic, readonly) RHMicrophoneAuthorizer microphoneAuthorizer;
 @property(nonatomic) NSInteger expectedCommandID;
 @property(nonatomic) BOOL journalFailed;
+/**
+ * Meeting timeline origin: the first chunk timestamp this session published.
+ * Tracks are stopped during a pause and their children restart their clocks at
+ * zero on resume, so every track is rebased onto this origin.
+ */
+@property(nonatomic) long long originUs;
+@property(nonatomic) BOOL paused;
 @end
 
 @implementation RHRecordingSession
@@ -74,6 +81,7 @@ static NSError *RHSessionError(NSInteger code, NSString *message) {
   RHChunkHandler chunkHandler = ^(RHChunkMetadata *chunk, NSString *track) {
     RHRecordingSession *strongSelf = weakSelf;
     if (strongSelf == nil) return;
+    if (strongSelf.originUs <= 0) strongSelf.originUs = chunk.startUs;
     NSError *eventError = nil;
     NSDictionary *fields = @{
       @"track": track,
@@ -188,6 +196,19 @@ static NSError *RHSessionError(NSInteger code, NSString *message) {
   else if ([command.action isEqualToString:@"mic_off"]) applied = [self.mic requestOff:error];
   else if ([command.action isEqualToString:@"system_on"]) applied = [self.system requestOn:error];
   else if ([command.action isEqualToString:@"system_off"]) applied = [self.system requestOff:error];
+  else if ([command.action isEqualToString:@"pause"]) {
+    BOOL micStopped = [self.mic requestOff:error];
+    BOOL systemStopped = [self.system requestOff:error];
+    applied = micStopped && systemStopped;
+    if (applied) self.paused = YES;
+  }
+  else if ([command.action isEqualToString:@"resume"]) {
+    self.paused = NO;
+    [self anchorTrackOrigin];
+    // A track that failed before the pause stays failed; the Helper only
+    // restarts capture for tracks that were still capturing.
+    applied = [self.mic resumeRequested:error] && [self.system resumeRequested:error];
+  }
   else if ([command.action isEqualToString:@"stop"]) {
     BOOL micStopped = [self.mic requestOff:error];
     BOOL systemStopped = [self.system requestOff:error];
@@ -204,6 +225,19 @@ static NSError *RHSessionError(NSInteger code, NSString *message) {
     @"error_code": errorCode ?: NSNull.null,
     @"tracks": self.trackSnapshots,
   }];
+}
+
+- (void)anchorTrackOrigin {
+  if (self.originUs <= 0) {
+    long long micOrigin = self.mic.originUs;
+    long long systemOrigin = self.system.originUs;
+    if (micOrigin > 0 && systemOrigin > 0) self.originUs = MIN(micOrigin, systemOrigin);
+    else self.originUs = MAX(micOrigin, systemOrigin);
+  }
+  if (self.originUs > 0) {
+    if (self.mic.originUs <= 0) self.mic.originUs = self.originUs;
+    if (self.system.originUs <= 0) self.system.originUs = self.originUs;
+  }
 }
 
 - (BOOL)failWithCode:(NSString *)code commandID:(NSInteger)commandID {

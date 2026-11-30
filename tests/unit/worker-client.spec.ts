@@ -125,7 +125,7 @@ function client(process: FakeProcess, overrides: Partial<ConstructorParameters<t
       graceMs: 10,
     },
     readyTimeoutMs: 500,
-    runDeadlineMs: 500,
+    runStallTimeoutMs: 500,
     terminationTimeoutMs: 500,
     ...overrides,
   });
@@ -278,26 +278,56 @@ describe("WorkerClient", () => {
     expect(process.terminate).toHaveBeenCalledTimes(1);
   });
 
-  it("does not extend the RUN deadline when progress arrives", async () => {
+  it("extends the RUN window on every progress frame, so a long run is not cut short", async () => {
     let interval: NodeJS.Timeout | undefined;
     let process!: FakeProcess;
+    const frames = 30;
+    let sent = 0;
+    const heartbeat = (): void => {
+      if (sent < frames) {
+        sent += 1;
+        process.stdout.write(encodeFrame({
+          type: "progress",
+          request_id: "request-1",
+          stage: "asr",
+          ratio: sent / frames,
+        }));
+        return;
+      }
+      clearInterval(interval);
+      interval = undefined;
+      // RESULT and exit are produced together so the terminal frame and the
+      // process convergence are never separated by a stall window.
+      process.stdout.write(encodeFrame(result()));
+      process.stdout.end();
+      process.stderr.end();
+      process.outcome.resolve({ exitCode: 0, signal: null });
+    };
     process = fakeProcess(() => {
       if (interval !== undefined) clearInterval(interval);
       process.stdout.end();
       process.stderr.end();
-      process.outcome.resolve({ exitCode: null, signal: "SIGTERM" });
     });
-    const execution = client(process, { runDeadlineMs: 30 }).run(asrRun());
+    const execution = client(process, { runStallTimeoutMs: 60 }).run(asrRun());
     process.stdout.write(encodeFrame(ready()));
     await readRun(process.stdin);
-    interval = setInterval(() => {
-      process.stdout.write(encodeFrame({
-        type: "progress",
-        request_id: "request-1",
-        stage: "asr",
-        ratio: 0.5,
-      }));
-    }, 5);
+    interval = setInterval(heartbeat, 5);
+
+    // 30 frames x 5 ms = 150 ms, well past two 60 ms windows; only silence fails.
+    await expect(execution).resolves.toMatchObject({ type: "result" });
+    expect(sent).toBe(frames);
+    expect(process.terminate).not.toHaveBeenCalled();
+  });
+
+  it("fails a RUN that stays silent past the stall window", async () => {
+    const process = fakeProcess(() => {
+      process.stdout.end();
+      process.stderr.end();
+      process.outcome.resolve({ exitCode: null, signal: "SIGTERM" });
+    });
+    const execution = client(process, { runStallTimeoutMs: 30 }).run(asrRun());
+    process.stdout.write(encodeFrame(ready()));
+    await readRun(process.stdin);
 
     await expect(execution).rejects.toMatchObject({
       code: "WORKER_TIMEOUT",

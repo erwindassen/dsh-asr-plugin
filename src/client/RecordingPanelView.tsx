@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import { recordingErrorCopy } from "./recording-error-copy.js";
 import { Button, Tooltip, StateDot, IconWarningOutlineRegular, IconRefreshOutlineRegular } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { StateDotState } from "@deepseek-ai/dsh-client-ui-primitives";
@@ -10,33 +10,27 @@ import {
   SPEAKER_NAME_MAX_LENGTH,
 } from "../transcripts/speaker-attribution.js";
 import type { RecordingPendingAction, SpeakerAttribution, Translate } from "./RecordingPanel.js";
-import type { IngestionFailure, MeetingIngestion, StoredMeetings, SyncFailure } from "./use-stored-meetings.js";
+import type { MeetingIngestion, StoredMeetings } from "./use-stored-meetings.js";
+import { freedLabel } from "./use-stored-meetings.js";
+import type { UiAppearance } from "./appearance.js";
+import { uiAppearanceStyle } from "./appearance.js";
+import type { StoredMeetingRpcEntry } from "../recording/rpc-contract.js";
 import { RecordingControls, RecordingIcon } from "./RecordingPanelControls.js";
-import { isRecordingActive } from "./recording-view-state.js";
 import type { ConfigForm } from "@deepseek-ai/dsh-client-ui-settings/client";
+import type { MeetingReferenceLocaleKey } from "./meeting-reference-locales.js";
 import { RecognizerSelect } from "./RecognizerSelect.js";
-import { useRecordingPanelLayout } from "./use-recording-panel-layout.js";
+import { useHostedPanelLayout } from "./hosted-panel-layout.js";
 import styles from "./RecordingPanel.module.css";
-
-/** A committed transcript is displayed instead of the live draft. */
-export interface StoredPreview {
-  /** Committed transcript version, or null while it is still loading. */
-  readonly version: number | null;
-  /** The committed transcript could not be read. */
-  readonly failed?: boolean;
-}
 
 export interface PanelViewProps {
   readonly attribution?: SpeakerAttribution | undefined;
+  /** Typeface and text size chosen in the plugin settings. */
+  readonly appearance?: UiAppearance | undefined;
   readonly exportNotice?: string | null;
-  readonly exportTranscript?: (choose: boolean) => Promise<void>;
+  readonly exportTranscript?: () => Promise<void>;
   readonly prepare?: (signal: AbortSignal) => Promise<void>;
   readonly hasRecordingHistory: boolean;
   readonly failure: string | null;
-  readonly canIngest?: boolean;
-  readonly ingestion?: MeetingIngestion | undefined;
-  readonly stored?: StoredPreview | null | undefined;
-  readonly storedMeetings?: StoredMeetings | undefined;
   readonly join: () => Promise<void>;
   readonly pending: boolean;
   readonly pendingAction: RecordingPendingAction;
@@ -50,30 +44,19 @@ export interface PanelViewProps {
   readonly settingsRevision?: number | undefined;
   readonly translate: Translate;
   readonly view: RecordingRpcView | null;
+  /** The stored meetings, their transcripts and their audio. */
+  readonly stored?: StoredMeetings | undefined;
+  /** The delete-audio confirmation, owned by the container. */
+  readonly audioActions?: AudioActions | undefined;
 }
 
-export { isRecordingActive } from "./recording-view-state.js";
-
-/**
- * Ingestion is user-driven: it becomes available only for a committed
- * transcript that is currently displayed and only while no recording owns the
- * draft area.
- */
-export function canIngest(props: Pick<PanelViewProps, "ingestion" | "pending" | "storedMeetings" | "view">): boolean {
-  const stored = props.storedMeetings;
-  if (stored === undefined || props.ingestion === undefined || props.ingestion.running) return false;
-  if (isRecordingActive(props.view) || props.pending) return false;
-  // A meeting displayed from the list needs its transcript loaded first.
-  if (stored.selected !== null) {
-    return stored.transcript !== null && !stored.transcriptLoading && stored.transcriptError === null;
-  }
-  // Otherwise the panel's own meeting can be ingested once it is committed.
-  return props.view?.transcriptVersion !== null && props.view?.transcriptVersion !== undefined;
+function isActive(view: RecordingRpcView | null): boolean {
+  return view?.phase === "starting" || view?.phase === "recording" || view?.phase === "finalizing";
 }
 
 function phaseState(view: RecordingRpcView | null): StateDotState {
   if (waitingForSound(view)) return "warning";
-  if (isRecordingActive(view)) return "ongoing";
+  if (isActive(view)) return "ongoing";
   if (view?.phase === "failed") return "error";
   if (view?.phase === "partial") return "warning";
   return view?.phase === "completed" ? "done" : "idle";
@@ -114,117 +97,56 @@ function RecordingStatus({ pendingAction, translate, view }: Pick<PanelViewProps
   </>;
 }
 
-function Preview({ attribution, preview, stored, translate, view }: Pick<PanelViewProps,
-  "attribution" | "preview" | "stored" | "translate" | "view">) {
-  const names = attribution?.names ?? {};
-  const storedPreview = stored ?? null;
-  const title = translate(storedPreview === null ? "panel.previewAria" : "panel.storedTitle");
-  const storedHint = storedPreview?.failed === true ? "panel.storedLoadFailed" as const
-    : storedPreview?.version === null || storedPreview?.version === undefined
-      ? "panel.storedLoading" as const : "panel.storedEmptyTranscript" as const;
-  const empty = preview.length === 0 ? (storedPreview === null
-    ? translate(view === null ? "panel.readyHint" : "panel.draftWaiting") : translate(storedHint)) : null;
-  const chip = storedPreview === null ? translate("panel.previewSpeaker")
-    : storedPreview.failed === true ? translate("panel.storedLoadFailed")
-      : storedPreview.version === null ? translate("panel.storedLoading")
-        : translate("panel.storedVersion", { version: String(storedPreview.version) });
-  return <div className={styles.preview} aria-label={title}>
+/**
+ * The transcript under the meeting list: the stored one when a meeting is
+ * selected, otherwise the live draft of the recording in progress.
+ *
+ * A stored transcript is read-only, so it never borrows the attribution editor's
+ * in-progress names; it already carries the names the host resolved when it
+ * assembled the page.
+ * @param props - the panel props this section reads.
+ * @returns the preview block.
+ */
+function Preview(props: Pick<PanelViewProps, "attribution" | "preview" | "stored" | "translate" | "view">) {
+  const { attribution, translate, view } = props;
+  const stored = props.stored?.transcript ?? null;
+  const segments = stored === null
+    ? props.preview.map(segment => ({
+      key: String(segment.seq),
+      atMs: segment.startMs,
+      speaker: segment.speakerLabel === null
+        ? null
+        : speakerNameFor(segment.speakerLabel, attribution?.names ?? {}),
+      text: segment.text,
+    }))
+    : stored.segments.map(segment => ({
+      key: String(segment.seq),
+      atMs: segment.startMs,
+      // The host already applied the stored attribution to these names.
+      speaker: segment.speakerLabel,
+      text: segment.text,
+    }));
+  const empty = segments.length > 0
+    ? null
+    : stored === null
+      ? (view === null ? "panel.readyHint" : "panel.draftWaiting")
+      : "panel.storedEmptyTranscript";
+  return <div className={styles.preview} aria-label={stored === null
+    ? translate("panel.previewAria") : translate("panel.storedTitle")}>
     <div className={styles.previewHeading}>
-      <span className={styles.previewTitle}>{title}</span>
-      <span className={styles.chip}>{chip}</span>
+      <span className={styles.previewTitle}>{stored === null
+        ? translate("panel.previewAria") : translate("panel.storedTitle")}</span>
+      <span className={styles.chip}>{translate("panel.previewSpeaker")}</span>
     </div>
     <div className={styles.segments}>
-      {empty !== null && <span className={styles.hint}>{empty}</span>}
-      {preview.map(segment => <div className={styles.segment} key={segment.seq}>
-        <span className={styles.segmentMeta}>{durationClock(segment.startMs)}
-          {segment.speakerLabel !== null && ` · ${speakerNameFor(segment.speakerLabel, names)}`}</span>
+      {empty !== null && <span className={styles.hint}>{translate(empty)}</span>}
+      {segments.map(segment => <div className={styles.segment} key={segment.key}>
+        <span className={styles.segmentMeta}>{durationClock(segment.atMs)}
+          {segment.speaker !== null && segment.speaker !== "" && ` · ${segment.speaker}`}</span>
         <span className={styles.text}>{segment.text}</span>
       </div>)}
     </div>
   </div>;
-}
-
-function storedDate(entry: { readonly started_at: string | null }): string {
-  if (entry.started_at === null) return "";
-  const date = new Date(entry.started_at);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString();
-}
-
-function ingestionFailureKey(failure: IngestionFailure): "panel.ingestNotConfigured" | "panel.ingestBusy"
-  | "panel.ingestTimeout" | "panel.ingestNoModel" | "panel.ingestNoTranscript" | "panel.ingestFailed" {
-  if (failure === "notConfigured") return "panel.ingestNotConfigured";
-  if (failure === "busy") return "panel.ingestBusy";
-  if (failure === "timeout") return "panel.ingestTimeout";
-  if (failure === "noModel") return "panel.ingestNoModel";
-  if (failure === "noTranscript") return "panel.ingestNoTranscript";
-  return "panel.ingestFailed";
-}
-
-/** Maps a sync refusal to the sentence the panel shows under the heading. */
-function syncFailureKey(failure: SyncFailure):
-  "panel.syncNotConfigured" | "panel.syncMissingFolder" | "panel.syncFailed" {
-  if (failure === "notConfigured") return "panel.syncNotConfigured";
-  if (failure === "missingFolder") return "panel.syncMissingFolder";
-  return "panel.syncFailed";
-}
-
-
-/** Committed meetings the panel can preview and ingest into the knowledge base. */
-function StoredMeetingsSection({ ingestion, storedMeetings, translate }: Pick<PanelViewProps,
-  "ingestion" | "storedMeetings" | "translate">) {
-  if (storedMeetings === undefined) return null;
-  const { disabled, entries, error, loading, select, selected, transcriptError, transcriptLoading, sync } = storedMeetings;
-  const busy = ingestion?.running ?? false;
-  const failure = ingestion?.outcome === "failed" ? ingestion.failure : null;
-  const emptyHint = error === null ? translate("panel.storedEmpty") : translate("panel.storedLoadFailed");
-  return <section className={styles.stored} aria-label={translate("panel.storedMeetings")}>
-    <div className={styles.storedHeading}>
-      <span className={styles.previewTitle}>{translate("panel.storedMeetings")}</span>
-      {loading && <span className={styles.spinner} aria-hidden="true" />}
-      <Button variant="ghost" className={styles.syncButton} aria-busy={sync.busy}
-        disabled={sync.busy} onClick={sync.request}>
-        {translate("panel.sync")}
-      </Button>
-    </div>
-    {sync.pending !== null && sync.pending > 0 && <div className={styles.syncRow} role="status">
-      <span className={styles.hint}>{translate("panel.syncConfirm", { count: String(sync.pending) })}</span>
-      <Button variant="ghost" onClick={sync.confirm}>{translate("panel.syncRemove")}</Button>
-      <Button variant="ghost" onClick={sync.cancel}>{translate("panel.syncCancel")}</Button>
-    </div>}
-    {sync.pending === 0 && <p className={styles.hint} role="status">{translate("panel.syncNothing")}</p>}
-    {sync.removed !== null && <p className={styles.hint} role="status">
-      {translate("panel.syncDone", { count: String(sync.removed) })}
-    </p>}
-    {sync.failure !== null && <p className={styles.storedError} role="alert">
-      {translate(syncFailureKey(sync.failure))}
-    </p>}
-    <p className={styles.hint}>{translate("panel.storedHint")}</p>
-    {entries.length === 0 && !loading && <p className={styles.hint}>{emptyHint}</p>}
-    {entries.length > 0 && <div className={styles.storedList} role="listbox" aria-label={translate("panel.storedMeetings")}>
-      {entries.map(entry => {
-        const ingested = entry.ingested_transcript_version !== null
-          && entry.ingested_transcript_version >= entry.transcript_version;
-        const date = storedDate(entry);
-        return <button key={entry.meeting_id} type="button" role="option"
-          aria-selected={selected?.meeting_id === entry.meeting_id}
-          className={styles.storedRow} disabled={disabled || busy}
-          onClick={() => select(entry)}>
-          <span className={styles.storedTitle}>
-            {entry.title === "" ? translate("panel.storedUntitled") : entry.title}
-          </span>
-          {date !== "" && <span className={styles.storedMeta}>{date}</span>}
-          {ingested && <span className={styles.chip}>{translate("panel.storedIngested")}</span>}
-        </button>;
-      })}
-    </div>}
-    {transcriptLoading && <p className={styles.hint} role="status">{translate("panel.storedLoading")}</p>}
-    {transcriptError !== null && <p className={styles.storedError} role="alert">{translate("panel.storedLoadFailed")}</p>}
-    {ingestion?.outcome === "succeeded" && <p className={styles.hint} role="status">{translate("panel.ingested")}</p>}
-    {failure !== null && <p className={styles.storedError} role="alert">{translate(ingestionFailureKey(failure))}</p>}
-    {ingestion?.detail != null && ingestion.detail !== "" && (
-      <p className={styles.storedErrorDetail} role="status">{ingestion.detail}</p>
-    )}
-  </section>;
 }
 
 /**
@@ -258,8 +180,202 @@ function SpeakerAttributionSection({ attribution, translate }: Pick<PanelViewPro
   </>;
 }
 
+/**
+ * The state a stored meeting is in right now, as the list chip shows it. The
+ * live facts win over the stored ones: a meeting that is being recorded or
+ * transcribed is not "not processed".
+ */
+export function meetingState(entry: StoredMeetingRpcEntry): {
+  readonly key: "panel.state.recording" | "panel.state.transcribing" | "panel.state.ingested"
+    | "panel.state.failed" | "panel.state.idle";
+  readonly tone: StateDotState;
+} {
+  if (entry.recording) return { key: "panel.state.recording", tone: "ongoing" };
+  if (entry.transcribing) return { key: "panel.state.transcribing", tone: "ongoing" };
+  if (entry.ingestion.state === "running") return { key: "panel.state.transcribing", tone: "ongoing" };
+  const ingested = entry.ingested_transcript_version !== null
+    && entry.ingested_transcript_version >= entry.transcript_version;
+  if (entry.ingestion.state === "failed") return { key: "panel.state.failed", tone: "error" };
+  if (ingested) return { key: "panel.state.ingested", tone: "done" };
+  return { key: "panel.state.idle", tone: "idle" };
+}
+
+/**
+ * The three actions of a stored transcript: reveal the audio if it still
+ * exists, delete it irreversibly once the user says so twice, and ingest the
+ * committed transcript into the knowledge base.
+ */
+/**
+ * Whether the save button has a transcript to read: the stored meeting on
+ * screen, or a live one whose transcript is already committed.
+ * @param props - the panel props.
+ * @returns whether saving can do anything.
+ */
+function hasTranscript(props: Pick<PanelViewProps, "stored" | "view">): boolean {
+  if (props.stored?.transcript != null) return true;
+  return props.view?.transcriptVersion != null;
+}
+
+function StoredTranscriptHeader({ actions, stored, translate }: {
+  readonly actions: AudioActions | undefined;
+  readonly stored: StoredMeetings;
+  readonly translate: Translate;
+}) {
+  const transcript = stored.transcript;
+  if (transcript === null) return null;
+  const audio = transcript.audio;
+  const ingestion = stored.ingestion;
+  const canIngest = !ingestion.running && transcript.transcript_version >= 1;
+  const confirmingDelete = actions?.confirmingDelete ?? false;
+  const deleteLabel = actions?.deleteLabel ?? confirmAudioDelete(false, translate);
+  return <section className={styles.section} aria-label={translate("panel.section.preview")}>
+    <div className={styles.sectionHeading}>
+      <span>{translate("panel.section.preview")}</span>
+      <span className={styles.chip}>{translate("panel.storedVersion", { version: String(transcript.transcript_version) })}</span>
+    </div>
+    <div className={styles.audioActions}>
+      <Tooltip label={audio.present ? translate("panel.audioOpen") : translate("panel.audioMissing")}>
+        <Button size="sm" className={styles.utility} aria-label={translate("panel.audioOpen")}
+          icon={<RecordingIcon name="audioOff" />} disabled={!audio.present}
+          onClick={() => void stored.openAudio()} />
+      </Tooltip>
+      <Tooltip label={audio.present ? deleteLabel : translate("panel.audioMissing")}>
+        <Button size="sm" className={styles.utility} aria-label={deleteLabel} icon={<RecordingIcon name="trash" />}
+          disabled={!audio.present || !audio.removable}
+          onClick={() => actions?.requestDelete()} />
+      </Tooltip>
+      <span className={styles.spacer} />
+      <Tooltip label={translate(canIngest ? "panel.ingest" : "panel.ingestUnavailable")}>
+        <Button size="sm" variant="ghost" className={styles.ingestControl} aria-label={translate("panel.ingest")}
+          aria-busy={ingestion.running} disabled={!canIngest}
+          onClick={() => void ingestion.start()}>
+          {ingestion.running ? <span className={styles.spinner} aria-hidden="true" /> : <RecordingIcon name="ingest" />}
+        </Button>
+      </Tooltip>
+    </div>
+    {confirmingDelete && audio.present && <p className={`${styles.hint} ${styles.warning}`} role="status">{deleteLabel}</p>}
+    {stored.freedBytes !== null && <p className={styles.hint} role="status">{freedLabel(stored.freedBytes, translate)}</p>}
+    {(stored.audioFailure !== null) && <p className={styles.attributionError} role="alert">
+      {translate(stored.audioFailure === "delete" ? "panel.audioDeleteFailed" : "panel.audioRevealFailed")}
+    </p>}
+    {ingestion.failure !== null && <p className={styles.attributionError} role="alert">
+      {translate(ingestionFailureKey(ingestion.failure))}
+      {ingestion.detail !== null && <span className={styles.hint}> {ingestion.detail}</span>}
+    </p>}
+    {stored.transcriptLoading && <p className={styles.hint}>{translate("panel.meetingsLoading")}</p>}
+    {stored.transcriptError !== null && !stored.transcriptLoading
+      && <p className={styles.attributionError} role="alert">{translate("panel.transcriptFailed")}</p>}
+  </section>;
+}
+
+/**
+ * Ask, then delete: the meeting and its audio go, the knowledge base stays.
+ * @param entry - the row the trash belongs to.
+ * @param stored - the list actions.
+ * @param translate - panel copy.
+ */
+async function confirmMeetingDelete(
+  entry: StoredMeetingRpcEntry, stored: StoredMeetings, translate: Translate,
+): Promise<void> {
+  const title = entry.title || translate("panel.untitled");
+  const asked = typeof window === "undefined" ? true
+    : window.confirm(`${translate("panel.deleteMeeting")}: ${title}\n\n${translate("panel.deleteMeetingConfirm")}`);
+  if (!asked) return;
+  await stored.deleteMeeting(entry.meeting_id);
+}
+
+function elapsedSeconds(startedAtMs: number | null): string | null {
+  if (startedAtMs === null) return null;
+  return String(Math.max(0, Math.round((Date.now() - startedAtMs) / 1_000)));
+}
+
+function MeetingRow({ entry, onDelete, onSelect, selected, translate }: {
+  readonly entry: StoredMeetingRpcEntry;
+  readonly onDelete: (entry: StoredMeetingRpcEntry) => void;
+  readonly onSelect: () => void;
+  readonly selected: boolean;
+  readonly translate: Translate;
+}) {
+  const state = meetingState(entry);
+  const runningSince = entry.ingestion.state === "running" ? elapsedSeconds(entry.ingestion.started_at_ms) : null;
+  const date = entry.started_at === null ? null : new Date(entry.started_at).toLocaleString();
+  // The row is a list option built from two buttons: the body selects, the trash
+  // deletes. A button inside a button is invalid, so they are siblings.
+  return <div role="option" aria-selected={selected} className={styles.meetingRow}
+    data-selected={selected ? "true" : undefined}>
+    <button type="button" className={styles.meetingSelect} onClick={onSelect}>
+      <span className={styles.meetingTitle}>{entry.title || translate("panel.untitled")}</span>
+      <span className={styles.meetingFacts}>
+        {date !== null && <span>{date}</span>}
+        {entry.duration_ms !== null && <span>{durationClock(entry.duration_ms)}</span>}
+      </span>
+      <span className={styles.meetingState} data-tone={state.tone}>
+        <StateDot size={6} state={state.tone} />{translate(state.key)}
+        {runningSince !== null && <span className={styles.hint}> · {translate("panel.runningFor", { seconds: runningSince })}</span>}
+      </span>
+    </button>
+    <Button size="sm" className={styles.meetingDelete} variant="ghost"
+      aria-label={`${translate("panel.deleteMeeting")}: ${entry.title || translate("panel.untitled")}`}
+      title={translate("panel.deleteMeetingConfirm")}
+      icon={<RecordingIcon name="trash" />}
+      onClick={() => onDelete(entry)} />
+  </div>;
+}
+
+/**
+ * The stored meetings, newest first. The list is pushed to: an invalidation
+ * event re-reads it, so a meeting that ends or is ingested appears without the
+ * user doing anything.
+ */
+function StoredMeetingsSection({ stored, translate, view }: {
+  readonly stored: StoredMeetings;
+  readonly translate: Translate;
+  readonly view: RecordingRpcView | null;
+}) {
+  return <section className={styles.section} aria-label={translate("panel.section.meetings")}>
+    <div className={styles.sectionHeading}>
+      <span>{translate("panel.section.meetings")}</span>
+      <Button size="sm" className={styles.utility} aria-label={translate("panel.refreshMeetings")}
+        icon={<IconRefreshOutlineRegular />} onClick={stored.reload} />
+    </div>
+    <div className={styles.meetingList} role="listbox" aria-label={translate("panel.section.meetings")}>
+      {stored.loading && stored.entries.length === 0 && <span className={styles.hint}>{translate("panel.meetingsLoading")}</span>}
+      {stored.error && <span className={`${styles.hint} ${styles.warning}`} role="alert">{translate("panel.meetingsFailed")}</span>}
+      {!stored.loading && !stored.error && stored.entries.length === 0
+        && <span className={styles.hint}>{translate("panel.meetingsEmpty")}</span>}
+      {stored.entries.map(entry => <MeetingRow key={entry.meeting_id} entry={entry} translate={translate}
+        selected={entry.meeting_id === stored.transcript?.meeting_id}
+        onDelete={request => void confirmMeetingDelete(request, stored, translate)}
+        onSelect={() => stored.select(entry.meeting_id)} />)}
+    </div>
+    {stored.meetingFailure !== null && <span className={`${styles.hint} ${styles.warning}`} role="alert">
+      {stored.meetingFailure}
+    </span>}
+    {view !== null && isActive(view) && <span className={styles.hint}>{translate("panel.meetingsLiveHint")}</span>}
+  </section>;
+}
+
+/** What the transcript header offers, and the labels each action carries now. */
+export interface AudioActions {
+  readonly confirmingDelete: boolean;
+  readonly deleteLabel: string;
+  readonly requestDelete: () => void;
+}
+
+function confirmAudioDelete(confirming: boolean, translate: Translate): string {
+  return confirming ? translate("panel.audioDeleteConfirm") : translate("panel.audioDelete");
+}
+
+function ingestionFailureKey(failure: MeetingIngestion["failure"]): MeetingReferenceLocaleKey {
+  if (failure === "notConfigured") return "panel.ingestNotConfigured";
+  if (failure === "noTranscript") return "panel.ingestNoTranscript";
+  if (failure === "busy") return "panel.ingestBusy";
+  if (failure === "noModel") return "panel.ingestNoModel";
+  return "panel.ingestFailed";
+}
+
 function FooterStatus({ translate, view }: Pick<PanelViewProps, "translate" | "view">) {
-  const text = isRecordingActive(view) ? view?.draftStale ? translate("panel.draftStale") : freshness(view, translate)
+  const text = isActive(view) ? view?.draftStale ? translate("panel.draftStale") : freshness(view, translate)
     : view?.finalizationMs === null || view?.finalizationMs === undefined ? translate("panel.previewHint")
       : translate("panel.finalization", { seconds: String(Math.round(view.finalizationMs / 100) / 10) });
   return <span className={`${styles.hint} ${view?.draftStale ? styles.warning : ""}`}>{text}</span>;
@@ -271,42 +387,19 @@ export function RecordingPanelView(props: PanelViewProps) {
     .filter((code): code is string => code != null))];
   const noSignal = codes.length === 1 && codes[0] === "SYSTEM_AUDIO_NO_SIGNAL";
   const failure = codes.length === 0 ? null : [...new Set(codes.map(code => recordingErrorCopy(code, translate)))].join("\n");
-  const headerRef = useRef<HTMLDivElement | null>(null);
-  const [headerWidth, setHeaderWidth] = useState(0);
-  // The header controls keep their natural size, so their total width is the narrowest
-  // window the panel can open at without squeezing the buttons.
-  const compactWidth = Math.max(260, headerWidth);
-  const layout = useRecordingPanelLayout(compactWidth, Math.max(300, compactWidth));
+  // The column supplies width and height; the panel only decides whether its body shows.
+  const layout = useHostedPanelLayout();
   useEffect(() => {
     if (!layout.expanded || props.prepare === undefined) return;
     const controller = new AbortController();
     void props.prepare(controller.signal).catch(() => undefined);
     return () => controller.abort();
   }, [layout.expanded, props.prepare]);
-  useEffect(() => {
-    const header = headerRef.current;
-    if (header === null) return undefined;
-    const measure = () => {
-      const children = Array.from(header.children) as HTMLElement[];
-      const gap = 4;
-      const padding = 10;
-      setHeaderWidth(Math.ceil(children.reduce((total, child) => total + child.offsetWidth, 0)
-        + Math.max(0, children.length - 1) * gap + padding));
-    };
-    measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    observer?.observe(header);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [failure, layout.expanded]);
   const toggleLabel = translate(layout.expanded ? "panel.collapse" : "panel.expand");
-  return <section className={styles.panel} data-expanded={layout.expanded} style={layout.style} aria-label={translate("panel.aria")}>
-    <header className={styles.header} ref={headerRef}>
-      <Button className={styles.move} aria-label={translate("panel.move")} {...layout.move}><RecordingIcon name="grip" /></Button>
-      <RecordingControls {...props} canIngest={canIngest(props)} />
+  return <section className={styles.panel} data-expanded={layout.expanded}
+    style={uiAppearanceStyle(props.appearance ?? { family: "", scale: 1 })} aria-label={translate("panel.aria")}>
+    <header className={styles.header}>
+      <RecordingControls {...props} />
       <span className={styles.spacer} />
       <RecognizerSelect revision={props.settingsRevision} settings={props.settings} translate={translate} />
       {failure !== null && <Tooltip label={failure}>
@@ -316,15 +409,20 @@ export function RecordingPanelView(props: PanelViewProps) {
       <Button className={styles.toggle} aria-label={toggleLabel} aria-expanded={layout.expanded}
         onClick={layout.toggle}><RecordingIcon name={layout.expanded ? "collapse" : "expand"} /></Button>
     </header>
-    {layout.expanded && <>
+    {/* Collapsing hides the body; it never unmounts it, so drafts and edits survive.
+        A collapsed body also leaves the accessibility tree and the tab order. */}
+    <div className={styles.collapsedBody} hidden={!layout.expanded}
+      aria-hidden={layout.expanded ? undefined : true} data-collapsed={!layout.expanded}>
       <div className={styles.body}>
         <RecordingStatus {...props} />
         {failure !== null && <div className={`${styles.error} ${noSignal ? styles.noSignal : ""}`} role="alert">{failure}</div>}
         {codes.some(code => /^[A-Z][A-Z0-9_]{0,99}$/.test(code)) && <details><summary>{translate("panel.error.details")}</summary>
           <code>{codes.filter(code => /^[A-Z][A-Z0-9_]{0,99}$/.test(code)).join(" · ")}</code></details>}
+        {props.stored !== undefined && <StoredMeetingsSection stored={props.stored} translate={translate} view={props.view} />}
+        {props.stored?.transcript != null
+          && <StoredTranscriptHeader actions={props.audioActions} stored={props.stored} translate={translate} />}
         <Preview {...props} />
         <SpeakerAttributionSection attribution={props.attribution} translate={translate} />
-        <StoredMeetingsSection {...props} />
       </div>
       <footer className={styles.footer}>
         {props.exportNotice != null && <span className={styles.hint}>{props.exportNotice}</span>}
@@ -332,15 +430,14 @@ export function RecordingPanelView(props: PanelViewProps) {
         <Tooltip label={translate("panel.exportHint")}>
           <Button size="sm" className={styles.utility} aria-label={props.pendingAction === "export"
             ? translate("panel.exporting") : translate("panel.export")} icon={<RecordingIcon name="export" />}
-            aria-busy={props.pendingAction === "export"} disabled={props.exportTranscript === undefined
-            || props.pending || props.view?.transcriptVersion == null}
-            onClick={event => void props.exportTranscript?.(event.altKey)} />
+            aria-busy={props.pendingAction === "export"}
+            disabled={props.exportTranscript === undefined || props.pending || !hasTranscript(props)}
+            onClick={() => void props.exportTranscript?.()} />
         </Tooltip>
         <Tooltip label={translate("panel.reset")}>
           <Button size="sm" className={styles.utility} aria-label={translate("panel.reset")} icon={<IconRefreshOutlineRegular />} onClick={layout.reset} />
         </Tooltip>
-        <Button className={styles.resize} aria-label={translate("panel.resize")} {...layout.resize}><RecordingIcon name="resize" /></Button>
       </footer>
-    </>}
+    </div>
   </section>;
 }

@@ -23,6 +23,9 @@ export const RECORDING_RPC_ENDPOINTS = [
   "okf/choose-directory",
   "meetings/list",
   "meetings/transcript",
+  "meetings/audio/reveal",
+  "meetings/audio/delete",
+  "meetings/delete",
   "meetings/sync",
   "okf/ingest",
   "okf/ingest/status",
@@ -33,6 +36,7 @@ export type RecordingRpcEndpoint = (typeof RECORDING_RPC_ENDPOINTS)[number];
 export type RecordingRpcPhase =
   | "starting"
   | "recording"
+  | "paused"
   | "finalizing"
   | "completed"
   | "empty"
@@ -70,7 +74,10 @@ export interface RecordingRpcView {
   readonly recordingEndedAtMs: number | null;
   readonly recordingElapsedMs: number | null;
   readonly recordingStartedAtMs: number | null;
+  /** Captured audio, pause-aware: the wall clock minus time spent paused. */
   readonly durationMs: number | null;
+  /** Total time the current meeting spent paused, 0 when it never paused. */
+  readonly pausedMs: number;
   readonly resultStatus: "completed" | "empty" | "partial" | null;
   readonly system: RecordingRpcTrack;
   readonly transcriptVersion: number | null;
@@ -114,65 +121,16 @@ export interface TranscriptExportRpcValue {
   readonly transcript_version: number;
 }
 
-/** One stored meeting the panel can load into its draft view. */
-export interface StoredMeetingRpcEntry {
-  readonly meeting_id: string;
-  readonly title: string;
-  readonly started_at: string | null;
-  readonly duration_ms: number | null;
-  readonly transcript_version: number;
-  readonly status: "completed" | "partial";
-  /** Version the browser already knows is in the knowledge base, or null. */
-  readonly ingested_transcript_version: number | null;
-}
-
-export interface StoredMeetingsRpcPayload {
-  readonly limit?: number;
-}
-
-export interface StoredMeetingsRpcValue {
-  readonly items: readonly StoredMeetingRpcEntry[];
-}
-
-export interface StoredMeetingTranscriptRpcPayload {
-  readonly meeting_id: string;
-}
-
-export interface StoredMeetingTranscriptRpcValue {
-  readonly meeting_id: string;
-  readonly title: string;
-  readonly transcript_version: number;
-  readonly duration_ms: number | null;
-  readonly segments: readonly RecordingRpcSegment[];
-}
-
-/** One reconciliation pass over the Open knowledge base folder. */
-export interface StoredMeetingsSyncRpcPayload {
-  /** false (default) only counts; true removes the missing meetings. */
-  readonly apply?: boolean;
-}
-
-export interface StoredMeetingsSyncRpcValue {
-  readonly removed: number;
-  readonly kept: number;
-}
-
-export interface OkfIngestRpcPayload {
-  readonly meeting_id: string;
-  readonly force?: boolean;
-}
-
-/** One ingestion attempt, from the queue to its terminal state. */
-export interface OkfIngestRpcValue {
-  readonly job_id: string | null;
-  readonly state: "idle" | "running" | "succeeded" | "failed";
-  readonly transcript_version: number | null;
-  readonly error_code: string | null;
-  readonly message: string | null;
-}
-
 export interface RecordingRpcControlPayload {
-  readonly action: "start" | "stop" | "mic_on" | "mic_off" | "system_on" | "system_off";
+  readonly action:
+    | "start"
+    | "pause"
+    | "resume"
+    | "stop"
+    | "mic_on"
+    | "mic_off"
+    | "system_on"
+    | "system_off";
   readonly meeting_id?: string;
   readonly title?: string;
 }
@@ -214,9 +172,137 @@ export interface AudioDeviceInventoryRpc {
   readonly devices: readonly AudioDeviceRpcEntry[];
 }
 
+/** One stored meeting the panel can load into its draft view. */
+export interface StoredMeetingRpcEntry {
+  readonly meeting_id: string;
+  readonly title: string;
+  readonly started_at: string | null;
+  /** Captured audio, pause-aware. */
+  readonly duration_ms: number | null;
+  readonly transcript_version: number;
+  readonly status: "completed" | "partial";
+  /** Version the browser already knows is in the knowledge base, or null. */
+  readonly ingested_transcript_version: number | null;
+  /** Transcription is running for this meeting right now. */
+  readonly transcribing: boolean;
+  /** Capture for this meeting is in progress right now. */
+  readonly recording: boolean;
+  readonly audio: StoredMeetingAudioRpc;
+  readonly ingestion: StoredMeetingIngestionRpc;
+}
+
+/**
+ * Audio presence, computed on the host: a path never crosses the RPC boundary.
+ * `present` is false once the managed file is gone.
+ */
+export interface StoredMeetingAudioRpc {
+  readonly present: boolean;
+  /** Size of the managed audio in bytes, 0 when it is gone. */
+  readonly size_bytes: number;
+  /** False when this meeting has no audio the panel may delete. */
+  readonly removable: boolean;
+}
+
+/** The panel's summary of the last ingestion attempt for one meeting. */
+export interface StoredMeetingIngestionRpc {
+  readonly state: "idle" | "running" | "succeeded" | "failed";
+  readonly transcript_version: number | null;
+  readonly error_code: string | null;
+  readonly started_at_ms: number | null;
+  readonly finished_at_ms: number | null;
+}
+
+export interface StoredMeetingsRpcPayload {
+  readonly limit?: number;
+}
+
+export interface StoredMeetingsRpcValue {
+  readonly items: readonly StoredMeetingRpcEntry[];
+}
+
+export interface StoredMeetingTranscriptRpcPayload {
+  readonly meeting_id: string;
+}
+
+export interface StoredMeetingTranscriptRpcValue {
+  readonly meeting_id: string;
+  readonly title: string;
+  readonly transcript_version: number;
+  readonly duration_ms: number | null;
+  readonly started_at: string | null;
+  readonly audio: StoredMeetingAudioRpc;
+  readonly ingestion: StoredMeetingIngestionRpc;
+  readonly segments: readonly RecordingRpcSegment[];
+}
+
+/** Open or delete one meeting's managed audio; deletion is irreversible. */
+export interface StoredMeetingAudioRpcPayload {
+  readonly meeting_id: string;
+  /** Required by meetings/audio/delete; ignored by meetings/audio/reveal. */
+  readonly confirm?: boolean;
+}
+
+/** Delete the whole meeting: its rows, its transcript and its audio file. */
+export interface StoredMeetingDeleteRpcPayload {
+  readonly meeting_id: string;
+  /** Ignored by this endpoint; deletion always requires the explicit button. */
+  readonly confirm?: boolean;
+}
+
+export interface StoredMeetingDeleteRpcValue {
+  readonly meeting_id: string;
+  readonly freed_bytes: number;
+}
+
+export interface StoredMeetingAudioDeletedRpcValue {
+  readonly meeting_id: string;
+  readonly freed_bytes: number;
+}
+
+/** One reconciliation pass over the Open knowledge base folder. */
+export interface StoredMeetingsSyncRpcPayload {
+  /** false (default) only counts; true removes the missing meetings. */
+  readonly apply?: boolean;
+}
+
+export interface StoredMeetingsSyncRpcValue {
+  readonly removed: number;
+  readonly kept: number;
+}
+
+export interface OkfIngestRpcPayload {
+  readonly meeting_id: string;
+  readonly force?: boolean;
+}
+
+/** One ingestion attempt, from the queue to its terminal state. */
+export interface OkfIngestRpcValue {
+  readonly job_id: string | null;
+  readonly state: "idle" | "running" | "succeeded" | "failed";
+  readonly transcript_version: number | null;
+  readonly error_code: string | null;
+  readonly message: string | null;
+  /** When the running attempt started, for the panel's elapsed clock. */
+  readonly started_at_ms: number | null;
+}
+
+/**
+ * Host → client invalidation envelope. Events never carry rows: the client
+ * refetches what it shows when one arrives.
+ */
+export type RecordingEventRpc =
+  | {
+    readonly kind: "meetings/changed";
+    readonly reason: "created" | "transcribed" | "deleted" | "audio-deleted" | "ingested";
+    readonly meeting_id: string;
+  }
+  | { readonly kind: "recording/changed"; readonly meeting_id: string | null }
+  | { readonly kind: "resync" };
+
 export type RecordingRpcValue = RecordingPermissions | null | ModelDownloadStatus | ModelSettingsStatus | RecordingRpcStateValue | RecordingRpcView | TranscriptExportRpcValue | SpeakerNamesRpcValue | AudioDeviceInventoryRpc | string
-  | StoredMeetingsRpcValue | StoredMeetingTranscriptRpcValue | StoredMeetingsSyncRpcValue | OkfIngestRpcValue
-  | readonly MeetingReferenceRpcCandidate[] | MeetingReferenceRpcCandidate;
+  | readonly MeetingReferenceRpcCandidate[] | MeetingReferenceRpcCandidate
+  | StoredMeetingsRpcValue | StoredMeetingTranscriptRpcValue | StoredMeetingsSyncRpcValue
+  | OkfIngestRpcValue | StoredMeetingAudioDeletedRpcValue | StoredMeetingDeleteRpcValue;
 
 export type RecordingRpcResult<T = RecordingRpcValue> =
   | { readonly ok: true; readonly value: T }

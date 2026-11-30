@@ -3,12 +3,12 @@ import { join, relative, sep } from "node:path";
 
 import {
   buildRecordingTimeline,
-  MAX_RECORDING_CHUNKS_PER_TRACK,
   type RecordingChunk,
   type RecordingTimeline,
   type RecordingTimelineChunk,
   type RecordingTrack,
 } from "./recording-timeline.js";
+import { compactRecordingTimeline } from "./recording-timeline-compaction.js";
 import { openPcm16Wav, PCM_SAMPLE_RATE } from "./wav-reader.js";
 
 const CLOSED_CHUNK_NAME = /^(\d+)-(\d+)\.wav$/;
@@ -112,7 +112,9 @@ class FileClosedRecordingChunks implements ClosedRecordingChunks {
       for (const id of this.known.keys()) {
         if (!seen.has(id)) throw failure("A closed recording chunk disappeared");
       }
-      return this.known.size === 0 ? null : buildRecordingTimeline([...this.known.values()]);
+      return this.known.size === 0
+        ? null
+        : compactRecordingTimeline(buildRecordingTimeline([...this.known.values()]));
     } catch (error) {
       if (error instanceof ClosedRecordingChunkError) throw error;
       throw failure("Closed recording chunks could not be scanned", error);
@@ -146,11 +148,10 @@ class FileClosedRecordingChunks implements ClosedRecordingChunks {
   private async scanTrack(track: RecordingTrack, seen: Set<string>): Promise<void> {
     const root = this.trackRoots[track];
     const entries = await readdir(root, { withFileTypes: true });
-    const wav = entries.filter((entry) => entry.name.endsWith(".wav"));
-    if (wav.length > MAX_RECORDING_CHUNKS_PER_TRACK) {
-      throw failure("Recording track has too many chunks");
-    }
-    for (const entry of wav) {
+    // Meetings are unbounded, so a track directory may hold tens of thousands
+    // of closed chunks. Scan every entry; nothing here caps the count.
+    for (const entry of entries) {
+      if (!entry.name.endsWith(".wav")) continue;
       if (!entry.isFile()) throw failure("Closed chunk must be a regular file");
       const path = await realpath(join(root, entry.name));
       assertInside(this.recordingRoot, path);

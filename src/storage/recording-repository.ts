@@ -54,6 +54,7 @@ export function beginRecordingFinalization(
     const update = database.prepare(`
       UPDATE meetings SET status = 'processing',
         recording_ended_at_ms = COALESCE(recording_ended_at_ms, ?),
+        paused_ms = COALESCE(paused_ms, ?),
         updated_at_ms = max(updated_at_ms, ?, ?)
       WHERE meeting_id = ? AND status = 'recording'
         AND active_run_id = ? AND run_kind = 'recording'
@@ -62,6 +63,7 @@ export function beginRecordingFinalization(
         AND transcript_version = ?
     `).run(
       input.recordingEndedAtMs,
+      pausedMsOrNull(input.pausedMs),
       input.recordingEndedAtMs,
       input.nowMs,
       input.meetingId,
@@ -100,6 +102,18 @@ export function createRecording(
   });
 }
 
+/**
+ * Zero pause is stored as null so a meeting that never paused carries no
+ * pause row at all, and the column stays meaningful for the duration check.
+ */
+function pausedMsOrNull(pausedMs: number | undefined): number | null {
+  if (pausedMs === undefined || pausedMs === 0) return null;
+  if (!Number.isSafeInteger(pausedMs) || pausedMs < 0 || pausedMs > 14_400_000) {
+    throw new MeetingRepositoryError("INVALID_INPUT", "Recording pause total is invalid");
+  }
+  return pausedMs;
+}
+
 export function recordRecordingStarted(
   database: DatabaseSync,
   input: RecordRecordingStartedInput,
@@ -108,6 +122,7 @@ export function recordRecordingStarted(
   return inWriteTransaction(database, () => {
     const update = database.prepare(`
       UPDATE meetings SET recording_started_at_ms = ?,
+        paused_ms = ?,
         updated_at_ms = max(updated_at_ms, ?)
       WHERE meeting_id = ? AND status = 'recording'
         AND active_run_id = ? AND run_kind = 'recording'
@@ -115,6 +130,7 @@ export function recordRecordingStarted(
         AND ? >= created_at_ms
     `).run(
       input.startedAtMs,
+      pausedMsOrNull(input.pausedMs),
       input.startedAtMs,
       input.meetingId,
       input.runId,

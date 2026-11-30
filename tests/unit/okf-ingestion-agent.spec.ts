@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { CreateAgentOptions } from "@deepseek-ai/dsh-agent";
 
-import { createOkfIngestionAgent, DEFAULT_OKF_AGENT_TIMEOUT_MS, OKF_INGEST_SKILL_NAME } from "../../src/okf/ingestion-agent.js";
-import type { OkfAgentHandle, OkfAgentSeed } from "../../src/okf/ingestion-agent.js";
-import { OkfError } from "../../src/okf/contracts.js";
+import {
+  createOkfIngestionAgent,
+  DEFAULT_OKF_AGENT_STALL_TIMEOUT_MS,
+  DEFAULT_OKF_AGENT_TIMEOUT_MS,
+  OKF_INGEST_SKILL_NAME,
+} from "../../src/okf/ingestion-agent.js";
+import type { OkfAgentHandle } from "../../src/okf/ingestion-agent.js";
 import type { OkfAgentPort, OkfAgentRequest, OkfMeetingView } from "../../src/okf/contracts.js";
 
 const SESSION_ID = "session-okf-1";
@@ -33,6 +37,7 @@ interface FakeHandle {
 
 function fakeHandle(behaviour: {
   readonly idle?: () => Promise<void>;
+  readonly progress?: () => Promise<void>;
   readonly onFollowup?: (message: string) => void;
   readonly dispose?: () => Promise<void>;
 } = {}): FakeHandle {
@@ -46,6 +51,9 @@ function fakeHandle(behaviour: {
     whenIdle() {
       return behaviour.idle?.() ?? Promise.resolve();
     },
+    ...(behaviour.progress === undefined
+      ? {}
+      : { whenProgress: () => behaviour.progress!() }),
     interrupt() {
       state.interrupted = true;
     },
@@ -69,24 +77,21 @@ function makeRequest(overrides: { readonly signal?: AbortSignal; readonly transc
 interface Harness {
   readonly port: OkfAgentPort;
   readonly created: CreateAgentOptions[];
-  readonly seeds: OkfAgentSeed[];
   readonly skills: string[];
 }
 
 function harness(overrides: {
   readonly skillAvailable?: (name: string) => boolean;
   readonly create?: (options: CreateAgentOptions) => Promise<OkfAgentHandle>;
-  readonly timeoutMs?: number;
+  readonly stallTimeoutMs?: number;
   readonly sessionId?: () => string;
 } = {}): Harness {
   const created: CreateAgentOptions[] = [];
-  const seeds: OkfAgentSeed[] = [];
   const skills: string[] = [];
   const port = createOkfIngestionAgent({
     agents: {
-      async create(options, seed) {
+      async create(options) {
         created.push(options);
-        seeds.push(seed);
         return overrides.create === undefined ? fakeHandle().handle : await overrides.create(options);
       },
     },
@@ -95,18 +100,12 @@ function harness(overrides: {
       return overrides.skillAvailable === undefined ? true : overrides.skillAvailable(name);
     },
     sessionId: overrides.sessionId ?? (() => SESSION_ID),
-    ...(overrides.timeoutMs === undefined ? {} : { timeoutMs: overrides.timeoutMs }),
+    ...(overrides.stallTimeoutMs === undefined ? {} : { stallTimeoutMs: overrides.stallTimeoutMs }),
   });
-  return { port, created, seeds, skills };
+  return { port, created, skills };
 }
 
 describe("createOkfIngestionAgent", () => {
-  it("hands the bundle and the meeting to the host so it can lend a writer", async () => {
-    const test = harness({ create: async () => fakeHandle().handle });
-    await test.port.ingest(makeRequest());
-    expect(test.seeds).toEqual([{ meetingId: MEETING.meetingId, directory: BUNDLE }]);
-  });
-
   it("does not create a child when the okf skill is unavailable", async () => {
     const test = harness({ skillAvailable: () => false });
     const outcome = await test.port.ingest(makeRequest());
@@ -143,19 +142,12 @@ describe("createOkfIngestionAgent", () => {
     expect(hook.state.disposed).toBe(true);
   });
 
-  it("reports why the child could not start without repeating the bundle path", async () => {
-    const test = harness({ create: async () => { throw new Error(`spawn failed for ${BUNDLE}/nested`); } });
+  it("returns a failed outcome without paths when the child cannot start", async () => {
+    const test = harness({ create: async () => { throw new Error("spawn failed at /secret/path"); } });
     const outcome = await test.port.ingest(makeRequest());
     expect(outcome.kind).toBe("failed");
-    expect(outcome.message).toContain("The Open knowledge base writer could not start.");
-    expect(outcome.message).toContain("spawn failed for <bundle>/nested");
-    expect(outcome.message).not.toContain(BUNDLE);
-  });
-
-  it("keeps a typed refusal instead of blaming the writer", async () => {
-    const refusal = new OkfError("OKF_NO_MODEL", "Choose a model in DSH settings before summarising a meeting");
-    const test = harness({ create: async () => { throw refusal; } });
-    await expect(test.port.ingest(makeRequest())).rejects.toBe(refusal);
+    expect(outcome.message).toBe("The Open knowledge base writer could not start.");
+    expect(outcome.message).not.toContain("/secret");
   });
 
   it("fails without transcript text when the child throws", async () => {
@@ -168,12 +160,49 @@ describe("createOkfIngestionAgent", () => {
     expect(hook.state.disposed).toBe(true);
   });
 
-  it("enforces the timeout, interrupts the child and disposes it", async () => {
+  it("fails a silent child after the stall window, interrupting and disposing it", async () => {
     const hook = fakeHandle({ idle: () => new Promise<void>(() => {}) });
-    const test = harness({ create: async () => hook.handle, timeoutMs: 25 });
+    const test = harness({ create: async () => hook.handle, stallTimeoutMs: 25 });
     const outcome = await test.port.ingest(makeRequest());
     expect(outcome).toEqual({ kind: "failed", message: "Open knowledge base ingestion timed out." });
     expect(hook.state.interrupted).toBe(true);
+    expect(hook.state.disposed).toBe(true);
+  });
+
+  it("keeps a long ingestion alive while the child reports progress", async () => {
+    // 25 ms stall window, progress every 5 ms for 150 ms: six windows of silence
+    // would fail, but the child never goes quiet so the ingestion completes.
+    let progressCount = 0;
+    let finish!: () => void;
+    const hook = fakeHandle({
+      idle: () => new Promise<void>((resolve) => { finish = resolve; }),
+      progress: () => new Promise<void>((resolve) => {
+        setTimeout(() => {
+          progressCount += 1;
+          if (progressCount === 30) finish();
+          resolve();
+        }, 5);
+      }),
+    });
+    const test = harness({ create: async () => hook.handle, stallTimeoutMs: 25 });
+    const outcome = await test.port.ingest(makeRequest());
+    expect(outcome).toEqual({ kind: "ingested" });
+    expect(progressCount).toBeGreaterThanOrEqual(30);
+    expect(hook.state.interrupted).toBe(false);
+    expect(hook.state.disposed).toBe(true);
+  });
+
+  it("leaves no child running when the caller aborts a progressing ingestion", async () => {
+    const controller = new AbortController();
+    const hook = fakeHandle({
+      idle: () => new Promise<void>(() => {}),
+      progress: async () => { await new Promise<void>((resolve) => setTimeout(resolve, 2)); },
+    });
+    const test = harness({ create: async () => hook.handle, stallTimeoutMs: 50 });
+    const ingestion = test.port.ingest(makeRequest({ signal: controller.signal }));
+    setTimeout(() => controller.abort(), 20);
+    const outcome = await ingestion;
+    expect(outcome).toEqual({ kind: "failed", message: "Open knowledge base ingestion was cancelled." });
     expect(hook.state.disposed).toBe(true);
   });
 
@@ -214,7 +243,8 @@ describe("createOkfIngestionAgent", () => {
     expect(test.created).toHaveLength(0);
   });
 
-  it("exposes the default timeout", () => {
-    expect(DEFAULT_OKF_AGENT_TIMEOUT_MS).toBeGreaterThan(0);
+  it("exposes the default stall window, not a wall-clock ceiling", () => {
+    expect(DEFAULT_OKF_AGENT_STALL_TIMEOUT_MS).toBe(10 * 60_000);
+    expect(DEFAULT_OKF_AGENT_TIMEOUT_MS).toBe(DEFAULT_OKF_AGENT_STALL_TIMEOUT_MS);
   });
 });

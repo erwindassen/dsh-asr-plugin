@@ -1,3 +1,11 @@
+import {
+  EVENT_CHANNEL_OPEN_MS,
+  EVENT_CHANNEL_POLL_MS,
+  EVENT_CHANNEL_RETRY_MS,
+  parseEventFrame,
+  type RecordingEventSource,
+  type RecordingEventSubscription,
+} from "./recording-events.js";
 import { callRecordingRpc } from "./recording-rpc-transport.js";
 import type { ClientConnectionRpc } from "@deepseek-ai/dsh-client-connection/client";
 
@@ -8,21 +16,30 @@ import {
   type MeetingReferenceRpcCandidatesPayload,
   type MeetingReferenceRpcPhase,
   type MeetingReferenceRpcResolvePayload,
+  type OkfIngestRpcPayload,
+  type OkfIngestRpcValue,
+  type RecordingEventRpc,
   type RecordingRpcControlPayload,
   type RecordingRpcPhase,
   type RecordingRpcSegment,
   type RecordingRpcStateValue,
   type RecordingRpcTrack,
   type RecordingRpcView,
-  type OkfIngestRpcPayload,
-  type OkfIngestRpcValue,
   type SaveSpeakerNamesRpcPayload,
-  type StoredMeetingRpcEntry,
-  type StoredMeetingTranscriptRpcPayload,
-  type StoredMeetingsSyncRpcPayload,
-  type StoredMeetingTranscriptRpcValue,
   type SpeakerNamesRpcPayload,
   type SpeakerNamesRpcValue,
+  type StoredMeetingAudioRpc,
+  type StoredMeetingAudioRpcPayload,
+  type StoredMeetingDeleteRpcValue,
+  type StoredMeetingAudioDeletedRpcValue,
+  type StoredMeetingIngestionRpc,
+  type StoredMeetingRpcEntry,
+  type StoredMeetingTranscriptRpcPayload,
+  type StoredMeetingTranscriptRpcValue,
+  type StoredMeetingsRpcPayload,
+  type StoredMeetingsRpcValue,
+  type StoredMeetingsSyncRpcPayload,
+  type StoredMeetingsSyncRpcValue,
   type TranscriptExportRpcPayload,
   type TranscriptExportRpcValue,
 } from "../recording/rpc-contract.js";
@@ -37,56 +54,6 @@ function speakerNameMap(value: unknown): Readonly<Record<string, string>> {
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-
-/** One row of the panel's stored-meeting list. */
-function storedMeeting(value: unknown): StoredMeetingRpcEntry {
-  const item = record(value);
-  exact(item, [
-    "meeting_id", "title", "started_at", "duration_ms",
-    "transcript_version", "status", "ingested_transcript_version",
-  ]);
-  if (typeof item.meeting_id !== "string" || !UUID_PATTERN.test(item.meeting_id)) {
-    throw new Error("INVALID_RESPONSE");
-  }
-  if (typeof item.title !== "string") throw new Error("INVALID_RESPONSE");
-  if (item.status !== "completed" && item.status !== "partial") throw new Error("INVALID_RESPONSE");
-  const ingested = item.ingested_transcript_version;
-  return {
-    meeting_id: item.meeting_id,
-    title: item.title,
-    started_at: nullableString(item.started_at),
-    duration_ms: item.duration_ms === null ? null : nonnegativeInteger(item.duration_ms),
-    transcript_version: nonnegativeInteger(item.transcript_version),
-    status: item.status,
-    ingested_transcript_version: ingested === null ? null : nonnegativeInteger(ingested),
-  };
-}
-
-function okfIngestValue(value: unknown): OkfIngestRpcValue {
-  const item = record(value);
-  exact(item, ["job_id", "state", "transcript_version", "error_code", "message"]);
-  const state = item.state;
-  if (state !== "idle" && state !== "running" && state !== "succeeded" && state !== "failed") {
-    throw new Error("INVALID_RESPONSE");
-  }
-  return {
-    job_id: nullableString(item.job_id),
-    state,
-    transcript_version: item.transcript_version === null
-      ? null : nonnegativeInteger(item.transcript_version),
-    error_code: nullableString(item.error_code),
-    message: nullableString(item.message),
-  };
-}
-
-function storedMeetingsSyncValue(value: unknown): { readonly removed: number; readonly kept: number } {
-  const item = record(value);
-  exact(item, ["removed", "kept"]);
-  return {
-    removed: nonnegativeInteger(item.removed),
-    kept: nonnegativeInteger(item.kept),
-  };
-}
 
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("INVALID_RESPONSE");
@@ -126,7 +93,7 @@ function nullableTimestamp(value: unknown): string | null {
 
 function phase(value: unknown): RecordingRpcPhase {
   const phases: readonly RecordingRpcPhase[] = [
-    "starting", "recording", "finalizing", "completed", "empty", "partial", "failed", "cancelled",
+    "starting", "recording", "paused", "finalizing", "completed", "empty", "partial", "failed", "cancelled",
   ];
   if (phases.includes(value as RecordingRpcPhase)) return value as RecordingRpcPhase;
   throw new Error("INVALID_RESPONSE");
@@ -156,7 +123,7 @@ export function parseRecordingRpcView(value: unknown): RecordingRpcView {
   exact(item, [
     "meetingId", "jobId", "phase", "mic", "system", "draftRevision", "draftStale", "latestAudioAtMs",
     "latestDraftAtMs", "recordingStartedAtMs", "recordingEndedAtMs", "recordingElapsedMs",
-    "durationMs", "transcriptVersion", "resultStatus", "finalizationMs", "errorCode",
+    "pausedMs", "durationMs", "transcriptVersion", "resultStatus", "finalizationMs", "errorCode",
   ]);
   if (typeof item.meetingId !== "string" || !UUID_PATTERN.test(item.meetingId)
     || typeof item.jobId !== "string" ||
@@ -185,6 +152,7 @@ export function parseRecordingRpcView(value: unknown): RecordingRpcView {
     recordingStartedAtMs,
     recordingEndedAtMs,
     recordingElapsedMs,
+    pausedMs: nonnegativeInteger(item.pausedMs),
     durationMs: nullableNonnegativeInteger(item.durationMs),
     transcriptVersion: nullableNonnegativeInteger(item.transcriptVersion),
     resultStatus: resultStatus(item.resultStatus),
@@ -299,6 +267,156 @@ function audioDeviceInventory(value: unknown): AudioDeviceInventoryRpc {
   };
 }
 
+function storedAudio(value: unknown): StoredMeetingAudioRpc {
+  const item = record(value);
+  exact(item, ["present", "size_bytes", "removable"]);
+  if (typeof item.present !== "boolean" || typeof item.removable !== "boolean") throw new Error("INVALID_RESPONSE");
+  return {
+    present: item.present,
+    size_bytes: nonnegativeInteger(item.size_bytes),
+    // Audio that is gone can never be removable, whatever the host claims.
+    removable: item.removable && item.present,
+  };
+}
+
+const INGESTION_STATES: readonly StoredMeetingIngestionRpc["state"][] = ["idle", "running", "succeeded", "failed"];
+
+function ingestionState(value: unknown): StoredMeetingIngestionRpc["state"] {
+  if (typeof value !== "string" || !(INGESTION_STATES as readonly string[]).includes(value)) {
+    throw new Error("INVALID_RESPONSE");
+  }
+  return value as StoredMeetingIngestionRpc["state"];
+}
+
+function storedIngestion(value: unknown): StoredMeetingIngestionRpc {
+  const item = record(value);
+  exact(item, ["state", "transcript_version", "error_code", "started_at_ms", "finished_at_ms"]);
+  const startedAtMs = nullableNonnegativeInteger(item.started_at_ms);
+  const finishedAtMs = nullableNonnegativeInteger(item.finished_at_ms);
+  if (startedAtMs !== null && finishedAtMs !== null && finishedAtMs < startedAtMs) {
+    throw new Error("INVALID_RESPONSE");
+  }
+  return {
+    state: ingestionState(item.state),
+    transcript_version: nullableNonnegativeInteger(item.transcript_version),
+    error_code: nullableString(item.error_code),
+    started_at_ms: startedAtMs,
+    finished_at_ms: finishedAtMs,
+  };
+}
+
+function okfIngestValue(value: unknown): OkfIngestRpcValue {
+  const item = record(value);
+  exact(item, ["job_id", "state", "transcript_version", "error_code", "message", "started_at_ms"]);
+  if (item.job_id !== null && (typeof item.job_id !== "string" || item.job_id === "")) {
+    throw new Error("INVALID_RESPONSE");
+  }
+  return {
+    job_id: item.job_id,
+    state: ingestionState(item.state),
+    transcript_version: nullableNonnegativeInteger(item.transcript_version),
+    error_code: nullableString(item.error_code),
+    message: nullableString(item.message),
+    started_at_ms: nullableNonnegativeInteger(item.started_at_ms),
+  };
+}
+
+function storedMeeting(value: unknown): StoredMeetingRpcEntry {
+  const item = record(value);
+  exact(item, [
+    "meeting_id", "title", "started_at", "duration_ms", "transcript_version", "status",
+    "ingested_transcript_version", "transcribing", "recording", "audio", "ingestion",
+  ]);
+  if (typeof item.meeting_id !== "string" || !UUID_PATTERN.test(item.meeting_id)
+    || typeof item.status !== "string" || (item.status !== "completed" && item.status !== "partial")
+    || typeof item.transcribing !== "boolean" || typeof item.recording !== "boolean"
+    || typeof item.title !== "string") {
+    throw new Error("INVALID_RESPONSE");
+  }
+  const audio = storedAudio(item.audio);
+  const ingestion = storedIngestion(item.ingestion);
+  const transcriptVersion = nonnegativeInteger(item.transcript_version);
+  // A version can only be ingested when it exists, and never beyond it.
+  const ingested = nullableNonnegativeInteger(item.ingested_transcript_version);
+  if (ingested !== null && ingested > transcriptVersion) throw new Error("INVALID_RESPONSE");
+  if (ingestion.transcript_version !== null && ingestion.transcript_version > transcriptVersion) {
+    throw new Error("INVALID_RESPONSE");
+  }
+  return {
+    meeting_id: item.meeting_id,
+    title: item.title,
+    started_at: nullableTimestamp(item.started_at),
+    duration_ms: nullableNonnegativeInteger(item.duration_ms),
+    transcript_version: transcriptVersion,
+    status: item.status,
+    ingested_transcript_version: ingested,
+    transcribing: item.transcribing,
+    recording: item.recording,
+    audio,
+    ingestion,
+  };
+}
+
+function storedMeetings(value: unknown): StoredMeetingsRpcValue {
+  const item = record(value);
+  exact(item, ["items"]);
+  if (!Array.isArray(item.items)) throw new Error("INVALID_RESPONSE");
+  return { items: item.items.map(storedMeeting) };
+}
+
+function storedTranscript(value: unknown, meetingId: string): StoredMeetingTranscriptRpcValue {
+  const item = record(value);
+  exact(item, [
+    "meeting_id", "title", "transcript_version", "duration_ms", "started_at", "audio", "ingestion", "segments",
+  ]);
+  if (typeof item.meeting_id !== "string" || item.meeting_id !== meetingId || typeof item.title !== "string") {
+    throw new Error("INVALID_RESPONSE");
+  }
+  if (!Array.isArray(item.segments)) throw new Error("INVALID_RESPONSE");
+  const segments = item.segments.map(segment);
+  // Segments are the transcript's order; a reply in another order is not trusted.
+  if (segments.some((entry, index) => index > 0 && entry.seq <= segments[index - 1]!.seq)) {
+    throw new Error("INVALID_RESPONSE");
+  }
+  const transcriptVersion = nonnegativeInteger(item.transcript_version);
+  const ingestion = storedIngestion(item.ingestion);
+  if (ingestion.transcript_version !== null && ingestion.transcript_version > transcriptVersion) {
+    throw new Error("INVALID_RESPONSE");
+  }
+  return {
+    meeting_id: item.meeting_id,
+    title: item.title,
+    transcript_version: transcriptVersion,
+    duration_ms: nullableNonnegativeInteger(item.duration_ms),
+    started_at: nullableTimestamp(item.started_at),
+    audio: storedAudio(item.audio),
+    ingestion,
+    segments,
+  };
+}
+
+function syncValue(value: unknown): StoredMeetingsSyncRpcValue {
+  const item = record(value);
+  exact(item, ["removed", "kept"]);
+  return { removed: nonnegativeInteger(item.removed), kept: nonnegativeInteger(item.kept) };
+}
+
+function deleteMeetingValue(value: unknown, meetingId: string): StoredMeetingDeleteRpcValue {
+  const shaped = record(value);
+  if (shaped === null || shaped.meeting_id !== meetingId || typeof shaped.freed_bytes !== "number"
+    || !Number.isSafeInteger(shaped.freed_bytes) || shaped.freed_bytes < 0) {
+    throw new Error("INVALID_RESPONSE");
+  }
+  return { freed_bytes: shaped.freed_bytes, meeting_id: shaped.meeting_id };
+}
+
+function audioDeletedValue(value: unknown, meetingId: string): StoredMeetingAudioDeletedRpcValue {
+  const item = record(value);
+  exact(item, ["meeting_id", "freed_bytes"]);
+  if (item.meeting_id !== meetingId) throw new Error("INVALID_RESPONSE");
+  return { meeting_id: meetingId, freed_bytes: nonnegativeInteger(item.freed_bytes) };
+}
+
 async function call(
   rpc: ClientConnectionRpc,
   endpoint: string,
@@ -310,8 +428,23 @@ async function call(
   return result.value;
 }
 
+/** The event channel lives under the recording mount, not on the RPC channel. */
+const EVENT_CHANNEL_PATH = "/dsh-asr-recording/events";
+
+function textOf(data: unknown): string {
+  if (typeof data === "string") return data;
+  throw new Error("INVALID_RESPONSE");
+}
+
 export class RecordingRpcClient {
-  constructor(private readonly rpc: ClientConnectionRpc) {}
+  /**
+   * @param rpc - the unary channel.
+   * @param events - the live channel; without it every subscription polls.
+   */
+  constructor(
+    private readonly rpc: ClientConnectionRpc,
+    private readonly events?: RecordingEventSource,
+  ) {}
 
   async prepareModels(signal?: AbortSignal): Promise<void> {
     if (await call(this.rpc, "models/prepare", {}, signal) !== null) throw new Error("INVALID_RESPONSE");
@@ -375,62 +508,6 @@ export class RecordingRpcClient {
     return { speaker_names: speakerNameMap(value.speaker_names) };
   }
 
-
-  /** Stored meetings the panel can load into its draft view, newest first. */
-  async listMeetings(limit?: number, signal?: AbortSignal): Promise<readonly StoredMeetingRpcEntry[]> {
-    const value = record(await call(
-      this.rpc,
-      "meetings/list",
-      limit === undefined ? {} : { limit },
-      signal,
-    ));
-    exact(value, ["items"]);
-    if (!Array.isArray(value.items)) throw new Error("INVALID_RESPONSE");
-    return value.items.map(storedMeeting);
-  }
-
-  /** Committed transcript of one stored meeting, for the draft view. */
-  async meetingTranscript(
-    payload: StoredMeetingTranscriptRpcPayload,
-    signal?: AbortSignal,
-  ): Promise<StoredMeetingTranscriptRpcValue> {
-    const value = record(await call(this.rpc, "meetings/transcript", payload, signal));
-    exact(value, ["meeting_id", "title", "transcript_version", "duration_ms", "segments"]);
-    if (typeof value.meeting_id !== "string" || !UUID_PATTERN.test(value.meeting_id)) {
-      throw new Error("INVALID_RESPONSE");
-    }
-    if (typeof value.title !== "string") throw new Error("INVALID_RESPONSE");
-    if (!Array.isArray(value.segments)) throw new Error("INVALID_RESPONSE");
-    return {
-      meeting_id: value.meeting_id,
-      title: value.title,
-      transcript_version: nonnegativeInteger(value.transcript_version),
-      duration_ms: value.duration_ms === null ? null : nonnegativeInteger(value.duration_ms),
-      segments: value.segments.map(segment),
-    };
-  }
-
-  /** Starts one ingestion run for a stored meeting. */
-  async ingestMeeting(payload: OkfIngestRpcPayload, signal?: AbortSignal): Promise<OkfIngestRpcValue> {
-    return okfIngestValue(await call(this.rpc, "okf/ingest", payload, signal));
-  }
-
-  /** Reads the current or last ingestion attempt for one stored meeting. */
-  async ingestionStatus(
-    payload: StoredMeetingTranscriptRpcPayload,
-    signal?: AbortSignal,
-  ): Promise<OkfIngestRpcValue> {
-    return okfIngestValue(await call(this.rpc, "okf/ingest/status", payload, signal));
-  }
-
-  /** Counts, or removes, the stored meetings the OKF folder does not hold. */
-  async syncMeetings(
-    payload: StoredMeetingsSyncRpcPayload,
-    signal?: AbortSignal,
-  ): Promise<{ readonly removed: number; readonly kept: number }> {
-    return storedMeetingsSyncValue(await call(this.rpc, "meetings/sync", payload, signal));
-  }
-
   /** Lists CoreAudio devices through the signed helper. */
   async listDevices(signal?: AbortSignal): Promise<AudioDeviceInventoryRpc> {
     return audioDeviceInventory(await call(this.rpc, "devices/list", {}, signal));
@@ -450,5 +527,169 @@ export class RecordingRpcClient {
     if (value === null) return null;
     if (typeof value !== "string" || !value.startsWith("/")) throw new Error("INVALID_RESPONSE");
     return value;
+  }
+
+  /** Stored meetings, newest first, as the panel list shows them. */
+  async listMeetings(payload: StoredMeetingsRpcPayload = {}, signal?: AbortSignal): Promise<StoredMeetingsRpcValue> {
+    return storedMeetings(await call(this.rpc, "meetings/list", payload, signal));
+  }
+
+  /** One meeting's committed transcript with its audio and ingestion facts. */
+  async meetingTranscript(
+    payload: StoredMeetingTranscriptRpcPayload,
+    signal?: AbortSignal,
+  ): Promise<StoredMeetingTranscriptRpcValue> {
+    return storedTranscript(await call(this.rpc, "meetings/transcript", payload, signal), payload.meeting_id);
+  }
+
+  /**
+   * Asks the shell to reveal one meeting's audio. Resolves true when it was
+   * revealed; false means the panel should offer its own open action instead.
+   */
+  async revealMeetingAudio(payload: StoredMeetingAudioRpcPayload, signal?: AbortSignal): Promise<boolean> {
+    const value = await call(this.rpc, "meetings/audio/reveal", payload, signal);
+    if (value === null) return false;
+    if (value !== payload.meeting_id) throw new Error("INVALID_RESPONSE");
+    return true;
+  }
+
+  /** Deletes one meeting's managed audio. Irreversible, so `confirm` is required. */
+  /**
+   * Delete a whole meeting: rows, transcript and audio file. The knowledge base
+   * bundle is a separate derivative and is never touched by this.
+   */
+  async deleteMeeting(payload: { readonly meeting_id: string }, signal?: AbortSignal): Promise<StoredMeetingDeleteRpcValue> {
+    return deleteMeetingValue(await call(this.rpc, "meetings/delete", payload, signal), payload.meeting_id);
+  }
+
+  async deleteMeetingAudio(
+    payload: StoredMeetingAudioRpcPayload,
+    signal?: AbortSignal,
+  ): Promise<StoredMeetingAudioDeletedRpcValue> {
+    if (payload.confirm !== true) throw new Error("CONFIRMATION_REQUIRED");
+    return audioDeletedValue(await call(this.rpc, "meetings/audio/delete", payload, signal), payload.meeting_id);
+  }
+
+  /** Counts, or with `apply` drops, meetings whose knowledge-base file vanished. */
+  async syncMeetings(payload: StoredMeetingsSyncRpcPayload = {}, signal?: AbortSignal): Promise<StoredMeetingsSyncRpcValue> {
+    return syncValue(await call(this.rpc, "meetings/sync", payload, signal));
+  }
+
+  /** Starts one ingestion; the returned state is already the queued attempt. */
+  async ingestMeeting(payload: OkfIngestRpcPayload, signal?: AbortSignal): Promise<OkfIngestRpcValue> {
+    return okfIngestValue(await call(this.rpc, "okf/ingest", payload, signal));
+  }
+
+  /**
+   * The recovery path for ingestion status: the event channel reports change,
+   * this reports the state after a missed event or a reload.
+   */
+  async ingestionStatus(meetingId: string, signal?: AbortSignal): Promise<OkfIngestRpcValue> {
+    return okfIngestValue(await call(this.rpc, "okf/ingest/status", { meeting_id: meetingId }, signal));
+  }
+
+  /**
+   * Subscribes to invalidation events.
+   *
+   * Events push on the Connection's own socket; while that channel is missing,
+   * closing, or reconnecting the subscription polls `onPoll` instead, so the
+   * panel keeps up on every DSH series. A malformed event ends the channel
+   * rather than reaching the listener. Unsubscribing is idempotent.
+   */
+  subscribeEvents(
+    listener: (event: RecordingEventRpc) => void,
+    onPoll: () => void,
+    events: RecordingEventSource | undefined = this.events,
+  ): RecordingEventSubscription {
+    let stopped = false;
+    let socket: ReturnType<RecordingEventSource["openWebSocket"]> | undefined;
+    let polling: ReturnType<typeof setInterval> | undefined;
+    let reconnect: ReturnType<typeof setTimeout> | undefined;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+
+    const poll = () => {
+      try { onPoll(); } catch { /* the panel owns its own refresh failures */ }
+    };
+    const startPolling = () => {
+      if (stopped || polling !== undefined) return;
+      poll();
+      polling = setInterval(poll, EVENT_CHANNEL_POLL_MS);
+    };
+    const stopPolling = () => {
+      clearInterval(polling);
+      polling = undefined;
+    };
+    /** Drop the current socket without unsubscribing, and fall back to polling. */
+    const lose = (closeCode?: number) => {
+      if (stopped) return;
+      clearTimeout(watchdog);
+      watchdog = undefined;
+      const lost = socket;
+      socket = undefined;
+      if (closeCode !== undefined && lost !== undefined) {
+        try { lost.close(closeCode, "dropped"); } catch { /* already closed */ }
+      }
+      startPolling();
+      if (closeCode === undefined) scheduleReconnect();
+    };
+    const scheduleReconnect = () => {
+      if (stopped || reconnect !== undefined) return;
+      attempt += 1;
+      reconnect = setTimeout(() => { reconnect = undefined; open(); },
+        Math.min(EVENT_CHANNEL_RETRY_MS * attempt, EVENT_CHANNEL_POLL_MS));
+    };
+    const open = () => {
+      if (stopped) return;
+      if (events === undefined) { startPolling(); return; }
+      let candidate;
+      try { candidate = events.openWebSocket(EVENT_CHANNEL_PATH); }
+      catch { startPolling(); scheduleReconnect(); return; }
+      socket = candidate;
+      let opened = false;
+      // A channel that neither opens nor errors must not leave the panel
+      // without refreshes, so the watchdog falls back to polling.
+      watchdog = setTimeout(() => { if (!opened) lose(); }, EVENT_CHANNEL_OPEN_MS);
+      candidate.addEventListener("open", () => {
+        if (stopped || socket !== candidate) return;
+        opened = true;
+        clearTimeout(watchdog);
+        watchdog = undefined;
+        attempt = 0;
+        stopPolling();
+        // Events published before this subscription are not replayable from
+        // here, so one refetch after every (re)connect keeps the panel current.
+        poll();
+      });
+      candidate.addEventListener("message", (message) => {
+        if (stopped || socket !== candidate) return;
+        let frame;
+        try { frame = parseEventFrame(textOf(message.data)); }
+        catch {
+          // A malformed event never reaches the listener; the channel is no
+          // longer trustworthy, so it is dropped and polling carries on.
+          lose(1002);
+          return;
+        }
+        if (frame !== null) listener(frame.event);
+      });
+      candidate.addEventListener("error", () => { if (!opened) lose(); });
+      candidate.addEventListener("close", () => { if (socket === candidate) lose(); });
+    };
+    open();
+    return {
+      unsubscribe: () => {
+        if (stopped) return;
+        stopped = true;
+        stopPolling();
+        clearTimeout(reconnect);
+        clearTimeout(watchdog);
+        reconnect = undefined;
+        watchdog = undefined;
+        const closing = socket;
+        socket = undefined;
+        try { closing?.close(1000, "unsubscribed"); } catch { /* already closed */ }
+      },
+    };
   }
 }
