@@ -28,6 +28,10 @@ export interface PanelViewProps {
   readonly appearance?: UiAppearance | undefined;
   readonly exportNotice?: string | null;
   readonly exportTranscript?: () => Promise<void>;
+  /** Opens the file picker; a dismissed picker resolves without a notice. */
+  readonly importAudio?: () => Promise<void>;
+  /** True only while an import call is in flight, so it can show progress. */
+  readonly importPending?: boolean;
   readonly prepare?: (signal: AbortSignal) => Promise<void>;
   readonly hasRecordingHistory: boolean;
   readonly failure: string | null;

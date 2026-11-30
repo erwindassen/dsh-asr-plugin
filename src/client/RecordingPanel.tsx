@@ -206,6 +206,39 @@ export interface SpeakerAttribution {
   readonly update: (label: string, name: string) => void;
 }
 
+interface ImportAudioOptions {
+  readonly client: RecordingRpcClient;
+  readonly mounted: React.RefObject<boolean>;
+  /** The stored-meetings controller; a committed import must appear at once. */
+  readonly reloadMeetings: () => void;
+  readonly setError: (value: string | null) => void;
+  readonly setImportPending: (value: boolean) => void;
+}
+
+/**
+ * Imports one audio file through the shell's picker. The list is reloaded here
+ * rather than left to the `meetings/changed` event, so the new meeting is on
+ * screen as soon as the call returns. A dismissed picker is not an error, so it
+ * leaves the panel exactly as it was.
+ */
+export function useAudioImport(options: ImportAudioOptions) {
+  return useCallback(async () => {
+    options.setImportPending(true);
+    options.setError(null);
+    try {
+      const result = await options.client.importAudio();
+      if (!options.mounted.current) return;
+      if (result.outcome === "imported") options.reloadMeetings();
+    } catch (cause) {
+      if (!options.mounted.current) return;
+      const code = cause instanceof Error ? cause.message : "ENGINE_FAILURE";
+      options.setError(code);
+    } finally {
+      if (options.mounted.current) options.setImportPending(false);
+    }
+  }, [options]);
+}
+
 interface SpeakerAttributionOptions {
   readonly client: RecordingRpcClient;
   readonly labels: readonly string[];
@@ -420,6 +453,9 @@ export function RecordingPanel(props: RecordingPanelProps) {
   const prepare = useCallback((signal: AbortSignal) => client.prepareModels(signal), [client]);
   const [pendingAction, setPending] = useState<RecordingPendingAction>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  // Importing is not a transport action: it must not read as a run in flight,
+  // but every other panel action blocks it and it blocks them in turn.
+  const [importPending, setImportPending] = useState(false);
   useEffect(() => {
     if (pendingAction !== "stop") return;
     const controller = new AbortController();
@@ -470,6 +506,9 @@ export function RecordingPanel(props: RecordingPanelProps) {
     client, mounted: snapshot.mounted, active: true,
     recordingPhase: snapshot.view?.phase ?? null, translate,
   });
+  const importAudio = useAudioImport({
+    client, mounted: snapshot.mounted, reloadMeetings: stored.reload, setError: snapshot.setError, setImportPending,
+  });
   const exportTranscript = useTranscriptExport({
     client, labels, mounted: snapshot.mounted, setError: snapshot.setError, setNotice: setExportNotice,
     setPending, settings, speakerNames: attribution.names, translate,
@@ -480,9 +519,12 @@ export function RecordingPanel(props: RecordingPanelProps) {
   useEffect(() => { setConfirmingDelete(false); }, [stored.transcript?.meeting_id]);
   const audioActions = useAudioActions(stored, confirmingDelete, setConfirmingDelete, translate);
   const appearance = useMemo(() => readUiAppearance(settingsSnapshot?.value), [settingsSnapshot?.value]);
-  return <RecordingPanelView appearance={appearance} audioActions={audioActions} stored={stored} devices={devices} exportNotice={exportNotice} exportTranscript={exportTranscript}
-    refreshDevices={refreshDevices} selectDevice={selectDevice} selectedDevices={selectedDevices}
-    failure={failure} join={join} pending={pendingAction !== null} pendingAction={pendingAction}
+  return <RecordingPanelView appearance={appearance} audioActions={audioActions} stored={stored}
+    devices={devices} exportNotice={exportNotice} exportTranscript={exportTranscript}
+    importAudio={importAudio} refreshDevices={refreshDevices} selectDevice={selectDevice}
+    selectedDevices={selectedDevices}
+    failure={failure} importPending={importPending} join={join}
+    pending={pendingAction !== null || importPending} pendingAction={pendingAction}
     attribution={attribution} hasRecordingHistory={snapshot.hasRecordingHistory} prepare={prepare}
     preview={snapshot.preview} run={run} settings={settings} settingsRevision={settingsSnapshot?.revision}
     translate={translate} view={snapshot.view} />;
