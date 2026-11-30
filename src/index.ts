@@ -27,6 +27,7 @@ import { createProductRecordingFactories } from "./recording/product-factories.j
 import { RecordingModelWorker } from "./recording/model-worker.js";
 import { registerRecordingHostRpc } from "./recording/host-rpc.js";
 import { createMacDirectoryPicker } from "./transcripts/directory-picker.js";
+import { createMacFilePicker } from "./transcripts/file-picker.js";
 import { createMacSaveFilePicker } from "./transcripts/save-file-picker.js";
 import { createTranscriptExportControl } from "./transcripts/transcript-export-control.js";
 import { installOkfHost, type OkfHost } from "./host/okf-host.js";
@@ -382,6 +383,9 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
       prompt: "Choose a folder for the Open knowledge base",
       ...(signal === undefined ? {} : { signal }),
     });
+    // The panel's import action picks one audio file in the native dialog; the
+    // path never crosses RPC, only the ids of the run it started.
+    const chooseAudioFile = createMacFilePicker({ subprocess: context.subprocess });
     // The stored-meeting panel reads the same live handles the RPC layer uses, so
     // a row never reports audio or a run that the application disagrees with.
     // Audio presence is measured from the managed store on every call: the
@@ -435,7 +439,7 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
             return { freed_bytes: outcome.freedBytes, meeting_id: outcome.meetingId };
           },
         },
-      });
+      }, chooseAudioFile);
       webContext.effect(() => removeRpc, "dsh-asr: recording client RPC");
     });
   } catch (error) {
