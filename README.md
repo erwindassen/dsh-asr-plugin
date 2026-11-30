@@ -113,8 +113,9 @@ minutes. Audio, drafts and speaker state remain separate for each meeting.
 
 Select a DSH session to record, or ask the DSH agent to import an absolute local
 audio path. Use the `@` picker to reference a meeting and request reading or export.
-File writes use DSH Approval. Meetings persist independently of DSH sessions and
-workspaces.
+The panel's import action opens the native "choose file" dialog and starts the
+same transcription run from the chosen audio file. File writes use DSH Approval.
+Meetings persist independently of DSH sessions and workspaces.
 
 The compact recorder shows the active capture controls:
 

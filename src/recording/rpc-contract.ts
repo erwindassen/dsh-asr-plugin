@@ -27,6 +27,7 @@ export const RECORDING_RPC_ENDPOINTS = [
   "meetings/audio/delete",
   "meetings/delete",
   "meetings/sync",
+  "meetings/import",
   "okf/ingest",
   "okf/ingest/status",
 ] as const;
@@ -287,6 +288,18 @@ export interface OkfIngestRpcValue {
 }
 
 /**
+ * The outcome of one native "choose audio file" dialog. `cancelled` carries no
+ * meeting, because nothing was imported; `imported` carries the ids the panel
+ * follows the new transcription run with.
+ */
+export interface RecordingImportRpcResult {
+  readonly outcome: "imported" | "cancelled";
+  readonly meetingId: string | null;
+  readonly jobId: string | null;
+  readonly status: "processing" | null;
+}
+
+/**
  * Host → client invalidation envelope. Events never carry rows: the client
  * refetches what it shows when one arrives.
  */
@@ -302,7 +315,8 @@ export type RecordingEventRpc =
 export type RecordingRpcValue = RecordingPermissions | null | ModelDownloadStatus | ModelSettingsStatus | RecordingRpcStateValue | RecordingRpcView | TranscriptExportRpcValue | SpeakerNamesRpcValue | AudioDeviceInventoryRpc | string
   | readonly MeetingReferenceRpcCandidate[] | MeetingReferenceRpcCandidate
   | StoredMeetingsRpcValue | StoredMeetingTranscriptRpcValue | StoredMeetingsSyncRpcValue
-  | OkfIngestRpcValue | StoredMeetingAudioDeletedRpcValue | StoredMeetingDeleteRpcValue;
+  | OkfIngestRpcValue | StoredMeetingAudioDeletedRpcValue | StoredMeetingDeleteRpcValue
+  | RecordingImportRpcResult;
 
 export type RecordingRpcResult<T = RecordingRpcValue> =
   | { readonly ok: true; readonly value: T }
