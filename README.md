@@ -94,9 +94,11 @@ recorder panel and that same settings page. Text size is a multiplier from 0.75�
 to 1.75×, applied to each surface's own base size; a preview shows the result
 before you save. Leave the family empty to keep DSH's typography.
 
-The two values live in `ui_font_family` and `ui_font_scale`. They affect only the
-plugin's own text, never the DSH conversation, and they never reach exported
-transcripts or the knowledge bundle.
+The two values live in `ui_font_family` and `ui_font_scale`. Both are volatile
+config fields, which is what lets the settings page write them without a restart —
+the Host refuses a settings write to a field that is not volatile. They affect
+only the plugin's own text, never the DSH conversation, and they never reach
+exported transcripts or the knowledge bundle.
 
 ## Recording and meeting access
 
