@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "project": "Bitbook",
+    "historicalRepository": "https://github.com/kunji163/clerki.git",
+    "revision": "44887f62f7b1a69fcc9d23583aa8df8f11898aca",
+    "sourcePath": "audio-native/",
+    "license": "BSD-2-Clause"
+  },
+  "product": {
+    "bundleIdentifier": "com.bitbook.dsh-asr.recording-helper",
+    "architecture": "arm64",
+    "minimumOS": "13.5",
+    "systemAudioMinimumOS": "14.2",
+    "distribution": "public",
+    "signingMode": "ad-hoc",
+    "signingIdentity": null,
+    "teamIdentifier": null,
+    "designatedRequirement": null,
+    "permissionProbeEligible": true,
+    "hardenedRuntime": true,
+    "notarization": "not-verified",
+    "entitlements": {
+      "app": [
+        "com.apple.security.device.audio-input"
+      ],
+      "microphone": [
+        "com.apple.security.device.audio-input"
+      ],
+      "systemAudio": []
+    }
+  },
+  "components": {
+    "helper": {
+      "minimumOS": "13.5",
+      "relativePath": "Contents/MacOS/DSHASRRecordingHelper"
+    },
+    "microphone": {
+      "minimumOS": "13.5",
+      "relativePath": "Contents/Helpers/dsh-asr-capture-mic"
+    },
+    "systemAudio": {
+      "minimumOS": "14.2",
+      "relativePath": "Contents/Helpers/dsh-asr-capture-system"
+    }
+  },
+  "treeSha256": "9498a6a31c5bf60910749bb915f3f11b1c5ea8167eabe172294d5b379e0e1cdb",
+  "files": [
+    {
+      "relativePath": "Contents/Helpers/dsh-asr-capture-mic",
+      "byteLength": 220720,
+      "sha256": "6f7855f3988ac23121473cb8b1d41b8d52bfb9e6e32684de2742b5360cecd425"
+    },
+    {
+      "relativePath": "Contents/Helpers/dsh-asr-capture-system",
+      "byteLength": 375552,
+      "sha256": "a6f79f55303a0aa1fde06ba666fbc91882b500acf6927e66d874c44cebb9bcdf"
+    },
+    {
+      "relativePath": "Contents/Info.plist",
+      "byteLength": 1189,
+      "sha256": "4d4210c66e3bd16b9dadc458c914167af9e4cc36ee793790436d1586ab5cebeb"
+    },
+    {
+      "relativePath": "Contents/MacOS/DSHASRRecordingHelper",
+      "byteLength": 156544,
+      "sha256": "9bd64e9bebc8498821fb772512ae9a69d64b934471d3a6057f2c1629be1974f6"
+    },
+    {
+      "relativePath": "Contents/Resources/en.lproj/InfoPlist.strings",
+      "byteLength": 345,
+      "sha256": "2bc9e8bf1cf68e9752e924361b5fbb8bd0fa74d762f990747ca7adf8b17b08a8"
+    },
+    {
+      "relativePath": "Contents/Resources/zh-Hans.lproj/InfoPlist.strings",
+      "byteLength": 319,
+      "sha256": "f0f5f07cfa7fa8fcfe287004b4c8c7fe81e9e4b36dfbdeaddac3ed634493df1d"
+    },
+    {
+      "relativePath": "Contents/_CodeSignature/CodeResources",
+      "byteLength": 3425,
+      "sha256": "d312558834104dc972064a8992f92a277ffa756bcb5efc04f9a7c8ed6c8bbee1"
+    }
+  ]
+}
