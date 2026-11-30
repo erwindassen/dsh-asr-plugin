@@ -19,6 +19,7 @@ import {
   type OkfIngestRpcPayload,
   type OkfIngestRpcValue,
   type RecordingEventRpc,
+  type RecordingImportRpcResult,
   type RecordingRpcControlPayload,
   type RecordingRpcPhase,
   type RecordingRpcSegment,
@@ -417,6 +418,24 @@ function audioDeletedValue(value: unknown, meetingId: string): StoredMeetingAudi
   return { meeting_id: meetingId, freed_bytes: nonnegativeInteger(item.freed_bytes) };
 }
 
+function importResult(value: unknown): RecordingImportRpcResult {
+  const item = record(value);
+  exact(item, ["outcome", "meetingId", "jobId", "status"]);
+  if (item.outcome === "cancelled") {
+    // Nothing was chosen, so there is nothing to point at.
+    if (item.meetingId !== null || item.jobId !== null || item.status !== null) throw new Error("INVALID_RESPONSE");
+    return { jobId: null, meetingId: null, outcome: "cancelled", status: null };
+  }
+  const meetingId = item.meetingId;
+  const jobId = item.jobId;
+  if (item.outcome !== "imported" || item.status !== "processing"
+    || typeof meetingId !== "string" || !UUID_PATTERN.test(meetingId)
+    || typeof jobId !== "string" || jobId === "") {
+    throw new Error("INVALID_RESPONSE");
+  }
+  return { jobId, meetingId, outcome: "imported", status: "processing" };
+}
+
 async function call(
   rpc: ClientConnectionRpc,
   endpoint: string,
@@ -485,6 +504,15 @@ export class RecordingRpcClient {
     signal?: AbortSignal,
   ): Promise<TranscriptExportRpcValue> {
     return transcriptExportValue(await call(this.rpc, "transcripts/export", payload, signal));
+  }
+
+  /**
+   * Opens the shell's file picker and queues the chosen audio for
+   * transcription. A dismissed picker is an outcome, not a failure, so the
+   * caller can stay silent about it.
+   */
+  async importAudio(signal?: AbortSignal): Promise<RecordingImportRpcResult> {
+    return importResult(await call(this.rpc, "meetings/import", {}, signal));
   }
 
 

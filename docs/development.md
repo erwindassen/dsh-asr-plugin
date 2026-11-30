@@ -97,6 +97,13 @@ destination always comes from the native save dialog (`transcripts/save-file-pic
 an AppleScript `choose file name` behind the subprocess seam), never from a stored
 folder setting.
 
+Importing from the panel is one more dialog behind the same subprocess seam:
+`meetings/import` takes an empty payload, opens `transcripts/file-picker.ts` (an
+AppleScript `choose file`), and runs `MeetingApplication.startImport` on the path
+the dialog returned. The path never crosses RPC; the reply carries the started
+meeting and job ids, or `cancelled` with nulls when the dialog was dismissed. A
+host without the picker answers the endpoint as unknown rather than crashing.
+
 Draft revisions are replaceable and separate from committed transcript versions.
 
 ## Model and recording lifecycle

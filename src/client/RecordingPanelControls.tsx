@@ -51,6 +51,49 @@ function MainControl({ pending, pendingAction, run, translate, view }: Pick<Pane
 }
 
 /**
+ * Why importing is unavailable right now, or null when it is allowed. A
+ * disabled button is skipped by the mouse and the keyboard, so the reason has
+ * to travel in the tooltip, and the click handler repeats the same test rather
+ * than relying on the attribute alone.
+ */
+export function importBlockedReason(
+  view: RecordingRpcView | null,
+  pending: boolean,
+): MeetingReferenceLocaleKey | null {
+  if (pending) return "panel.importDisabled.busy";
+  if (view?.phase === "recording" || view?.phase === "paused") return "panel.importDisabled.recording";
+  if (view?.phase === "starting" || view?.phase === "finalizing") return "panel.importDisabled.processing";
+  return null;
+}
+
+function ImportControl({ importAudio, importPending, pending, translate, view }: Pick<PanelViewProps,
+"importAudio" | "importPending" | "pending" | "translate" | "view">) {
+  const running = importPending === true;
+  // One import at a time: a second press while the picker is open is ignored.
+  const [pressed, setPressed] = useState(false);
+  const inFlight = useRef(false);
+  const blocked = running || pressed ? "panel.importDisabled.busy" as const : importBlockedReason(view, pending);
+  const press = () => {
+    if (blocked !== null || inFlight.current) return;
+    inFlight.current = true;
+    setPressed(true);
+    void Promise.resolve(importAudio?.()).finally(() => { inFlight.current = false; setPressed(false); });
+  };
+  const label = translate(running ? "panel.importBusy" : "panel.import");
+  // A blocked button keeps its name in the tooltip and adds the reason; an idle
+  // one explains what pressing it will do.
+  const hint = translate(blocked ?? "panel.importing");
+  return <Tooltip label={blocked === null ? hint : `${label} · ${hint}`}>
+    <Button variant="ghost" className={`${styles.control} ${blocked !== null ? styles.off : ""}`}
+      aria-label={label} aria-busy={running} aria-disabled={blocked !== null} disabled={blocked !== null}
+      onClick={press}>
+      {running ? <span className={styles.spinner} aria-hidden="true" />
+        : <RecordingIcon name="ingest" />}
+    </Button>
+  </Tooltip>;
+}
+
+/**
  * Pausing is not stopping: the meeting, its clock and its draft all survive, so
  * the control only exists while one is being captured and turns into its
  * reverse when the meeting is paused.
@@ -177,10 +220,14 @@ function TrackButton({ devices, pending, pendingAction, refreshDevices, run, sel
   </div>;
 }
 
-/** The transport row: start or stop, pause or resume, the two tracks, and the reference. */
+/**
+ * The transport row: import, start or stop, pause or resume, the two tracks,
+ * and the reference.
+ */
 export function RecordingControls(props: PanelViewProps) {
   const canReference = props.hasRecordingHistory || props.view?.recordingStartedAtMs != null;
   return <>
+    <ImportControl {...props} />
     <MainControl {...props} />
     <PauseControl {...props} />
     <TrackButton {...props} track="mic" /><TrackButton {...props} track="system" />

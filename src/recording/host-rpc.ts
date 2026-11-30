@@ -2,6 +2,7 @@ import type { ModelDownloadControl } from "../assets/model-download-contract.js"
 import type { ModelSettingsStatus } from "../assets/model-settings-contract.js";
 import type { RecordingPermissionControl } from "./permission-contract.js";
 import type { TranscriptExportControl } from "../transcripts/transcript-export-contract.js";
+import { PickerError } from "../transcripts/directory-picker.js";
 import { normalizeSpeakerName } from "../transcripts/speaker-attribution.js";
 import type { AudioDeviceService } from "./audio-devices.js";
 import type { MeetingApplication } from "../application/meeting-application.js";
@@ -14,6 +15,7 @@ import {
   type MeetingReferenceRpcResolvePayload,
   type OkfIngestRpcValue,
   type RecordingRpcControlPayload,
+  type RecordingImportRpcResult,
   type RecordingRpcResult,
   type RecordingRpcSegment,
   type StoredMeetingAudioRpc,
@@ -238,6 +240,24 @@ function failure(error: unknown): RecordingRpcResult {
   return { ok: false, error: { code: "internal", message: code, details: {} } };
 }
 
+/**
+ * A dialog that never opened is not an import failure: the picker kinds are
+ * translated into stable codes so the panel can say what went wrong instead of
+ * reporting the internal picker class name.
+ */
+function pickerFailure(error: unknown): unknown {
+  if (!(error instanceof PickerError)) return error;
+  return Object.assign(new Error(error.message), {
+    code: error.kind === "cancelled" ? "CANCELLED_BY_USER" : "IMPORT_PICKER_FAILED",
+  });
+}
+
+/** Absolute path under the same bounds the Agent's import tool enforces. */
+function pickedAudioPath(path: string): string {
+  if (path.length < 1 || path.length > 4_096 || !path.startsWith("/")) inputError();
+  return path;
+}
+
 /** The stored-meeting panel and its bundle sync, kept out of the positional list. */
 export interface StoredMeetingRpcPorts {
   readonly panel: StoredMeetingPanelPort;
@@ -444,9 +464,41 @@ export function registerRecordingHostRpc(
   chooseOkfDirectory?: (signal?: AbortSignal) => Promise<string | null>,
   speakerNames?: SpeakerNameStore,
   stored?: StoredMeetingRpcPorts,
+  chooseAudioFile?: (signal?: AbortSignal) => Promise<string | null>,
 ): () => Promise<void> {
   return connection.rpc.handle(RECORDING_RPC_CHANNEL, async (endpoint, payload, signal) => {
     try {
+      if (endpoint === "meetings/import") {
+        emptyPayload(payload);
+        // No dialog capability means this host cannot import from the panel;
+        // that is a missing endpoint, not a crash.
+        if (chooseAudioFile === undefined) throw new Error("UNKNOWN_ENDPOINT");
+        let path: string | null;
+        try {
+          path = await (signal.aborted ? Promise.resolve(null) : chooseAudioFile(signal));
+        } catch (error) {
+          throw pickerFailure(error);
+        }
+        if (path === null) {
+          const cancelled: RecordingImportRpcResult = {
+            outcome: "cancelled",
+            meetingId: null,
+            jobId: null,
+            status: null,
+          };
+          return { ok: true, value: cancelled };
+        }
+        // The signal travels on: a client that gives up cancels the run, and a
+        // run that cannot start releases its verified audio instead of leaking it.
+        const started = await application.startImport({ path: pickedAudioPath(path), signal });
+        const imported: RecordingImportRpcResult = {
+          outcome: "imported",
+          meetingId: started.meetingId,
+          jobId: started.jobId,
+          status: started.status,
+        };
+        return { ok: true, value: imported };
+      }
       if (endpoint === "okf/choose-directory" && chooseOkfDirectory !== undefined) {
         emptyPayload(payload);
         return { ok: true, value: await chooseOkfDirectory(signal) };

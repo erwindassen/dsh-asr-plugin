@@ -2,7 +2,7 @@ import { ModelDownloadController } from "./assets/model-download-controller.js";
 import { readModelSettings } from "./assets/model-settings.js";
 import { chmod, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -27,6 +27,7 @@ import { createProductRecordingFactories } from "./recording/product-factories.j
 import { RecordingModelWorker } from "./recording/model-worker.js";
 import { registerRecordingHostRpc } from "./recording/host-rpc.js";
 import { createMacDirectoryPicker } from "./transcripts/directory-picker.js";
+import { createMacFilePicker } from "./transcripts/file-picker.js";
 import { createMacSaveFilePicker } from "./transcripts/save-file-picker.js";
 import { createTranscriptExportControl } from "./transcripts/transcript-export-control.js";
 import { installOkfHost, type OkfHost } from "./host/okf-host.js";
@@ -382,6 +383,19 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
       prompt: "Choose a folder for the Open knowledge base",
       ...(signal === undefined ? {} : { signal }),
     });
+    // The panel's import action picks one audio file in the native dialog; the
+    // path never crosses RPC, only the ids of the run it started.
+    // The dialog opens where the user last chose audio, so a second import does
+    // not walk back to `/` every time.
+    const pickAudioFile = createMacFilePicker({ subprocess: context.subprocess });
+    let lastImportedDirectory = paths.dataRoot;
+    const chooseAudioFile = (signal?: AbortSignal) => pickAudioFile({
+      defaultDirectory: lastImportedDirectory,
+      ...(signal === undefined ? {} : { signal }),
+    }).then((path) => {
+      if (path !== null) lastImportedDirectory = dirname(path);
+      return path;
+    });
     // The stored-meeting panel reads the same live handles the RPC layer uses, so
     // a row never reports audio or a run that the application disagrees with.
     // Audio presence is measured from the managed store on every call: the
@@ -435,7 +449,7 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
             return { freed_bytes: outcome.freedBytes, meeting_id: outcome.meetingId };
           },
         },
-      });
+      }, chooseAudioFile);
       webContext.effect(() => removeRpc, "dsh-asr: recording client RPC");
     });
   } catch (error) {
