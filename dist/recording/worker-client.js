@@ -207,6 +207,10 @@ class ActiveRecordingWorkerSession {
                 this.extendFinalizeWindow();
                 this.startOptions.onWarning?.(event.message);
             }
+            else if (event.type === "progress") {
+                this.extendFinalizeWindow();
+                this.startOptions.onProgress?.(event.message);
+            }
             else if (this.phase !== "finalize") {
                 this.phase = "termination";
                 this.deadline = performance.now() + this.options.terminationTimeoutMs;

@@ -1,4 +1,5 @@
 import { createJobProgressSource } from "../jobs/progress-source.js";
+import { setTimeout as delay } from "node:timers/promises";
 import { finalizeRecordingRun, recordingFinalizationDeadline, waitForRecordingFinalization, } from "../application/recording-finalization.js";
 const DRAFT_STALE_MS = 10_000;
 /**
@@ -9,6 +10,29 @@ const DRAFT_STALE_MS = 10_000;
  */
 const ACTIVE_PHASES = ["starting", "recording", "paused"];
 const CAPTURING_PHASES = ["recording", "paused"];
+/**
+ * Worker restarts across the whole recording. A crash loses the in-memory
+ * authoritative state, but captured audio stays on disk and the final cache is
+ * durable, so a replacement Worker rebuilds from disk instead of failing the
+ * meeting. Recovery is bounded so a Worker that cannot stay up still ends with
+ * an explicit error instead of an endless launch loop.
+ */
+const MAX_WORKER_RESTARTS = 3;
+const WORKER_RESTART_BASE_DELAY_MS = 250;
+const WORKER_RESTART_MAX_DELAY_MS = 4_000;
+/**
+ * Finalization failures that a replacement Worker cannot fix. Anything else is
+ * treated as "this Worker is not coming back" and retried once on a new one.
+ */
+const FAILED_FINALIZATION_CODES = new Set([
+    "AUDIO_READ_FAILED",
+    "ASSET_MISMATCH",
+    "INVALID_REQUEST",
+    "MODEL_LOAD_FAILED",
+    "STORAGE_FAILURE",
+    "WORKER_CANCELLED",
+    "WORKER_PROTOCOL_ERROR",
+]);
 function deferred() {
     let settled = false;
     let rejectPromise;
@@ -112,8 +136,26 @@ export class RecordingSession {
     resultStatus = null;
     workerFailure = null;
     workerLayout = null;
-    workerRestarted = false;
+    workerRestartAttempts = 0;
+    workerRestarts = 0;
     workerSession = null;
+    finalizationProgressListeners = new Set();
+    renderedProgress = null;
+    renderedProgressKey = null;
+    lastWorkerWarning = null;
+    /**
+     * Bridge from Worker activity to the finalization stall window. Every
+     * revision and warning frame means the Worker is alive and moving, so the
+     * window re-arms and a long recording is bounded only by silence.
+     */
+    finalizationProgress = {
+        subscribe: (listener) => {
+            this.finalizationProgressListeners.add(listener);
+            return () => {
+                this.finalizationProgressListeners.delete(listener);
+            };
+        },
+    };
     constructor(identity, dependencies, release) {
         this.identity = identity;
         this.dependencies = dependencies;
@@ -122,7 +164,7 @@ export class RecordingSession {
         this.runId = identity.runId;
         this.started = this.startedState.promise;
         void this.started.catch(() => undefined);
-        this.output = createJobProgressSource(() => JSON.stringify(this.contentFreeView()));
+        this.output = createJobProgressSource(() => this.jobProgressLine());
         this.hooks = {
             cancel: () => { this.cancel(); },
             done: this.doneState.promise,
@@ -282,27 +324,7 @@ export class RecordingSession {
                     ? endedWallClock
                     : this.recordingStartedAtMs + (capturedAtStopMs ?? 0);
                 const worker = await waitForRecordingFinalization(this.finalWorker(), recordingFinalizationDeadline(() => this.monotonicNow()));
-                const committed = await finalizeRecordingRun({
-                    identity: {
-                        meetingId: this.identity.meetingId,
-                        runId: this.identity.runId,
-                        baseVersion: this.identity.baseVersion,
-                        requestId: this.identity.requestId,
-                        captureEndUs: helper.captureEndUs,
-                        recordingEndedAtMs: this.recordingEndedAtMs,
-                        ...(this.pausedMs === 0 ? {} : { pausedMs: this.pausedMs }),
-                    },
-                    dependencies: {
-                        audioStore: this.dependencies.audioStore,
-                        repository: this.dependencies.repository,
-                        worker,
-                        engineFingerprint: this.dependencies.engineFingerprint,
-                        now: this.dependencies.now,
-                        ...(this.dependencies.monotonicNow === undefined
-                            ? {}
-                            : { monotonicNow: this.dependencies.monotonicNow }),
-                    },
-                });
+                const committed = await this.runFinalization(worker, helper.captureEndUs);
                 const meeting = committed.meeting;
                 this.adoptTerminal(meeting);
                 this.finalizationMs = meeting.transcriptVersion > this.identity.baseVersion
@@ -503,7 +525,9 @@ export class RecordingSession {
             meetingId: this.identity.meetingId,
             runId: this.identity.runId,
             signal: this.abort.signal,
-            onWarning: () => undefined,
+            onRevision: () => { this.reportWorkerProgress(); },
+            onWarning: (warning) => { this.recordWorkerWarning(warning); this.reportWorkerProgress(); },
+            onProgress: () => { this.reportWorkerProgress(); },
         });
         if (this.abort.signal.aborted) {
             await session.terminate();
@@ -516,6 +540,28 @@ export class RecordingSession {
         this.workerLayout = layout;
         this.workerFailure = null;
         this.observeWorker(session);
+    }
+    /** Re-arms every finalization stall window waiting on Worker activity. */
+    reportWorkerProgress() {
+        for (const listener of this.finalizationProgressListeners) {
+            try {
+                listener();
+            }
+            catch {
+                // A listener must never break the frame pump that feeds it.
+            }
+        }
+    }
+    /**
+     * Keeps the last distinct Worker warning so the job stream explains why the
+     * draft stopped advancing. Repeats of the same code are not re-recorded: the
+     * Worker re-publishes a condition while it persists, and copying each one
+     * would rebuild the flood this task exists to remove.
+     */
+    recordWorkerWarning(warning) {
+        if (this.lastWorkerWarning?.code === warning.code)
+            return;
+        this.lastWorkerWarning = warning;
     }
     observeWorker(session) {
         const failed = (error) => {
@@ -533,13 +579,19 @@ export class RecordingSession {
                 !ACTIVE_PHASES.includes(this.phase))
                 return;
             await session.terminate().catch(() => undefined);
-            if (this.workerRestarted || this.workerLayout === null) {
+            if (this.workerRestarts >= MAX_WORKER_RESTARTS || this.workerLayout === null) {
                 this.workerSession = null;
+                this.workerFailure = failure;
                 this.terminalErrorCode = errorCode(failure);
                 return;
             }
-            this.workerRestarted = true;
+            this.workerRestarts += 1;
+            const attempt = this.workerRestartAttempts + 1;
+            this.workerRestartAttempts = attempt;
             try {
+                await delay(Math.min(WORKER_RESTART_MAX_DELAY_MS, WORKER_RESTART_BASE_DELAY_MS * 2 ** (attempt - 1)));
+                if (this.settlement !== null || !ACTIVE_PHASES.includes(this.phase))
+                    return;
                 const replacement = await this.launchWorker(this.workerLayout);
                 if (this.settlement !== null || !ACTIVE_PHASES.includes(this.phase)) {
                     await replacement.terminate().catch(() => undefined);
@@ -547,8 +599,14 @@ export class RecordingSession {
                 }
                 this.installWorker(replacement, this.workerLayout);
                 this.terminalErrorCode = null;
+                // Backoff grows only while replacements keep dying; a Worker that stays
+                // up until stop starts the next recovery from the shortest delay.
+                this.workerRestartAttempts = 0;
             }
             catch (error) {
+                // The replacement never became ready. Record it as the outstanding
+                // failure; `finalWorker` still tries a fresh Worker at stop time so a
+                // recoverable transcript is not lost to a transient launch problem.
                 this.workerSession = null;
                 this.workerFailure = error;
                 this.terminalErrorCode = errorCode(error);
@@ -568,6 +626,47 @@ export class RecordingSession {
         }
         this.installWorker(replacement, this.workerLayout);
         return replacement;
+    }
+    /**
+     * Finalizes one Worker session. When the first leg fails because the Worker
+     * did not survive (a fresh Worker is needed), one replacement retries the
+     * leg: the final cache is durable, so a replacement rebuilds the transcript
+     * from disk instead of the meeting being lost to a dead Worker.
+     */
+    async runFinalization(worker, captureEndUs) {
+        const identity = {
+            meetingId: this.identity.meetingId,
+            runId: this.identity.runId,
+            baseVersion: this.identity.baseVersion,
+            requestId: this.identity.requestId,
+            captureEndUs,
+            recordingEndedAtMs: this.recordingEndedAtMs,
+            ...(this.pausedMs === 0 ? {} : { pausedMs: this.pausedMs }),
+        };
+        const attempt = (target) => finalizeRecordingRun({
+            identity,
+            dependencies: {
+                audioStore: this.dependencies.audioStore,
+                repository: this.dependencies.repository,
+                worker: target,
+                engineFingerprint: this.dependencies.engineFingerprint,
+                now: this.dependencies.now,
+                ...(this.dependencies.monotonicNow === undefined
+                    ? {}
+                    : { monotonicNow: this.dependencies.monotonicNow }),
+            },
+            progress: this.finalizationProgress,
+        });
+        try {
+            return await attempt(worker);
+        }
+        catch (error) {
+            if (this.settlement !== null || FAILED_FINALIZATION_CODES.has(errorCode(error))
+                || this.workerLayout === null)
+                throw error;
+            await worker.terminate().catch(() => undefined);
+            return await attempt(await this.finalWorker());
+        }
     }
     enqueue(operation) {
         const next = this.commandTail.then(operation, operation);
@@ -631,6 +730,30 @@ export class RecordingSession {
     contentFreeView() {
         const { latestAudioAtMs: _audio, latestDraftAtMs: _draft, ...value } = this.view();
         return value;
+    }
+    /**
+     * One line per real state change. The view carries a live elapsed clock and a
+     * stale flag derived from wall time, so stringifying it on every poll would
+     * append a differing line each time and fill the job stream with noise that
+     * hides the frames that matter.
+     */
+    jobProgressLine() {
+        const value = this.contentFreeView();
+        const warning = this.lastWorkerWarning;
+        const key = JSON.stringify({
+            ...value,
+            recordingElapsedMs: null,
+            draftStale: null,
+            workerWarning: warning === null ? null : [warning.code, warning.stage],
+        });
+        if (key === this.renderedProgressKey)
+            return this.renderedProgress ?? "";
+        this.renderedProgressKey = key;
+        this.renderedProgress = `${JSON.stringify(warning === null ? value : {
+            ...value,
+            workerWarning: { code: warning.code, stage: warning.stage },
+        })}\n`;
+        return this.renderedProgress;
     }
 }
 //# sourceMappingURL=recording-session.js.map

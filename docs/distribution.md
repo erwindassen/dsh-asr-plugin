@@ -81,6 +81,20 @@ generates `dist/`, and pnpm refuses to run the build script of a Git dependency
 unless that exact URL is allowlisted (`ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`),
 so the artifacts branch is the installable form of a source tree.
 
+A profile can pin the artifacts branch to a release tag instead of following
+its head, which keeps the installed code fixed until the next deliberate
+update. The tag has to name a commit on `release/desktop`, and the commit has
+to be one of the branch's: a tag on `main` carries the sources and not the
+build.
+
+```json
+"@huliux/dsh-asr-plugin": "github:erwindassen/dsh-asr-plugin#v0.2.0-fork.30"
+```
+
+The maintainer's own release sequence, including the local build of the
+artifacts commit and its tag when the workflow runner is not used, is in
+[the contributor instructions](../AGENTS.md#release-branch-and-desktop-install).
+
 Assembly stays reproducible — `scripts/assemble-release-artifacts.mjs` derives
 the tree from the package's `files` allowlist and stamps the version, so the
 artifacts branch and the npm tarball cannot drift. Do not edit `release/desktop`

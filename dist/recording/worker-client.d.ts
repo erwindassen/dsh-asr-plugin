@@ -1,6 +1,6 @@
 import type { WorkerLaunchSpec, WorkerProcessOutcome, WorkerSpawner } from "../worker/process.js";
 import type { StderrTail } from "../worker/stderr-tail.js";
-import type { DraftTranscriptSnapshot, RecordingFinalizeMessage, RecordingFinalResultMessage, RecordingWarningMessage, RecordingWorkerErrorCode, RecordingWorkerReadyMessage } from "./worker-types.js";
+import type { DraftTranscriptSnapshot, RecordingFinalizeMessage, RecordingFinalResultMessage, RecordingProgressMessage, RecordingWarningMessage, RecordingWorkerErrorCode, RecordingWorkerReadyMessage } from "./worker-types.js";
 export type RecordingWorkerClientErrorCode = RecordingWorkerErrorCode | "WORKER_CANCELLED" | "WORKER_PROCESS_ERROR" | "WORKER_PROTOCOL_ERROR" | "WORKER_TIMEOUT";
 export type RecordingWorkerDeadlinePhase = "ready" | "recording" | "finalize" | "termination";
 interface RecordingWorkerClientErrorDetails {
@@ -38,6 +38,7 @@ export interface RecordingWorkerStartOptions {
     readonly onReady?: (message: RecordingWorkerReadyMessage) => void;
     readonly onRevision?: (snapshot: DraftTranscriptSnapshot) => void;
     readonly onWarning?: (message: RecordingWarningMessage) => void;
+    readonly onProgress?: (message: RecordingProgressMessage) => void;
 }
 export interface RecordingWorkerSession {
     readonly completion: Promise<RecordingFinalResultMessage>;

@@ -31,6 +31,18 @@ export interface RecordingWarningMessage {
     readonly stage: Exclude<RecordingWorkerStage, "initializing">;
     readonly message: string;
 }
+/**
+ * Liveness frame for the finalization leg. Draft revisions stop arriving when
+ * the Worker begins finalizing, so without this the Host cannot tell a Worker
+ * that is still working from one that has wedged.
+ */
+export interface RecordingProgressMessage {
+    readonly type: "progress";
+    readonly stage: RecordingWorkerStage;
+    /** Monotonic count of units (chunks/windows) completed in this leg. */
+    readonly completed: number;
+    readonly total: number;
+}
 export interface RecordingFinalizeMessage {
     readonly type: "finalize";
     readonly request_id: string;
@@ -77,7 +89,7 @@ export interface RecordingWorkerErrorMessage {
     readonly stage: RecordingWorkerStage;
     readonly message: string;
 }
-export type RecordingWorkerToHostMessage = RecordingWorkerReadyMessage | RecordingRevisionMessage | RecordingWarningMessage | RecordingFinalResultMessage | RecordingWorkerErrorMessage;
+export type RecordingWorkerToHostMessage = RecordingWorkerReadyMessage | RecordingRevisionMessage | RecordingWarningMessage | RecordingProgressMessage | RecordingFinalResultMessage | RecordingWorkerErrorMessage;
 export interface DraftTranscriptSegment {
     readonly seq: number;
     readonly startMs: number;

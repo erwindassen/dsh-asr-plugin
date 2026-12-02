@@ -163,14 +163,45 @@ async function failBeforeFinalize(options, runtime, controller, draftTask, error
     await finishStreams(options);
     return 1;
 }
+/**
+ * Serializes progress frames onto the Worker output stream. Writes are chained
+ * so frames never interleave, and a failed write (the Host closed the pipe)
+ * must not fail finalization, which is the only thing that carries the result.
+ */
+async function startProgressReporter(options) {
+    let chain = Promise.resolve();
+    let closed = false;
+    const enqueue = (message) => {
+        if (closed)
+            return;
+        chain = chain.then(() => writeMessage(options.output, message), () => undefined);
+    };
+    enqueue({ type: "progress", stage: "asr", completed: 0, total: 0 });
+    return {
+        report(completed, total) {
+            enqueue({ type: "progress", stage: "asr", completed, total });
+        },
+        async close() {
+            closed = true;
+            await chain.catch(() => undefined);
+        },
+    };
+}
 async function finishFinalization(options, runtime, finalize) {
     let payload;
     let failure;
+    let progress;
     try {
-        payload = await runtime.finalize(finalize);
+        // Emit before the first unit so the Host re-arms its window immediately,
+        // then only when a unit actually completes. A wedged finalize emits nothing.
+        progress = await startProgressReporter(options);
+        payload = await runtime.finalize(finalize, progress.report);
     }
     catch (error) {
         failure = error;
+    }
+    finally {
+        await progress?.close();
     }
     failure ??= await closeRuntime(runtime);
     try {

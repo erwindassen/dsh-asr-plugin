@@ -315,6 +315,15 @@ export function parseRecordingFinalizeMessage(value) {
     safeInteger(message.capture_end_us, 1);
     return message;
 }
+function progress(value) {
+    const message = exactRecord(value, ["type", "stage", "completed", "total"]);
+    if (message.type !== "progress")
+        failure();
+    workerStage(message.stage, true);
+    const total = safeInteger(message.total, 0, 1_000_000);
+    const completed = safeInteger(message.completed, 0, total);
+    return { ...message, completed, total };
+}
 export function parseRecordingWorkerMessage(value) {
     const message = record(value);
     if (message.type === "ready")
@@ -323,6 +332,8 @@ export function parseRecordingWorkerMessage(value) {
         return revision(value);
     if (message.type === "warning")
         return warning(value);
+    if (message.type === "progress")
+        return progress(value);
     if (message.type === "final_result")
         return finalResult(value);
     if (message.type === "error")

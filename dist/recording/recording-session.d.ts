@@ -3,7 +3,7 @@ import type { ProcessingIdentity } from "../assets/processing-identity.js";
 import type { JobHooks } from "@deepseek-ai/dsh-jobs";
 import type { RecordingAudioLayout, ManagedAudioStore } from "../storage/managed-audio-store.js";
 import type { MeetingRepository } from "../storage/meeting-repository.js";
-import type { DraftTranscriptSnapshot, RecordingWarningMessage } from "./worker-types.js";
+import type { DraftTranscriptSnapshot, RecordingProgressMessage, RecordingWarningMessage } from "./worker-types.js";
 import type { RecordingWorkerSession } from "./worker-client.js";
 export type RecordingHelperTrackState = "off" | "starting" | "on" | "failed";
 export type RecordingTrack = "mic" | "system";
@@ -38,7 +38,18 @@ export interface RecordingSessionWorkerFactory {
     start(input: {
         readonly layout: RecordingAudioLayout;
         readonly meetingId: string;
+        /**
+         * Draft revisions and warnings prove the Worker is alive during capture,
+         * so they also re-arm a finalization window that is already open.
+         */
+        readonly onRevision?: (snapshot: DraftTranscriptSnapshot) => void;
         readonly onWarning: (warning: RecordingWarningMessage) => void;
+        /**
+         * Liveness frames from the finalization leg. Optional so an existing
+         * factory implementation keeps working; the session then simply has no
+         * finalization heartbeat to re-arm its stall window with.
+         */
+        readonly onProgress?: (message: RecordingProgressMessage) => void;
         readonly runId: string;
         readonly signal: AbortSignal;
     }): Promise<RecordingWorkerSession>;
@@ -128,8 +139,19 @@ export declare class RecordingSession {
     private resultStatus;
     private workerFailure;
     private workerLayout;
-    private workerRestarted;
+    private workerRestartAttempts;
+    private workerRestarts;
     private workerSession;
+    private readonly finalizationProgressListeners;
+    private renderedProgress;
+    private renderedProgressKey;
+    private lastWorkerWarning;
+    /**
+     * Bridge from Worker activity to the finalization stall window. Every
+     * revision and warning frame means the Worker is alive and moving, so the
+     * window re-arms and a long recording is bounded only by silence.
+     */
+    private readonly finalizationProgress;
     constructor(identity: RecordingSessionIdentity, dependencies: RecordingSessionDependencies, release: (session: RecordingSession) => void);
     get jobId(): string | null;
     claim(): void;
@@ -159,9 +181,25 @@ export declare class RecordingSession {
     private startWorker;
     private launchWorker;
     private installWorker;
+    /** Re-arms every finalization stall window waiting on Worker activity. */
+    private reportWorkerProgress;
+    /**
+     * Keeps the last distinct Worker warning so the job stream explains why the
+     * draft stopped advancing. Repeats of the same code are not re-recorded: the
+     * Worker re-publishes a condition while it persists, and copying each one
+     * would rebuild the flood this task exists to remove.
+     */
+    private recordWorkerWarning;
     private observeWorker;
     private handleWorkerFailure;
     private finalWorker;
+    /**
+     * Finalizes one Worker session. When the first leg fails because the Worker
+     * did not survive (a fresh Worker is needed), one replacement retries the
+     * leg: the final cache is durable, so a replacement rebuilds the transcript
+     * from disk instead of the meeting being lost to a dead Worker.
+     */
+    private runFinalization;
     private enqueue;
     private timestamp;
     private anchoredWallClock;
@@ -179,4 +217,11 @@ export declare class RecordingSession {
     private adoptRecordingFacts;
     private monotonicNow;
     private contentFreeView;
+    /**
+     * One line per real state change. The view carries a live elapsed clock and a
+     * stale flag derived from wall time, so stringifying it on every poll would
+     * append a differing line each time and fill the job stream with noise that
+     * hides the frames that matter.
+     */
+    private jobProgressLine;
 }

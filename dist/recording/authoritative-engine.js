@@ -80,9 +80,17 @@ export class RecordingAuthoritativeEngine {
             await this.ensureWindows(blocks, snapshot.speechRegions);
         }
     }
-    async finalize() {
+    async finalize(onProgress) {
         this.assertActive();
         this.finalized = true;
+        const report = (completed, total) => {
+            try {
+                (onProgress ?? this.options.onProgress)?.(completed, total);
+            }
+            catch {
+                // Diagnostics must never fail the work they describe.
+            }
+        };
         const timeline = await this.options.chunks.scan();
         if (timeline === null)
             throw new RecordingAuthoritativeError("Recording has no closed audio");
@@ -92,8 +100,12 @@ export class RecordingAuthoritativeEngine {
         const snapshot = this.vad.snapshot(this.reader.metadata.durationMs);
         this.discardObsoleteAsr(snapshot.asrChunks);
         const counts = { hits: 0, misses: 0 };
-        for (const chunk of snapshot.asrChunks)
+        const total = snapshot.asrChunks.length;
+        let completed = 0;
+        for (const chunk of snapshot.asrChunks) {
             await this.ensureAsr(chunk, counts);
+            report(++completed, total);
+        }
         const blocks = resultBlocks(snapshot.asrChunks, this.asr);
         if (blocks.length === 0) {
             return {
@@ -106,8 +118,10 @@ export class RecordingAuthoritativeEngine {
             };
         }
         const windows = expectedWindows(blocks, snapshot.speechRegions);
-        for (const window of windows)
+        for (const window of windows) {
             await this.ensureEmbedding(window, counts);
+            report(++completed, total + windows.length);
+        }
         const queued = this.cachedEmbeddingQueue(windows);
         const diarized = await this.options.kernels.diarize(this.reader, blocks, snapshot.speechRegions, queued.model);
         if (queued.consumed() !== windows.length) {

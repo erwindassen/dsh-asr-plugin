@@ -8,7 +8,7 @@ export interface RecordingDraftLoopOptions {
 export interface LoadedRecordingWorkerRuntime {
     readonly engineFingerprint: string;
     runDrafts(options: RecordingDraftLoopOptions): Promise<void>;
-    finalize(message: RecordingFinalizeMessage): Promise<RecordingFinalResultPayload>;
+    finalize(message: RecordingFinalizeMessage, onProgress?: (completed: number, total: number) => void): Promise<RecordingFinalResultPayload>;
     close(): Promise<void>;
 }
 export interface RecordingWorkerServerOptions {

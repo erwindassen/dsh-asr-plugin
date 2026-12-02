@@ -174,11 +174,12 @@ async function runDraftLoop(draft, authoritative, options) {
         await abortableDelay(nextTick - performance.now(), options.signal);
     }
 }
-function createAuthoritativeEngine(components, chunks, cache, engineFingerprint) {
+function createAuthoritativeEngine(components, chunks, cache, engineFingerprint, onProgress) {
     return new RecordingAuthoritativeEngine({
         cache,
         chunks,
         engineFingerprint,
+        ...(onProgress === undefined ? {} : { onProgress }),
         kernels: {
             embeddingModel: components.embeddingModel,
             createVad: (reader) => new StreamingBoundedVad(reader, components.vad),
@@ -238,10 +239,10 @@ function finalPayload(finalized, candidate, started) {
         },
     };
 }
-async function finalizeRecording(message, authoritative, candidateChunks, paths) {
+async function finalizeRecording(message, authoritative, candidateChunks, paths, onProgress) {
     const started = performance.now();
     const outcomes = await Promise.allSettled([
-        authoritative.finalize(),
+        authoritative.finalize(onProgress),
         buildRecordingAudioCandidate(paths, candidateChunks),
     ]);
     const failures = outcomes.flatMap((outcome) => outcome.status === "rejected" ? [outcome.reason] : []);
@@ -286,7 +287,7 @@ async function openRecordingRuntime(config, assets, components) {
     return {
         engineFingerprint: assets.engineFingerprint,
         runDrafts: (options) => runDraftLoop(draft, authoritative, options),
-        finalize: (message) => finalizeRecording(message, authoritative, candidateChunks, paths),
+        finalize: (message, onProgress) => finalizeRecording(message, authoritative, candidateChunks, paths, onProgress),
         close: async () => { },
     };
 }

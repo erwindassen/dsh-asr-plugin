@@ -3,7 +3,13 @@ const MAX_SILENCE_MS = 5_000;
 const MIN_CHUNK_MS = 10_000;
 const PADDING_MS = 100;
 const SPEAKER_TURN_THRESHOLD = 0.4;
-const MAX_ASR_CHUNK_MS = 60_000;
+/**
+ * Hard ceiling for one recognizer input. The Parakeet transducer's
+ * relative-position encoding cannot broadcast past roughly 410 s and the ONNX
+ * runtime aborts the whole process instead of raising, so every path that
+ * reaches a recognizer must stay far below that.
+ */
+export const MAX_ASR_CHUNK_MS = 60_000;
 const MIN_ASR_TAIL_MS = 100;
 const MAX_SPEECH_REGIONS = 20_000;
 function invalidRegions(message) {

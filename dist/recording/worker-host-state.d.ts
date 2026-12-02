@@ -1,4 +1,4 @@
-import type { DraftTranscriptSnapshot, RecordingFinalizeMessage, RecordingFinalResultMessage, RecordingWarningMessage, RecordingWorkerErrorMessage, RecordingWorkerToHostMessage } from "./worker-types.js";
+import type { DraftTranscriptSnapshot, RecordingFinalizeMessage, RecordingFinalResultMessage, RecordingProgressMessage, RecordingWarningMessage, RecordingWorkerErrorMessage, RecordingWorkerToHostMessage } from "./worker-types.js";
 import type { WorkerProcessOutcome } from "../worker/process.js";
 export declare class RecordingWorkerProtocolError extends Error {
     readonly code: "WORKER_PROTOCOL_ERROR";
@@ -15,6 +15,9 @@ export type RecordingWorkerHostEvent = {
 } | {
     readonly type: "warning";
     readonly message: RecordingWarningMessage;
+} | {
+    readonly type: "progress";
+    readonly message: RecordingProgressMessage;
 } | {
     readonly type: "terminal";
 };

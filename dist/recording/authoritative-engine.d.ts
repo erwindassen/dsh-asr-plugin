@@ -22,6 +22,11 @@ export interface RecordingAuthoritativeEngineOptions {
     readonly chunks: ClosedRecordingChunks;
     readonly engineFingerprint: string;
     readonly kernels: RecordingAuthoritativeKernels;
+    /**
+     * Reports completed work inside `finalize`. Units complete one at a time, so
+     * a Worker that is still making progress looks different from a wedged one.
+     */
+    readonly onProgress?: ((completed: number, total: number) => void) | undefined;
 }
 export interface RecordingAuthoritativeResult {
     readonly cacheHits: number;
@@ -52,7 +57,7 @@ export declare class RecordingAuthoritativeEngine {
     private vadThroughFrames;
     constructor(options: RecordingAuthoritativeEngineOptions);
     advance(): Promise<void>;
-    finalize(): Promise<RecordingAuthoritativeResult>;
+    finalize(onProgress?: (completed: number, total: number) => void): Promise<RecordingAuthoritativeResult>;
     private assertActive;
     private synchronize;
     private reset;
