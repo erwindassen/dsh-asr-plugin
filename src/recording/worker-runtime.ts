@@ -14,6 +14,14 @@ import {
   punctuationAssetIds,
   recognitionAssetIds,
 } from "../asr/recognition.js";
+import {
+  createParakeetSessionRecycler,
+  PARAKEET_SESSION_MAX_AGE_MS,
+  PARAKEET_SESSION_MAX_SAMPLES,
+  sessionBoundRecognizer,
+  settleReleasedMemory,
+  type ParakeetSessionRecycler,
+} from "../asr/parakeet/recycle.js";
 import { loadVadModel, type LoadedVadModel } from "../asr/vad-model.js";
 import { buildRecordingAudioCandidate } from "../audio/recording-audio-candidate.js";
 import { openClosedRecordingChunks, ClosedRecordingChunkError } from "../audio/closed-recording-chunks.js";
@@ -65,12 +73,20 @@ interface RecordingComponents {
   readonly embeddingModel: SpeakerEmbeddingModel;
   readonly vad: LoadedVadModel;
   readonly recognizer: FunAsrRecognizer;
+  /**
+   * Present for the Parakeet engine: replaces the native encoder session on a
+   * fixed budget so a two-hour meeting never decodes on one growing arena.
+   */
+  readonly sessions?: ParakeetSessionRecycler | undefined;
+  /** Loads a fresh Parakeet session for the recycler; undefined otherwise. */
+  readonly loadSession?: (() => Promise<FunAsrRecognizer>) | undefined;
   readonly punctuator?: FunAsrPunctuator | undefined;
 }
 
 interface PartialRecordingComponents {
   vad?: LoadedVadModel;
   recognizer?: FunAsrRecognizer;
+  sessions?: ParakeetSessionRecycler | undefined;
   punctuator?: FunAsrPunctuator | undefined;
   embeddingModel?: SpeakerEmbeddingModel;
 }
@@ -78,6 +94,7 @@ interface PartialRecordingComponents {
 async function closeComponents(components: PartialRecordingComponents): Promise<void> {
   const operations = [
     components.vad?.close(),
+    components.sessions?.close(),
     components.recognizer?.close(),
     components.punctuator?.close(),
     components.embeddingModel?.close(),
@@ -129,6 +146,12 @@ async function loadComponents(
       mode,
       vad,
       recognizer: recognition.recognizer,
+      ...(engine === "parakeet" && recognition.loadRecognizerSession !== undefined
+        ? {
+          sessions: parakeetSessionRecycler(),
+          loadSession: recognition.loadRecognizerSession,
+        }
+        : {}),
       punctuator,
       clusterer: diarization.clusterer,
       embeddingModel: diarization.embeddingModel,
@@ -137,6 +160,13 @@ async function loadComponents(
     await closeComponents(partial).catch(() => undefined);
     throw error;
   }
+}
+
+function parakeetSessionRecycler(): ParakeetSessionRecycler {
+  return createParakeetSessionRecycler(
+    { maxAgeMs: PARAKEET_SESSION_MAX_AGE_MS, maxSamples: PARAKEET_SESSION_MAX_SAMPLES },
+    () => settleReleasedMemory(),
+  );
 }
 
 function assertInside(root: string, child: string): void {
@@ -236,6 +266,7 @@ function createAuthoritativeEngine(
   chunks: Awaited<ReturnType<typeof openClosedRecordingChunks>>,
   cache: Awaited<ReturnType<typeof openRecordingFinalCache>>,
   engineFingerprint: string,
+  load: (() => Promise<FunAsrRecognizer>) | undefined,
   onProgress?: (completed: number, total: number) => void,
 ): RecordingAuthoritativeEngine {
   return new RecordingAuthoritativeEngine({
@@ -249,7 +280,9 @@ function createAuthoritativeEngine(
       async transcribe(reader, regions) {
         try {
           return await runFunAsrWithLoadedRuntime(reader, regions, {
-            recognizer: components.recognizer,
+            recognizer: load !== undefined && components.sessions !== undefined
+              ? sessionBoundRecognizer(components.recognizer, components.sessions, load)
+              : components.recognizer,
             mode: components.mode,
             ...(components.punctuator === undefined ? {} : { punctuator: components.punctuator }),
           });
@@ -362,13 +395,16 @@ async function openRecordingRuntime(
   const draft = new RecordingDraftEngine({
     chunks,
     recognize: createRecordingDraftRecognizer(components.vad, {
-      recognizer: components.recognizer, mode: components.mode,
+      recognizer: components.sessions !== undefined && components.loadSession !== undefined
+        ? sessionBoundRecognizer(components.recognizer, components.sessions, components.loadSession)
+        : components.recognizer,
+      mode: components.mode,
       ...(components.punctuator === undefined ? {} : { punctuator: components.punctuator }),
     }, createOnlineSpeakerLabeler({ embedding: components.embeddingModel })),
   });
   const authoritative = createAuthoritativeEngine(components, chunks,
     await openRecordingFinalCache(join(workRecording, "authoritative-cache"), assets.engineFingerprint),
-    assets.engineFingerprint);
+    assets.engineFingerprint, components.loadSession);
   const paths = { meetingDirectory: meeting, recordingDirectory: recording, workRecordingDirectory: workRecording };
   return {
     engineFingerprint: assets.engineFingerprint,

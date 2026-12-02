@@ -393,9 +393,8 @@ it("stops replacing a Worker that keeps crashing past the restart budget", async
   const crashes = Array.from({ length: 5 }, () => Promise.withResolvers<RecordingFinalResultMessage>());
   for (const crash of crashes) void crash.promise.catch(() => undefined);
   const workers = crashes.map((crash) => worker(crash.promise));
-  const factory: RecordingSessionWorkerFactory = {
-    start: vi.fn().mockImplementation(async () => workers[factory.start.mock.calls.length - 1]!),
-  };
+  const start = vi.fn(async () => workers[start.mock.calls.length - 1]!);
+  const factory: RecordingSessionWorkerFactory = { start };
   const value = await fixture({ workerFactory: factory });
 
   for (const crash of crashes) {
@@ -407,7 +406,7 @@ it("stops replacing a Worker that keeps crashing past the restart budget", async
     errorCode: "WORKER_PROCESS_ERROR",
   }));
   // One original Worker plus a bounded number of replacements.
-  expect(factory.start.mock.calls.length).toBeLessThanOrEqual(4);
+  expect(start.mock.calls.length).toBeLessThanOrEqual(4);
   value.session.hooks.cancel("test complete");
   await value.session.hooks.done;
 });

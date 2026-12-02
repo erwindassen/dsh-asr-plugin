@@ -3,12 +3,14 @@ import type { OfflineRecognizer, OfflineRecognizerResult } from "sherpa-onnx-nod
 import { MAX_ASR_CHUNK_MS } from "../vad-regions.js";
 import { FunAsrError } from "../funasr/errors.js";
 import type { FunAsrChunkDraft } from "../funasr/pipeline.js";
+import type { ParakeetSession } from "./recycle.js";
 import { parakeetChunkText } from "./text.js";
 
 const require = createRequire(import.meta.url);
 
 const SAMPLE_RATE = 16_000;
 const DEFAULT_THREADS = 2;
+
 /**
  * The transducer encoder allocates memory proportional to the decoded span and
  * its relative-position encoding aborts the process when the span exceeds its
@@ -29,10 +31,8 @@ export interface ParakeetRecognizerConfig {
   readonly paths: ParakeetAssetPaths;
 }
 
-export interface ParakeetRecognizer {
-  close(): Promise<void>;
-  recognize(samples: Float32Array): Promise<FunAsrChunkDraft>;
-}
+/** A Parakeet recognizer is one recyclable encoder session. */
+export type ParakeetRecognizer = ParakeetSession;
 
 interface SherpaModule {
   readonly OfflineRecognizer: new (config: unknown) => OfflineRecognizer;
@@ -80,25 +80,27 @@ function resultDraft(result: OfflineRecognizerResult, samples: number): FunAsrCh
 }
 
 /**
- * Loads the transducer recognizer once per Worker and reuses it for every
- * chunk. NeMo v3 checkpoints emit casing and punctuation, so no separate
- * punctuator is loaded for this engine.
+ * Loads a transducer recognizer for one audio span. The caller recycles it
+ * through `createParakeetSessionRecycler`; `close` releases the native session.
+ * NeMo v3 checkpoints emit casing and punctuation, so no separate punctuator is
+ * loaded for this engine.
  */
 export async function loadParakeetRecognizer(
   config: ParakeetRecognizerConfig,
 ): Promise<ParakeetRecognizer> {
   const sherpa = loadSherpa();
-  let recognizer: OfflineRecognizer;
+  const numThreads = config.numThreads ?? DEFAULT_THREADS;
+  let recognizer: OfflineRecognizer | undefined;
   try {
-    recognizer = new sherpa.OfflineRecognizer(
-      recognizerConfig(config.paths, config.numThreads ?? DEFAULT_THREADS),
-    );
+    recognizer = new sherpa.OfflineRecognizer(recognizerConfig(config.paths, numThreads));
   } catch (error) {
     throw new FunAsrError("MODEL_LOAD_FAILED", "Parakeet recognizer failed to load", { cause: error });
   }
   return {
     async close() {
-      return Promise.resolve();
+      // Dropping the last reference lets the native recognizer, and the arena
+      // its encoder grew, be collected before the next session loads.
+      recognizer = undefined;
     },
     async recognize(samples: Float32Array): Promise<FunAsrChunkDraft> {
       if (!(samples instanceof Float32Array) || samples.length === 0) {
@@ -110,14 +112,17 @@ export async function loadParakeetRecognizer(
           "Parakeet input exceeds the recognizer chunk bound",
         );
       }
-      const stream = recognizer.createStream();
+      const live = recognizer;
+      if (live === undefined) throw new FunAsrError("MODEL_LOAD_FAILED", "Parakeet recognizer is closed");
+      const stream = live.createStream();
       stream.acceptWaveform({ samples, sampleRate: SAMPLE_RATE });
       const started = performance.now();
       let result: OfflineRecognizerResult;
       try {
-        recognizer.decode(stream);
-        result = recognizer.getResult(stream);
+        live.decode(stream);
+        result = live.getResult(stream);
       } catch (error) {
+        if (error instanceof FunAsrError) throw error;
         throw new FunAsrError("MODEL_INFERENCE_FAILED", "Parakeet recognition failed", { cause: error });
       }
       const inferenceMs = performance.now() - started;
