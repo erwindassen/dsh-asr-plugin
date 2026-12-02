@@ -27,6 +27,12 @@ export interface LoadedRecognitionEngine {
     readonly engine: AsrEngine;
     readonly recognizer: FunAsrRecognizer;
     readonly loadPunctuator: (() => Promise<FunAsrPunctuator>) | undefined;
+    /**
+     * Present for Parakeet: loads a fresh session for the recycler. The initial
+     * recognizer is that first session, so a recycler never loads a second one
+     * just to start.
+     */
+    readonly loadRecognizerSession: (() => Promise<FunAsrRecognizer>) | undefined;
 }
 /**
  * Loads the recognizer of the selected family once per Worker. The returned

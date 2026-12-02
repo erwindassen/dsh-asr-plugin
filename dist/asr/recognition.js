@@ -23,7 +23,7 @@ export function punctuationAssetIds(mode, engine) {
  */
 export async function loadRecognitionEngine(engine, paths) {
     if (engine === "parakeet") {
-        const recognizer = await loadParakeetRecognizer({
+        const load = () => loadParakeetRecognizer({
             paths: {
                 decoderPath: paths.parakeetDecoderPath,
                 encoderPath: paths.parakeetEncoderPath,
@@ -31,7 +31,7 @@ export async function loadRecognitionEngine(engine, paths) {
                 tokensPath: paths.parakeetTokensPath,
             },
         });
-        return { engine, recognizer, loadPunctuator: undefined };
+        return { engine, recognizer: await load(), loadPunctuator: undefined, loadRecognizerSession: load };
     }
     const factory = createFunAsrRuntimeFactory({
         asrCmvnPath: paths.asrCmvnPath,
@@ -48,6 +48,7 @@ export async function loadRecognitionEngine(engine, paths) {
         engine,
         recognizer: await factory.loadRecognizer(),
         loadPunctuator: load === undefined ? undefined : () => load(),
+        loadRecognizerSession: undefined,
     };
 }
 export function requireEnginePath(paths, id) {

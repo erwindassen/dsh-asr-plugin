@@ -1,6 +1,7 @@
 import { runBoundedVad } from "../asr/bounded-vad.js";
 import { runFunAsr } from "../asr/funasr/pipeline.js";
 import { loadRecognitionEngine, punctuationAssetIds, recognitionAssetIds, } from "../asr/recognition.js";
+import { createParakeetSessionRecycler, PARAKEET_SESSION_MAX_AGE_MS, PARAKEET_SESSION_MAX_SAMPLES, sessionBoundRecognizer, settleReleasedMemory, } from "../asr/parakeet/recycle.js";
 import { loadVadModel } from "../asr/vad-model.js";
 import { openManagedPcm16Wav, prepareManagedAudioRoot } from "./managed-audio.js";
 import { stageWorkerFailure } from "./worker-errors.js";
@@ -53,12 +54,18 @@ async function loadComponents(paths, mode, engine) {
                 punctuationTokensPath: requiredAsset(paths, "punc-tokens"),
             } : {}),
         });
-        partial.recognizer = recognition.recognizer;
+        // Parakeet sessions are budgeted the same way as in the recording Worker,
+        // so a long one-off transcription cannot exhaust the native arena either.
+        const load = recognition.loadRecognizerSession;
+        const recognizer = load === undefined
+            ? recognition.recognizer
+            : sessionBoundRecognizer(recognition.recognizer, createParakeetSessionRecycler({ maxAgeMs: PARAKEET_SESSION_MAX_AGE_MS, maxSamples: PARAKEET_SESSION_MAX_SAMPLES }, () => settleReleasedMemory()), load);
+        partial.recognizer = recognizer;
         return {
             engine,
             mode,
             vad: partial.vad,
-            recognizer: recognition.recognizer,
+            recognizer,
             loadPunctuator: recognition.loadPunctuator,
         };
     }

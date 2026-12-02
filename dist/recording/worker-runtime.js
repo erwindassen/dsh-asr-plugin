@@ -4,6 +4,7 @@ import { join, relative, sep } from "node:path";
 import { StreamingBoundedVad } from "../asr/bounded-vad.js";
 import { runFunAsrWithLoadedRuntime, } from "../asr/funasr/pipeline.js";
 import { loadRecognitionEngine, punctuationAssetIds, recognitionAssetIds, } from "../asr/recognition.js";
+import { createParakeetSessionRecycler, PARAKEET_SESSION_MAX_AGE_MS, PARAKEET_SESSION_MAX_SAMPLES, sessionBoundRecognizer, settleReleasedMemory, } from "../asr/parakeet/recycle.js";
 import { loadVadModel } from "../asr/vad-model.js";
 import { buildRecordingAudioCandidate } from "../audio/recording-audio-candidate.js";
 import { openClosedRecordingChunks, ClosedRecordingChunkError } from "../audio/closed-recording-chunks.js";
@@ -33,6 +34,7 @@ export function recordingAssetIds(engine, mode) {
 async function closeComponents(components) {
     const operations = [
         components.vad?.close(),
+        components.sessions?.close(),
         components.recognizer?.close(),
         components.punctuator?.close(),
         components.embeddingModel?.close(),
@@ -80,6 +82,12 @@ async function loadComponents(paths, mode, engine) {
             mode,
             vad,
             recognizer: recognition.recognizer,
+            ...(engine === "parakeet" && recognition.loadRecognizerSession !== undefined
+                ? {
+                    sessions: parakeetSessionRecycler(),
+                    loadSession: recognition.loadRecognizerSession,
+                }
+                : {}),
             punctuator,
             clusterer: diarization.clusterer,
             embeddingModel: diarization.embeddingModel,
@@ -89,6 +97,9 @@ async function loadComponents(paths, mode, engine) {
         await closeComponents(partial).catch(() => undefined);
         throw error;
     }
+}
+function parakeetSessionRecycler() {
+    return createParakeetSessionRecycler({ maxAgeMs: PARAKEET_SESSION_MAX_AGE_MS, maxSamples: PARAKEET_SESSION_MAX_SAMPLES }, () => settleReleasedMemory());
 }
 function assertInside(root, child) {
     const pathFromRoot = relative(root, child);
@@ -174,7 +185,7 @@ async function runDraftLoop(draft, authoritative, options) {
         await abortableDelay(nextTick - performance.now(), options.signal);
     }
 }
-function createAuthoritativeEngine(components, chunks, cache, engineFingerprint, onProgress) {
+function createAuthoritativeEngine(components, chunks, cache, engineFingerprint, load, onProgress) {
     return new RecordingAuthoritativeEngine({
         cache,
         chunks,
@@ -186,7 +197,9 @@ function createAuthoritativeEngine(components, chunks, cache, engineFingerprint,
             async transcribe(reader, regions) {
                 try {
                     return await runFunAsrWithLoadedRuntime(reader, regions, {
-                        recognizer: components.recognizer,
+                        recognizer: load !== undefined && components.sessions !== undefined
+                            ? sessionBoundRecognizer(components.recognizer, components.sessions, load)
+                            : components.recognizer,
                         mode: components.mode,
                         ...(components.punctuator === undefined ? {} : { punctuator: components.punctuator }),
                     });
@@ -278,11 +291,14 @@ async function openRecordingRuntime(config, assets, components) {
     const draft = new RecordingDraftEngine({
         chunks,
         recognize: createRecordingDraftRecognizer(components.vad, {
-            recognizer: components.recognizer, mode: components.mode,
+            recognizer: components.sessions !== undefined && components.loadSession !== undefined
+                ? sessionBoundRecognizer(components.recognizer, components.sessions, components.loadSession)
+                : components.recognizer,
+            mode: components.mode,
             ...(components.punctuator === undefined ? {} : { punctuator: components.punctuator }),
         }, createOnlineSpeakerLabeler({ embedding: components.embeddingModel })),
     });
-    const authoritative = createAuthoritativeEngine(components, chunks, await openRecordingFinalCache(join(workRecording, "authoritative-cache"), assets.engineFingerprint), assets.engineFingerprint);
+    const authoritative = createAuthoritativeEngine(components, chunks, await openRecordingFinalCache(join(workRecording, "authoritative-cache"), assets.engineFingerprint), assets.engineFingerprint, components.loadSession);
     const paths = { meetingDirectory: meeting, recordingDirectory: recording, workRecordingDirectory: workRecording };
     return {
         engineFingerprint: assets.engineFingerprint,
