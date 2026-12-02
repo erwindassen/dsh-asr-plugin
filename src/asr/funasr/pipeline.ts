@@ -1,12 +1,13 @@
 import type { Pcm16WavReader } from "../../audio/wav-reader.js";
 import type { SpeechRegion } from "../vad-regions.js";
+import { MAX_ASR_CHUNK_MS } from "../vad-regions.js";
 import { baseBlocks, baseTokenUnits } from "./base-segmentation.js";
 import { FunAsrError } from "./errors.js";
 import { buildSentenceBlocks, buildTokenUnits } from "./text.js";
 import type { FunAsrTokenUnit } from "./text.js";
 
 const SAMPLE_RATE = 16_000;
-const MAX_CHUNK_MS = 60_000;
+const MAX_CHUNK_MS = MAX_ASR_CHUNK_MS;
 const MAX_CHUNKS = 20_000;
 const MAX_BLOCKS = 20_000;
 const TIMESTAMP_END_TOLERANCE_MS = 40;

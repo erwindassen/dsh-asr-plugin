@@ -38,6 +38,7 @@ describe("recording model process", () => {
       expect((await frames.next()).value).toMatchObject({type:"output",run_id:runId,payload:{type:"ready"}});
       await writeFrame(input, {type:"input",run_id:runId,payload:{type:"finalize",request_id:id(n),base_transcript_version:0,capture_end_us:1}});
       await writeFrame(input, {type:"input_end",run_id:runId});
+      expect((await frames.next()).value).toMatchObject({type:"output",run_id:runId,payload:{type:"progress"}});
       expect((await frames.next()).value).toMatchObject({type:"output",run_id:runId,payload:{type:"final_result"}});
       expect((await frames.next()).value).toEqual({type:"session_end",run_id:runId,exit_code:0});
       expect(closedModels).toBe(0);

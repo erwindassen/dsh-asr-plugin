@@ -106,7 +106,12 @@ function createWorkerFactory(
         finalizeStallTimeoutMs: RECORDING_FINALIZE_STALL_TIMEOUT_MS,
         terminationTimeoutMs: WORKER_TERMINATION_TIMEOUT_MS,
       });
-      return client.start({ signal: input.signal, onWarning: input.onWarning });
+      return client.start({
+        signal: input.signal,
+        ...(input.onRevision === undefined ? {} : { onRevision: input.onRevision }),
+        onWarning: input.onWarning,
+        ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
+      });
     },
   };
 }

@@ -283,4 +283,60 @@ describe("RecordingWorkerHostState", () => {
     expect(state.receive(error)).toEqual({ type: "terminal" });
     expect(state.finish({ exitCode: 1, signal: null })).toEqual({ type: "error", message: error });
   });
+
+  it("surfaces progress frames during finalization without ending the leg", () => {
+    const state = new RecordingWorkerHostState({ expectedFingerprint: FINGERPRINT });
+    expect(state.receive(parseRecordingWorkerMessage({
+      type: "ready",
+      recording_protocol_version: 1,
+      kind: "recording",
+      engine_fingerprint: FINGERPRINT,
+      load_ms: 900,
+    }))).toEqual({ type: "ready" });
+
+    expect(state.receive(parseRecordingWorkerMessage({
+      type: "progress",
+      stage: "asr",
+      completed: 0,
+      total: 0,
+    }))).toEqual({
+      type: "progress",
+      message: { type: "progress", stage: "asr", completed: 0, total: 0 },
+    });
+
+    expect(state.beginFinalize(parseRecordingFinalizeMessage({
+      type: "finalize",
+      request_id: "44444444-4444-4444-8444-444444444444",
+      base_transcript_version: 0,
+      capture_end_us: 1,
+    }))).toMatchObject({ type: "finalize" });
+    expect(state.receive(parseRecordingWorkerMessage({
+      type: "progress",
+      stage: "embed",
+      completed: 7,
+      total: 9,
+    }))).toMatchObject({ type: "progress", message: { completed: 7, total: 9 } });
+  });
+
+  it("rejects a progress frame that reports impossible counts", () => {
+    expect(() => parseRecordingWorkerMessage({
+      type: "progress",
+      stage: "asr",
+      completed: 5,
+      total: 2,
+    })).toThrow();
+    expect(() => parseRecordingWorkerMessage({
+      type: "progress",
+      stage: "asr",
+      completed: -1,
+      total: 2,
+    })).toThrow();
+    expect(() => parseRecordingWorkerMessage({
+      type: "progress",
+      stage: "asr",
+      completed: 1,
+      total: 2,
+      extra: true,
+    })).toThrow();
+  });
 });

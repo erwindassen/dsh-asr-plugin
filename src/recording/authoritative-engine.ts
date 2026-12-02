@@ -45,6 +45,11 @@ export interface RecordingAuthoritativeEngineOptions {
   readonly chunks: ClosedRecordingChunks;
   readonly engineFingerprint: string;
   readonly kernels: RecordingAuthoritativeKernels;
+  /**
+   * Reports completed work inside `finalize`. Units complete one at a time, so
+   * a Worker that is still making progress looks different from a wedged one.
+   */
+  readonly onProgress?: ((completed: number, total: number) => void) | undefined;
 }
 
 export interface RecordingAuthoritativeResult {
@@ -170,9 +175,18 @@ export class RecordingAuthoritativeEngine {
     }
   }
 
-  async finalize(): Promise<RecordingAuthoritativeResult> {
+  async finalize(
+    onProgress?: (completed: number, total: number) => void,
+  ): Promise<RecordingAuthoritativeResult> {
     this.assertActive();
     this.finalized = true;
+    const report = (completed: number, total: number): void => {
+      try {
+        (onProgress ?? this.options.onProgress)?.(completed, total);
+      } catch {
+        // Diagnostics must never fail the work they describe.
+      }
+    };
     const timeline = await this.options.chunks.scan();
     if (timeline === null) throw new RecordingAuthoritativeError("Recording has no closed audio");
     this.synchronize(timeline);
@@ -181,7 +195,12 @@ export class RecordingAuthoritativeEngine {
     const snapshot = this.vad!.snapshot(this.reader!.metadata.durationMs);
     this.discardObsoleteAsr(snapshot.asrChunks);
     const counts: CacheCounts = { hits: 0, misses: 0 };
-    for (const chunk of snapshot.asrChunks) await this.ensureAsr(chunk, counts);
+    const total = snapshot.asrChunks.length;
+    let completed = 0;
+    for (const chunk of snapshot.asrChunks) {
+      await this.ensureAsr(chunk, counts);
+      report(++completed, total);
+    }
     const blocks = resultBlocks(snapshot.asrChunks, this.asr);
     if (blocks.length === 0) {
       return {
@@ -194,7 +213,10 @@ export class RecordingAuthoritativeEngine {
       };
     }
     const windows = expectedWindows(blocks, snapshot.speechRegions);
-    for (const window of windows) await this.ensureEmbedding(window, counts);
+    for (const window of windows) {
+      await this.ensureEmbedding(window, counts);
+      report(++completed, total + windows.length);
+    }
     const queued = this.cachedEmbeddingQueue(windows);
     const diarized = await this.options.kernels.diarize(
       this.reader!, blocks, snapshot.speechRegions, queued.model,

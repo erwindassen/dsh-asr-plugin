@@ -9,6 +9,7 @@ import {
 import type {
   RecordingFinalizeMessage,
   RecordingFinalResultPayload,
+  RecordingProgressMessage,
   RecordingRevisionMessage,
   RecordingWarningMessage,
   RecordingWorkerErrorCode,
@@ -57,7 +58,7 @@ export interface RecordingDraftLoopOptions {
 export interface LoadedRecordingWorkerRuntime {
   readonly engineFingerprint: string;
   runDrafts(options: RecordingDraftLoopOptions): Promise<void>;
-  finalize(message: RecordingFinalizeMessage): Promise<RecordingFinalResultPayload>;
+  finalize(message: RecordingFinalizeMessage, onProgress?: (completed: number, total: number) => void): Promise<RecordingFinalResultPayload>;
   close(): Promise<void>;
 }
 
@@ -228,6 +229,40 @@ async function failBeforeFinalize(
   return 1;
 }
 
+interface RecordingProgressReporter {
+  readonly report: (completed: number, total: number) => void;
+  close(): Promise<void>;
+}
+
+/**
+ * Serializes progress frames onto the Worker output stream. Writes are chained
+ * so frames never interleave, and a failed write (the Host closed the pipe)
+ * must not fail finalization, which is the only thing that carries the result.
+ */
+async function startProgressReporter(
+  options: RecordingWorkerServerOptions,
+): Promise<RecordingProgressReporter> {
+  let chain: Promise<void> = Promise.resolve();
+  let closed = false;
+  const enqueue = (message: RecordingProgressMessage): void => {
+    if (closed) return;
+    chain = chain.then(
+      () => writeMessage(options.output, message),
+      () => undefined,
+    );
+  };
+  enqueue({ type: "progress", stage: "asr", completed: 0, total: 0 });
+  return {
+    report(completed, total) {
+      enqueue({ type: "progress", stage: "asr", completed, total });
+    },
+    async close() {
+      closed = true;
+      await chain.catch(() => undefined);
+    },
+  };
+}
+
 async function finishFinalization(
   options: RecordingWorkerServerOptions,
   runtime: LoadedRecordingWorkerRuntime,
@@ -235,10 +270,16 @@ async function finishFinalization(
 ): Promise<0 | 1> {
   let payload: RecordingFinalResultPayload | undefined;
   let failure: unknown;
+  let progress: RecordingProgressReporter | undefined;
   try {
-    payload = await runtime.finalize(finalize);
+    // Emit before the first unit so the Host re-arms its window immediately,
+    // then only when a unit actually completes. A wedged finalize emits nothing.
+    progress = await startProgressReporter(options);
+    payload = await runtime.finalize(finalize, progress.report);
   } catch (error) {
     failure = error;
+  } finally {
+    await progress?.close();
   }
   failure ??= await closeRuntime(runtime);
   try {

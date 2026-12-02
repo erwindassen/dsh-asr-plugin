@@ -38,6 +38,7 @@ import type {
   DraftTranscriptSnapshot,
   RecordingFinalizeMessage,
   RecordingFinalResultMessage,
+  RecordingProgressMessage,
   RecordingWarningMessage,
   RecordingWorkerErrorCode,
   RecordingWorkerReadyMessage,
@@ -108,6 +109,7 @@ export interface RecordingWorkerStartOptions {
   readonly onReady?: (message: RecordingWorkerReadyMessage) => void;
   readonly onRevision?: (snapshot: DraftTranscriptSnapshot) => void;
   readonly onWarning?: (message: RecordingWarningMessage) => void;
+  readonly onProgress?: (message: RecordingProgressMessage) => void;
 }
 
 export interface RecordingWorkerSession {
@@ -328,6 +330,9 @@ class ActiveRecordingWorkerSession implements RecordingWorkerSession {
       } else if (event.type === "warning") {
         this.extendFinalizeWindow();
         this.startOptions.onWarning?.(event.message);
+      } else if (event.type === "progress") {
+        this.extendFinalizeWindow();
+        this.startOptions.onProgress?.(event.message);
       } else if (this.phase !== "finalize") {
         this.phase = "termination";
         this.deadline = performance.now() + this.options.terminationTimeoutMs;

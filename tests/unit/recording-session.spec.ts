@@ -345,38 +345,71 @@ it("restarts one crashed Worker from recording facts and still commits on stop",
   expect(replacement.finalize).toHaveBeenCalledOnce();
 });
 
-it("keeps capturing after the replacement Worker crashes and rebuilds once at stop", async () => {
+it("replaces a crashed Worker repeatedly until it is stable, then rebuilds at stop", async () => {
   const firstCrash = Promise.withResolvers<RecordingFinalResultMessage>();
   const secondCrash = Promise.withResolvers<RecordingFinalResultMessage>();
-  void firstCrash.promise.catch(() => undefined);
-  void secondCrash.promise.catch(() => undefined);
+  const thirdCrash = Promise.withResolvers<RecordingFinalResultMessage>();
+  for (const crash of [firstCrash, secondCrash, thirdCrash]) {
+    void crash.promise.catch(() => undefined);
+  }
   const first = worker(firstCrash.promise);
   const replacement = worker(secondCrash.promise);
-  const final = worker();
+  const replacementAgain = worker(thirdCrash.promise);
+  const stable = worker();
   const factory: RecordingSessionWorkerFactory = {
     start: vi.fn()
       .mockResolvedValueOnce(first)
       .mockResolvedValueOnce(replacement)
-      .mockResolvedValueOnce(final),
+      .mockResolvedValueOnce(replacementAgain)
+      .mockResolvedValueOnce(stable),
   };
   const value = await fixture({ workerFactory: factory });
 
   firstCrash.reject(Object.assign(new Error("first crash"), { code: "WORKER_PROCESS_ERROR" }));
   await vi.waitFor(() => expect(factory.start).toHaveBeenCalledTimes(2));
   secondCrash.reject(Object.assign(new Error("second crash"), { code: "WORKER_PROCESS_ERROR" }));
+  await vi.waitFor(() => expect(factory.start).toHaveBeenCalledTimes(3));
+  // A second crash no longer disables the session: capture and recovery stay
+  // live for the whole meeting instead of ending at the first restart.
+  await vi.waitFor(() => expect(value.session.view()).toMatchObject({ phase: "recording" }));
+  thirdCrash.reject(Object.assign(new Error("third crash"), { code: "WORKER_PROCESS_ERROR" }));
+  await vi.waitFor(() => expect(factory.start).toHaveBeenCalledTimes(4));
   await vi.waitFor(() => expect(value.session.view()).toMatchObject({
     phase: "recording",
-    errorCode: "WORKER_PROCESS_ERROR",
+    errorCode: null,
   }));
 
   await expect(value.session.stop()).resolves.toMatchObject({
     phase: "completed",
     errorCode: null,
   });
-  expect(factory.start).toHaveBeenCalledTimes(3);
+  expect(stable.finalize).toHaveBeenCalledOnce();
   expect(first.terminate).toHaveBeenCalledOnce();
   expect(replacement.terminate).toHaveBeenCalledOnce();
-  expect(final.finalize).toHaveBeenCalledOnce();
+  expect(replacementAgain.terminate).toHaveBeenCalledOnce();
+});
+
+it("stops replacing a Worker that keeps crashing past the restart budget", async () => {
+  const crashes = Array.from({ length: 5 }, () => Promise.withResolvers<RecordingFinalResultMessage>());
+  for (const crash of crashes) void crash.promise.catch(() => undefined);
+  const workers = crashes.map((crash) => worker(crash.promise));
+  const factory: RecordingSessionWorkerFactory = {
+    start: vi.fn().mockImplementation(async () => workers[factory.start.mock.calls.length - 1]!),
+  };
+  const value = await fixture({ workerFactory: factory });
+
+  for (const crash of crashes) {
+    crash.reject(Object.assign(new Error("crash"), { code: "WORKER_PROCESS_ERROR" }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  await vi.waitFor(() => expect(value.session.view()).toMatchObject({
+    phase: "recording",
+    errorCode: "WORKER_PROCESS_ERROR",
+  }));
+  // One original Worker plus a bounded number of replacements.
+  expect(factory.start.mock.calls.length).toBeLessThanOrEqual(4);
+  value.session.hooks.cancel("test complete");
+  await value.session.hooks.done;
 });
 
 it("terminates a helper that started before the Worker failed", async () => {

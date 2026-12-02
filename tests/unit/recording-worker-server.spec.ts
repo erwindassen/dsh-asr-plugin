@@ -67,8 +67,13 @@ it("emits READY and revisions before consuming one FINALIZE and returning FINAL_
   const messages: Record<string, unknown>[] = [];
   for await (const message of decodeFrames(output)) messages.push(message);
   await expect(execution).resolves.toBe(0);
-  expect(messages.map((message) => message.type)).toEqual(["ready", "revision", "final_result"]);
-  expect(messages[2]).toMatchObject({
+  expect(messages.map((message) => message.type)).toEqual([
+    "ready",
+    "revision",
+    "progress",
+    "final_result",
+  ]);
+  expect(messages[3]).toMatchObject({
     request_id: "44444444-4444-4444-8444-444444444444",
     engine_fingerprint: FINGERPRINT,
   });

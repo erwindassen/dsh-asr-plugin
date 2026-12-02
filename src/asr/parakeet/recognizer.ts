@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import type { OfflineRecognizer, OfflineRecognizerResult } from "sherpa-onnx-node";
+import { MAX_ASR_CHUNK_MS } from "../vad-regions.js";
 import { FunAsrError } from "../funasr/errors.js";
 import type { FunAsrChunkDraft } from "../funasr/pipeline.js";
 import { parakeetChunkText } from "./text.js";
@@ -8,6 +9,13 @@ const require = createRequire(import.meta.url);
 
 const SAMPLE_RATE = 16_000;
 const DEFAULT_THREADS = 2;
+/**
+ * The transducer encoder allocates memory proportional to the decoded span and
+ * its relative-position encoding aborts the process when the span exceeds its
+ * broadcast bound. Reject an oversized span here so the Worker reports a
+ * bounded inference failure instead of the runtime killing the process.
+ */
+const MAX_INPUT_SAMPLES = (MAX_ASR_CHUNK_MS * SAMPLE_RATE) / 1_000;
 
 export interface ParakeetAssetPaths {
   readonly decoderPath: string;
@@ -95,6 +103,12 @@ export async function loadParakeetRecognizer(
     async recognize(samples: Float32Array): Promise<FunAsrChunkDraft> {
       if (!(samples instanceof Float32Array) || samples.length === 0) {
         throw new FunAsrError("MODEL_INFERENCE_FAILED", "Parakeet received empty audio");
+      }
+      if (samples.length > MAX_INPUT_SAMPLES) {
+        throw new FunAsrError(
+          "RESOURCE_LIMIT",
+          "Parakeet input exceeds the recognizer chunk bound",
+        );
       }
       const stream = recognizer.createStream();
       stream.acceptWaveform({ samples, sampleRate: SAMPLE_RATE });

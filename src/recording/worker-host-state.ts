@@ -3,6 +3,7 @@ import type {
   DraftTranscriptSnapshot,
   RecordingFinalizeMessage,
   RecordingFinalResultMessage,
+  RecordingProgressMessage,
   RecordingRevisionMessage,
   RecordingWarningMessage,
   RecordingWorkerErrorMessage,
@@ -29,6 +30,7 @@ export type RecordingWorkerHostEvent =
   | { readonly type: "ready" }
   | { readonly type: "revision"; readonly snapshot: DraftTranscriptSnapshot }
   | { readonly type: "warning"; readonly message: RecordingWarningMessage }
+  | { readonly type: "progress"; readonly message: RecordingProgressMessage }
   | { readonly type: "terminal" };
 
 export type RecordingWorkerTerminal =
@@ -36,6 +38,23 @@ export type RecordingWorkerTerminal =
   | { readonly type: "error"; readonly message: RecordingWorkerErrorMessage };
 
 type HostPhase = "awaiting_ready" | "recording" | "finalizing" | "terminal";
+
+/**
+ * Bounds a liveness frame so a misbehaving Worker cannot flood the Host or
+ * present an impossible completion count.
+ */
+function acceptProgress(message: RecordingProgressMessage): RecordingProgressMessage {
+  const { completed, total } = message;
+  if (
+    !Number.isSafeInteger(completed) ||
+    !Number.isSafeInteger(total) ||
+    completed < 0 ||
+    total < 0 ||
+    completed > total ||
+    total > 1_000_000
+  ) throw new RecordingWorkerProtocolError();
+  return message;
+}
 
 function draftSegment(segment: RecordingRevisionMessage["segments"][number]): DraftTranscriptSegment {
   return {
@@ -114,6 +133,9 @@ export class RecordingWorkerHostState {
       return { type: "revision", snapshot: this.snapshot() };
     }
     if (message.type === "warning") return this.acceptWarning(message);
+    if (message.type === "progress") {
+      return { type: "progress", message: acceptProgress(message) };
+    }
     if (message.type === "error" && message.request_id === null && message.stage !== "initializing") {
       return this.acceptTerminal({ type: "error", message });
     }
@@ -129,6 +151,9 @@ export class RecordingWorkerHostState {
     }
     if (message.type === "warning") {
       return this.acceptWarning(message);
+    }
+    if (message.type === "progress") {
+      return { type: "progress", message: acceptProgress(message) };
     }
     if (message.type === "final_result") {
       if (

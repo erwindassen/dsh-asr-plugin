@@ -6,6 +6,7 @@ import type {
   RecordingFinalSegment,
   RecordingFinalizeMessage,
   RecordingDraftSegment,
+  RecordingProgressMessage,
   RecordingRevisionMessage,
   RecordingWarningMessage,
   RecordingWorkerErrorMessage,
@@ -338,11 +339,21 @@ export function parseRecordingFinalizeMessage(value: unknown): RecordingFinalize
   return message as unknown as RecordingFinalizeMessage;
 }
 
+function progress(value: unknown): RecordingProgressMessage {
+  const message = exactRecord(value, ["type", "stage", "completed", "total"]);
+  if (message.type !== "progress") failure();
+  workerStage(message.stage, true);
+  const total = safeInteger(message.total, 0, 1_000_000);
+  const completed = safeInteger(message.completed, 0, total);
+  return { ...message, completed, total } as unknown as RecordingProgressMessage;
+}
+
 export function parseRecordingWorkerMessage(value: unknown): RecordingWorkerToHostMessage {
   const message = record(value);
   if (message.type === "ready") return ready(value);
   if (message.type === "revision") return revision(value);
   if (message.type === "warning") return warning(value);
+  if (message.type === "progress") return progress(value);
   if (message.type === "final_result") return finalResult(value);
   if (message.type === "error") return workerError(value);
   return failure();

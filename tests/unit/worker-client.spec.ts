@@ -168,8 +168,11 @@ describe("WorkerClient", () => {
       stage: "asr",
       stderrTruncated: true,
     });
-    expect((error as WorkerClientError).stderrTail).toHaveLength(65_536);
-    expect((error as WorkerClientError).stderrTail.endsWith("tail-marker")).toBe(true);
+    const tail = (error as WorkerClientError).stderrTail;
+    expect(tail.endsWith("tail-marker")).toBe(true);
+    expect(tail.startsWith("aaaa")).toBe(true);
+    expect(tail).toContain("[stderr elided]");
+    for (const part of tail.split("[stderr elided]")) expect(part.length).toBeLessThan(70_000);
     expect(process.terminate).not.toHaveBeenCalled();
   });
 
