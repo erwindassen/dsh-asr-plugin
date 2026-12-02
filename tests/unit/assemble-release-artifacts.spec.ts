@@ -55,6 +55,10 @@ describe("releaseArtifactFiles", () => {
     expect(files).toContain("assets/prompts/okf-ingest.md");
     expect(files).toContain("package.json");
     expect(files).not.toContain("dist/probes/probe.js");
+    // A negation over a directory the build does not produce must not expand
+    // the directory listing into relative probe names.
+    expect(files).not.toContain("probe.js");
+    expect(files).not.toContain("index.js");
     expect(files).not.toContain("locale/notes.txt");
     expect(files).not.toContain("docs/two.md");
     expect(files).toEqual([...files].sort());

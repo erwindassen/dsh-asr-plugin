@@ -38,6 +38,7 @@ async function expand(root, entry) {
   if (entry.endsWith("/**")) {
     const directory = entry.slice(0, -3);
     const files = [];
+    if ((await stat(join(root, directory)).catch(() => null))?.isDirectory() !== true) return files;
     const walk = async (relative) => {
       for (const name of await readdir(join(root, relative)).catch(() => [])) {
         const child = posix.join(relative, name);
