@@ -252,6 +252,16 @@ export function toggleShortcut(toggle: () => void, label: () => string): ToggleS
 }
 
 /**
+ * Register the toggle command with the host's shortcuts face and return its
+ * disposer. Split from the hook so the registration contract can be exercised
+ * without depending on React internals.
+ */
+export function registerToggleShortcut(shortcuts: ShortcutRegistration | undefined, toggle: () => void,
+  label: () => string): (() => void) | undefined {
+  return shortcuts?.register(toggleShortcut(toggle, label));
+}
+
+/**
  * Register the toggle with the host's shortcuts face for the life of the
  * caller's fiber.
  * @param shortcuts - the host's `ctx.shortcuts`, when the profile provides it.
@@ -260,7 +270,7 @@ export function toggleShortcut(toggle: () => void, label: () => string): ToggleS
  */
 export function useToggleShortcut(shortcuts: ShortcutRegistration | undefined, toggle: () => void,
   label: () => string): void {
-  useEffect(() => shortcuts?.register(toggleShortcut(toggle, label)), [label, shortcuts, toggle]);
+  useEffect(() => registerToggleShortcut(shortcuts, toggle, label), [label, shortcuts, toggle]);
 }
 
 /**

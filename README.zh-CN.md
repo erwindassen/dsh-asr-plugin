@@ -24,11 +24,14 @@
 
 | 组件 | 要求 |
 | --- | --- |
-| 宿主 | DSH 0.2.0-rc.2、0.2.1-rc.2、0.2.1-rc.3、0.2.1-rc.5，或 0.2.2 系列（从 rc.1 起） |
-| 运行时 | Node.js 24 |
+| 宿主 | DSH 0.3.x（从 0.3.0-rc.2 起；已按 DSH 0.3.0-rc.2 验证） |
+| 运行时 | Node.js 24.22.3 或更高版本（24.x） |
 | 平台 | macOS、Apple Silicon（`darwin` / `arm64`） |
 | 麦克风 API | macOS 13.5 或更高版本 |
 | 系统音频与双轨 API | macOS 14.2 或更高版本 |
+
+本 fork 仅支持 DSH 0.3.x，并已按 DSH 0.3.0-rc.2 验证。上游 npm 包 0.1.6
+面向 DSH 0.2.x，不兼容 DSH 0.3.x。
 
 上述 macOS 版本表示 API 可用下限，不代表完整的操作系统测试矩阵。
 DSH 桌面版和 Web 模式均在运行 DSH 的 Mac 上处理音频。
@@ -36,19 +39,19 @@ Windows、Linux 和 Intel Mac 不受支持。
 
 ## 安装
 
-在 DSH 插件页安装 `@huliux/dsh-asr-plugin`。Web 配置也支持命令行安装：
+DSH 0.3.x 需要使用本 fork 的兼容版本。请从 fork 的 `release/desktop` 分支
+安装固定到发布标签的预构建包：
 
 ```sh
-dsh plugin --profile web add --ignore-scripts @huliux/dsh-asr-plugin@0.1.6
+dsh plugin --profile desktop add github:erwindassen/dsh-asr-plugin#v0.3.0-fork.1
 ```
 
-使用 DSH 0.2.2 系列（从 rc.1 起）时，请使用插件 0.1.6。桌面版在插件页选择
-**添加插件**，输入 `@huliux/dsh-asr-plugin@0.1.6`；Web 用户可再次运行
-上面的命令。若宿主提示，请重启 DSH。支持的宿主版本无需添加兼容性豁免。
-若桌面安装器提示“该插件已安装”，请从
-[GitHub Release](https://github.com/huliux/dsh-asr-plugin/releases/tag/v0.1.6)
-下载对应版本的 `.tgz` 和 `SHA256SUMS`，校验后在**添加插件**中输入安装包的
-绝对路径。此更新方式保留现有插件配置和会议数据。
+在桌面版插件页选择 **添加插件**，输入
+`github:erwindassen/dsh-asr-plugin#v0.3.0-fork.1`。Web 配置可使用相同的 Git
+说明符，或将上面的命令中的配置名改为自己的配置名。若宿主提示，请重启 DSH。
+该版本固定选择 `release/desktop` 上的预构建产物，更新时保留现有插件配置和
+会议数据。较早的 `v0.2.0-fork.N` 标签是 DSH 0.2.x 的构建，不是 DSH 0.3.x
+兼容版本。
 
 安装包包含原生模块和采用 ad-hoc 签名的录音 Helper。Helper 未经过 Apple
 公证；安装和更新后，macOS 可能要求权限或安全确认。请保持系统安全保护开启。

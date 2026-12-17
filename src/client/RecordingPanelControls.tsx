@@ -134,7 +134,7 @@ export function opensBelow(anchorTop: number, clearance = MENU_CLEARANCE): boole
 function DeviceMenu({ anchor, devices, menuRef, onChoose, onClose, selectedUID, track, translate }: {
   readonly anchor: HTMLElement | null;
   readonly devices: readonly AudioDeviceRpcEntry[] | null;
-  readonly menuRef: React.RefObject<HTMLDivElement>;
+  readonly menuRef: React.RefObject<HTMLDivElement | null>;
   readonly onChoose: (uid: string) => void;
   readonly onClose: () => void;
   readonly selectedUID: string;

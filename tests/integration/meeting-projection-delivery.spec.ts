@@ -5,11 +5,12 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import type { Agent } from "@deepseek-ai/dsh-agent";
-import { Session, SessionId } from "@deepseek-ai/dsh-session";
+import { SessionId } from "@deepseek-ai/dsh-session";
 import { expect, it } from "vitest";
 
 import { registerMeetingTools } from "../../src/tools/meeting-tools.js";
 import { decodeTranscriptCursor, encodeTranscriptCursor } from "../../src/storage/query-cursor.js";
+import { createDetachedSession } from "../helpers/detached-session.js";
 import { createMeetingApplicationHarness } from "../helpers/meeting-application-fixture.js";
 import { executeHostTool } from "../helpers/execute-host-tool.js";
 import { commitMeeting, meetingId } from "../helpers/meeting-repository-fixture.js";
@@ -50,7 +51,7 @@ it.skipIf(installedDsh === undefined)("真实 DSH spill 后 Agent 仍能逐页�
   const spill = await import(pathToFileURL(resolveInstalled.resolve("@deepseek-ai/dsh-spill-policy")).href);
   const local = await import(pathToFileURL(resolveInstalled.resolve("@deepseek-ai/dsh-spill-local")).href);
   const tools = await import(pathToFileURL(resolveInstalled.resolve("@deepseek-ai/dsh-tools")).href);
-  const executor = await import(pathToFileURL(resolveInstalled.resolve("@deepseek-ai/dsh-tool-executor-native")).href);
+  const registry = await import(pathToFileURL(resolveInstalled.resolve("@deepseek-ai/dsh-tool-registry-native")).href);
   const prompt = await import(pathToFileURL(resolveInstalled.resolve("@deepseek-ai/dsh-system-prompt")).href);
   const root = await mkdtemp(join(tmpdir(), "dsh-asr-delivery-"));
   const harness = await createMeetingApplicationHarness();
@@ -58,11 +59,14 @@ it.skipIf(installedDsh === undefined)("真实 DSH spill 后 Agent 仍能逐页�
   try {
     await context.plugin(prompt.default);
     await context.plugin(tools.default);
-    await context.plugin(executor);
+    await context.plugin(registry);
     await context.plugin(local.default, { root, cleanupPeriodDays: 0 });
-    await context.plugin(spill, { maxInlineBytes: 50_000 });
+    // 0.3.x budgets estimated tokens (four characters per token); 12,500 is
+    // the equivalent of the former 50,000-byte threshold while leaving the
+    // 48,000-byte meeting pages inline and spilling an unbounded response.
+    await context.plugin(spill, { maxInlineTokens: 12_500 });
     registerMeetingTools(context, harness.application);
-    const agent = { ctx: context, session: Session.create(SessionId("delivery-test")) } as Agent;
+    const agent = { ctx: context, session: await createDetachedSession(SessionId("delivery-test")) } as Agent;
     const texts = Array.from({ length: 1_499 }, (_, seq) => `${seq}: 中文 <&> English 🎙`.repeat(5));
     commitMeeting(harness.repository, 90, { texts });
     const firstCursor = await readDeliveredPages(context, agent, texts);

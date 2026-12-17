@@ -12,7 +12,8 @@ const loadHost = (name) => import(pathToFileURL(hostRequire.resolve(`@deepseek-a
 const loadPlugin = (path) => import(pathToFileURL(join(packageRoot, "dist", path)).href);
 useInstalledHostModules(hostEntry);
 const { Context } = await loadHost("cordis");
-const { Session, SessionId } = await loadHost("dsh-session");
+const { SessionId } = await loadHost("dsh-session");
+const { Session } = await loadHost("dsh-session-store");
 const { MEETING_TOOL_NAMES } = await loadPlugin("tools/meeting-tools.js");
 const plugin = await loadPlugin("index.js");
 const meetingId = "55555555-5555-4555-8555-555555555555";
@@ -42,7 +43,8 @@ async function createHost() {
       "dsh-jobs-local", "dsh-subprocess-local"]) {
       await context.plugin((await loadHost(name)).default);
     }
-    const session = Session.create(SessionId("dsh-compat-fixture"));
+    const session = Session.fromData(await context.sessionData.create(SessionId("dsh-compat-fixture")),
+      { mode: "create" });
     session.append("turn/start", { turn: 1 });
     const agent = { id: session.id, ctx: context, session };
     const fiber = await context.plugin(plugin, { data_dir: dataRoot });
@@ -51,9 +53,17 @@ async function createHost() {
   } catch (error) { await context.fiber.dispose(); throw error; }
 }
 
-function call(host, name, args) {
-  return executeInstalledHostTool(host.context, { agent: host.agent, callId: `compat-${++sequence}`,
-    name, arguments: args, signal: new AbortController().signal });
+async function call(host, name, args) {
+  const callId = `compat-${++sequence}`;
+  const { results } = await executeInstalledHostTool(host.context, {
+    agent: host.agent,
+    calls: [{ type: "tool-call", id: callId, name, arguments: JSON.stringify(args) }],
+    signal: new AbortController().signal,
+  });
+  const settled = results[0];
+  assert.equal(settled?.callId, callId);
+  assert.ok(settled);
+  return settled.result;
 }
 
 async function readProjection(host) {

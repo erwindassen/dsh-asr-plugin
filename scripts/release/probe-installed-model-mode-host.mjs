@@ -12,21 +12,32 @@ const hostRequire = createRequire(hostEntry);
 const loadHost = (name) => import(pathToFileURL(hostRequire.resolve(`@deepseek-ai/${name}`)).href);
 useInstalledHostModules(hostEntry);
 const { Context } = await loadHost("cordis");
-const { Session, SessionId } = await loadHost("dsh-session");
+const { SessionId } = await loadHost("dsh-session");
+const { Session } = await loadHost("dsh-session-store");
 const ToolJobs = await loadHost("dsh-tool-jobs");
 const plugin = await import("@huliux/dsh-asr-plugin");
 assert(["base", "enhanced"].includes(mode));
+const MODEL_MODE_AUTHORIZATION = "Bearer model-mode-probe";
 let sequence = 0;
 let rpc;
+let agent;
 const context = new Context();
 let agentFiber;
 let pluginFiber;
 let playback;
 let phase = "setup";
 
-function call(name, args) {
-  return executeInstalledHostTool(context, { agent, callId: `model-mode-${++sequence}`, name,
-    arguments: args, signal: new AbortController().signal });
+async function call(name, args) {
+  const callId = `model-mode-${++sequence}`;
+  const { results } = await executeInstalledHostTool(context, {
+    agent,
+    calls: [{ type: "tool-call", id: callId, name, arguments: JSON.stringify(args) }],
+    signal: new AbortController().signal,
+  });
+  const settled = results[0];
+  assert.equal(settled?.callId, callId);
+  assert.ok(settled);
+  return settled.result;
 }
 
 async function value(name, args) {
@@ -35,14 +46,6 @@ async function value(name, args) {
     { code: result.error?.info?.code ?? "TOOL_FAILED" });
   return result.value;
 }
-
-const session = Session.create(SessionId("model-mode-probe"));
-session.append("turn/start", { turn: 1 });
-const agent = {
-  id: session.id, options: {}, session, inbox: { nextStep: [] }, status: "running",
-  send() {}, followup() {}, inject() {}, cancel() {},
-  runMaintenance: (job) => job(new AbortController().signal), whenIdle: () => Promise.resolve(),
-};
 
 async function postMeeting(meetingId) {
   phase = "meeting_read";
@@ -129,19 +132,44 @@ async function recordMeeting() {
 
 try {
   await mountInstalledHostTools(context, loadHost);
+  const session = Session.fromData(await context.sessionData.create(SessionId("model-mode-probe")),
+    { mode: "create" });
+  session.append("turn/start", { turn: 1 });
+  agent = {
+    id: session.id, options: {}, session, inbox: { nextStep: [] }, status: "running",
+    send() {}, followup() {}, inject() {}, cancel() {},
+    runMaintenance: (job) => job(new AbortController().signal), whenIdle: () => Promise.resolve(),
+  };
   for (const name of ["dsh-agent", "dsh-user-approval",
     "dsh-jobs-local", "dsh-subprocess-local"]) await context.plugin((await loadHost(name)).default);
   await context.plugin(ToolJobs, { completionDelivery: "quiet" });
   context.on("approval/request", () => Promise.resolve("allowed-once"));
-  const { HostConnectionService } = await loadHost("dsh-client-connection");
+  const { ConnectionAuthentication, HostConnectionService } = await loadHost("dsh-client-connection");
+  let connection;
   await context.plugin(ctx => {
-    new HostConnectionService(ctx, [], { isAuthenticated: () => true });
+    new ConnectionAuthentication(ctx);
+    ctx.inject(["connection.authentication"], connectionCtx => {
+      connection = new HostConnectionService(connectionCtx, []);
+      connection.authentication.register({
+        authenticate(request) {
+          const authorization = request.headers instanceof Headers
+            ? request.headers.get("authorization")
+            : request.headers["authorization"];
+          const value = Array.isArray(authorization) ? authorization[0] : authorization;
+          return value === MODEL_MODE_AUTHORIZATION ? connection.browserPeer : undefined;
+        },
+      });
+    });
   });
+  assert.ok(connection, "HostConnectionService did not activate");
   await context.plugin((await loadHost("dsh-host-webserver")).default, { host: "127.0.0.1", port: 0 });
   const origin = `http://127.0.0.1:${context.get("webServer").port}`;
   rpc = async (endpoint, payload, signal) => {
     const response = await fetch(`${origin}/api/dsh-asr-recording/${endpoint}`, {
-      method: "POST", signal, headers: { "content-type": "application/json" },
+      method: "POST", signal, headers: {
+        "content-type": "application/json",
+        authorization: MODEL_MODE_AUTHORIZATION,
+      },
       body: JSON.stringify({ type: "client-request", rpcId: "model-mode", method: `dsh-asr-recording/${endpoint}`, payload }),
     });
     assert.equal(response.status, 200);

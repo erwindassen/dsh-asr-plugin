@@ -1,27 +1,27 @@
-import { recordingHttpServer } from "../helpers/recording-http-server.js";
+import { installRecordingHostConnection, recordingHttpServer } from "../helpers/recording-http-server.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Context } from "@deepseek-ai/cordis";
-import { HostConnectionService } from "@deepseek-ai/dsh-client-connection";
 import AgentRegistry from "@deepseek-ai/dsh-agent";
 import LocalJobRegistry from "@deepseek-ai/dsh-jobs-local";
 import SystemPrompt from "@deepseek-ai/dsh-system-prompt";
 import LocalSubprocessRuntime from "@deepseek-ai/dsh-subprocess-local";
+import SessionProjectionRegistry from "@deepseek-ai/dsh-session-projection";
+import * as NativeToolRegistry from "@deepseek-ai/dsh-tool-registry-native";
 import ToolRuntime from "@deepseek-ai/dsh-tools";
 import { expect, it, vi } from "vitest";
 import * as plugin from "../../src/index.js";
+import { DetachedSessionDataService } from "../helpers/detached-session.js";
 
 it("registers recording endpoints after the shared connection is already active", async () => {
   const context = new Context();
   const root = await mkdtemp(join(tmpdir(), "dsh-asr-http-"));
   try {
-    for (const provider of [AgentRegistry, SystemPrompt, ToolRuntime, LocalJobRegistry, LocalSubprocessRuntime]) {
+    for (const provider of [DetachedSessionDataService, SessionProjectionRegistry, AgentRegistry, SystemPrompt, ToolRuntime, NativeToolRegistry, LocalJobRegistry, LocalSubprocessRuntime]) {
       await context.plugin(provider);
     }
-    await context.plugin(ctx => {
-      new HostConnectionService(ctx, [], { isAuthenticated: () => true } as never);
-    });
+    await installRecordingHostConnection(context);
     const call = await recordingHttpServer(context);
     const fiber = await context.plugin(plugin, { data_dir: root });
     const read = async () => {
@@ -64,12 +64,10 @@ it.each([false, true])("refreshes host settings without coupling failures to act
   });
   try {
     await context.plugin(ctx => { ctx.provide("settings", { describe } as never); });
-    for (const provider of [AgentRegistry, SystemPrompt, ToolRuntime, LocalJobRegistry, LocalSubprocessRuntime]) {
+    for (const provider of [DetachedSessionDataService, SessionProjectionRegistry, AgentRegistry, SystemPrompt, ToolRuntime, NativeToolRegistry, LocalJobRegistry, LocalSubprocessRuntime]) {
       await context.plugin(provider);
     }
-    await context.plugin(ctx => {
-      new HostConnectionService(ctx, [], { isAuthenticated: () => true } as never);
-    });
+    await installRecordingHostConnection(context);
     const installed = context.plugin(plugin, { data_dir: root });
     activePlugin = installed;
     await installed;

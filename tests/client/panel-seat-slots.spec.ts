@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { loadRegisteredClientModule, registeredClientModule } from "../helpers/client-module-loader.js";
+import type { SlotCore as SlotCoreType } from "@deepseek-ai/dsh-client-ui-slots/client";
+import "@deepseek-ai/dsh-client-ui-slots/client";
+
 // The seat renders the real panel; only the registry under test is real here.
 vi.mock("../../src/client/RecordingPanel.js", () => ({ RecordingPanel: () => null }));
 vi.mock("../../src/client/panel-host.module.css", () => ({ default: {} }));
@@ -8,18 +12,20 @@ vi.mock("@deepseek-ai/dsh-client-ui-primitives", () => ({
   IconRefreshOutlineRegular: () => null, IconWarningOutlineRegular: () => null,
 }));
 
-import { SlotCore } from "@deepseek-ai/dsh-client-ui-slots";
-
 import type { Context as ClientContext } from "@deepseek-ai/cordis";
 
 import { seatRecordingPanel } from "../../src/client/panel-seat.js";
+
+const SlotCore = loadRegisteredClientModule("@deepseek-ai/dsh-client-ui-slots").SlotCore as
+  new () => SlotCoreType;
+if (registeredClientModule("@deepseek-ai/dsh-client-ui-slots") === undefined) throw new Error("ui-slots client module missing");
 
 /**
  * The real DSH slot registry, declared the way dsh-client-ui-conversation
  * declares its session header, with its corner already taken by DSH's own
  * column expand control.
  */
-function conversationHost(): SlotCore {
+function conversationHost(): SlotCoreType {
   const core = new SlotCore();
   // The registry enforces "declared children must be rendered", so the host
   // component is cast rather than modelled.
@@ -49,7 +55,7 @@ function conversationHost(): SlotCore {
 }
 
 /** A client context whose slot face is the real registry, not a stub. */
-function contextFor(core: SlotCore): ClientContext {
+function contextFor(core: SlotCoreType): ClientContext {
   const slots = {
     inject: (_name: string, factory: () => unknown) => factory(),
     register: (options: { name: string }, component: unknown) => {

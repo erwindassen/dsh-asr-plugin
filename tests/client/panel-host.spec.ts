@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 /*
  * The recording panel's seat: what the host reports to the frame, how the
@@ -18,36 +19,6 @@ vi.mock("../../src/client/panel-host.module.css", () => ({ default: {} }));
 vi.mock("../../src/client/RecordingPanel.js", () => ({ RecordingPanel: () => null }));
 
 const host = await import("../../src/client/panel-host.js");
-
-/**
- * Run a hook body with the minimum React dispatcher it needs: one effect slot
- * that records its cleanup, so registration lifetime is observable without a
- * renderer.
- */
-function withEffects(cleanups: Array<() => void>, body: () => void): void {
-  const slots: Array<{ destroy?: (() => void) | undefined }> = [];
-  let index = 0;
-  const internals = (React as unknown as {
-    __SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED: { ReactCurrentDispatcher: { current: unknown } };
-  }).__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED.ReactCurrentDispatcher;
-  const previous = internals.current;
-  internals.current = {
-    useState: <T,>(initial: T) => [typeof initial === "function" ? (initial as () => T)() : initial, vi.fn()],
-    useRef: <T,>(initial: T) => ({ current: initial }),
-    useEffect: (effect: () => void | (() => void)) => {
-      const slot = slots[index++] ?? (slots[index - 1] = {});
-      slot.destroy = (effect() as (() => void) | undefined) ?? undefined;
-    },
-    useCallback: <T,>(callback: T) => callback,
-    useSyncExternalStore: <T,>(_subscribe: unknown, snapshot: () => T) => snapshot(),
-  };
-  try {
-    body();
-  } finally {
-    internals.current = previous;
-  }
-  for (const slot of slots) if (slot.destroy !== undefined) cleanups.push(slot.destroy);
-}
 
 function layout() {
   return {
@@ -250,30 +221,24 @@ describe("panel toggle shortcut", () => {
     expect(command.resolve({ modal: "settings" })).toEqual({ status: "pass" });
   });
 
-  it("registers once with the host's shortcuts face and disposes on unmount", () => {
+  it("registers once with the host's shortcuts face and returns its disposer", () => {
     const dispose = vi.fn();
     const register = (definition: { id: string; defaults: Record<string, unknown> }): () => void => {
       registerCall.definition = definition;
       return dispose;
     };
     const registerCall: { definition?: { id: string; defaults: Record<string, unknown> } } = {};
-    const cleanups: Array<() => void> = [];
-    withEffects(cleanups, () => {
-      host.useToggleShortcut({ register }, () => undefined, () => "Recording assistant");
-    });
+    const cleanup = host.registerToggleShortcut({ register }, () => undefined, () => "Recording assistant");
     const definition = registerCall.definition;
     expect(definition?.id).toBe(host.TOGGLE_SHORTCUT_ID);
     expect(definition?.defaults["web:macos"]).toEqual({ code: "KeyR", modifiers: ["primary", "alt", "shift"] });
     expect(dispose).not.toHaveBeenCalled();
-    for (const cleanup of cleanups) cleanup();
+    cleanup?.();
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 
   it("registers nothing when the profile offers no shortcuts face", () => {
-    withEffects([], () => {
-      host.useToggleShortcut(undefined, () => undefined, () => "Recording assistant");
-    });
-    expect(true).toBe(true);
+    expect(host.registerToggleShortcut(undefined, () => undefined, () => "Recording assistant")).toBeUndefined();
   });
 });
 
@@ -293,37 +258,31 @@ describe("panel body", () => {
 
 describe("the header status dot", () => {
   const translate = (key: string) => key;
-  /** The dot reads a hook, so it needs the dispatcher like every other hook here. */
-  const dot = (visibility: unknown): unknown => {
-    let rendered: unknown = "unset";
-    withEffects([], () => {
-      rendered = host.RecordingStatusDot({ visibility, translate } as never);
-    });
-    return rendered;
-  };
+  /** Render the public React component with React 19's server renderer. */
+  const dot = (visibility: unknown): string =>
+    renderToStaticMarkup(React.createElement(host.RecordingStatusDot, { visibility, translate } as never));
 
   it("says nothing while the plugin is idle", () => {
     const visibility = host.createPanelVisibility();
-    expect(dot(visibility)).toBeNull();
+    expect(dot(visibility)).toBe("");
   });
 
   it("turns green while capturing and amber while processing", () => {
     const visibility = host.createPanelVisibility();
     visibility.observe({ jobId: "job-1", phase: "recording" });
-    const recording = dot(visibility) as { props: Record<string, unknown> };
-    expect(recording.props["data-status"]).toBe("recording");
-    expect(recording.props["aria-label"]).toBe("panel.indicatorRecording");
+    const recording = dot(visibility);
+    expect(recording).toContain('data-status="recording"');
+    expect(recording).toContain('aria-label="panel.indicatorRecording"');
 
     visibility.observe({ jobId: "job-1", phase: "paused" });
-    const paused = dot(visibility) as { props: Record<string, unknown> };
-    expect(paused.props["data-status"]).toBe("paused");
+    expect(dot(visibility)).toContain('data-status="paused"');
 
     visibility.observe({ jobId: "job-1", phase: "finalizing" });
-    const processing = dot(visibility) as { props: Record<string, unknown> };
-    expect(processing.props["data-status"]).toBe("processing");
-    expect(processing.props["aria-label"]).toBe("panel.indicatorProcessing");
+    const processing = dot(visibility);
+    expect(processing).toContain('data-status="processing"');
+    expect(processing).toContain('aria-label="panel.indicatorProcessing"');
 
     visibility.observe({ jobId: "job-1", phase: "completed" });
-    expect(dot(visibility)).toBeNull();
+    expect(dot(visibility)).toBe("");
   });
 });

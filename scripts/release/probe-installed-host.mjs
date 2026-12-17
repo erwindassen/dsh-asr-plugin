@@ -17,7 +17,8 @@ useInstalledHostModules(hostEntry);
 const { Context } = await loadHost("cordis");
 const { default: AgentRegistry } = await loadHost("dsh-agent");
 const { default: LocalJobRegistry } = await loadHost("dsh-jobs-local");
-const { Session, SessionId } = await loadHost("dsh-session");
+const { SessionId } = await loadHost("dsh-session");
+const { Session } = await loadHost("dsh-session-store");
 const { default: LocalSpillStore } = await loadHost("dsh-spill-local");
 const SpillPolicy = await loadHost("dsh-spill-policy");
 const { default: LocalSubprocessRuntime } = await loadHost("dsh-subprocess-local");
@@ -111,10 +112,10 @@ function unusedInbox() {
     prepend: unexpected, replace: unexpected, remove: unexpected, splice: unexpected };
 }
 
-function probeAgent(context) {
+async function probeAgent(context) {
   const fiber = context.plugin(() => undefined);
   const id = SessionId("p1b-installed-artifact-probe");
-  const session = Session.create(id);
+  const session = Session.fromData(await context.sessionData.create(id), { mode: "create" });
   session.append("turn/start", { turn: 1 });
   const agent = {
     id,
@@ -139,13 +140,13 @@ async function createHost(dataRoot) {
   await mountInstalledHostTools(context, loadHost);
   await context.plugin(AgentRegistry);
   await context.plugin(LocalSpillStore, { root: join(dataRoot, "probe-spill"), cleanupPeriodDays: 0 });
-  await context.plugin(SpillPolicy, { maxInlineBytes: 50_000 });
+  await context.plugin(SpillPolicy, { maxInlineTokens: 12_500 });
   await context.plugin(ApprovalService);
   await context.plugin(LocalJobRegistry);
   await context.plugin(LocalSubprocessRuntime);
   await context.plugin(ToolJobs, { completionDelivery: "quiet" });
   context.on("approval/request", () => Promise.resolve("allowed-once"));
-  const { agent, fiber: agentFiber } = probeAgent(context);
+  const { agent, fiber: agentFiber } = await probeAgent(context);
   const pluginFiber = await context.plugin(plugin, { data_dir: dataRoot });
   return { agent, agentFiber, context, pluginFiber };
 }
@@ -156,15 +157,17 @@ async function disposeHost(host) {
   await host.context.fiber.dispose();
 }
 
-function callTool(host, name, arguments_) {
+async function callTool(host, name, arguments_) {
   callSequence += 1;
-  return executeInstalledHostTool(host.context, {
+  const callId = `p1b-installed-${callSequence}`;
+  const { results } = await executeInstalledHostTool(host.context, {
     agent: host.agent,
-    callId: `p1b-installed-${callSequence}`,
-    name,
-    arguments: arguments_,
+    calls: [{ type: "tool-call", id: callId, name, arguments: JSON.stringify(arguments_) }],
     signal: new AbortController().signal,
   });
+  const settled = results[0];
+  invariant(settled?.callId === callId, "INSTALLED_HOST_TOOL_RESULT_MISSING");
+  return settled.result;
 }
 
 function value(result) {

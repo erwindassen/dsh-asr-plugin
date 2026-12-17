@@ -1,10 +1,11 @@
 import { Context } from "@deepseek-ai/cordis";
-import { HostConnectionService } from "@deepseek-ai/dsh-client-connection";
 import AgentRegistry from "@deepseek-ai/dsh-agent";
 import SystemPrompt from "@deepseek-ai/dsh-system-prompt";
 import ToolRuntime from "@deepseek-ai/dsh-tools";
 import LocalJobRegistry from "@deepseek-ai/dsh-jobs-local";
 import LocalSubprocessRuntime from "@deepseek-ai/dsh-subprocess-local";
+import SessionProjectionRegistry from "@deepseek-ai/dsh-session-projection";
+import * as NativeToolRegistry from "@deepseek-ai/dsh-tool-registry-native";
 import type { ClientConnectionRpc } from "@deepseek-ai/dsh-client-connection/client";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,7 +13,8 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import * as plugin from "../../src/index.js";
 import { readModelStatus } from "../../src/client/model-settings-client.js";
-import { recordingHttpServer } from "../helpers/recording-http-server.js";
+import { installRecordingHostConnection, recordingHttpServer } from "../helpers/recording-http-server.js";
+import { DetachedSessionDataService } from "../helpers/detached-session.js";
 
 it.each([404, 405])("recovers model reads when hot activation registers routes after HTTP %s", async missing => {
   const context = new Context();
@@ -20,10 +22,10 @@ it.each([404, 405])("recovers model reads when hot activation registers routes a
   const observed: number[] = [];
   let activation: PromiseLike<unknown> | undefined;
   try {
-    for (const provider of [AgentRegistry, SystemPrompt, ToolRuntime, LocalJobRegistry, LocalSubprocessRuntime]) {
+    for (const provider of [DetachedSessionDataService, SessionProjectionRegistry, AgentRegistry, SystemPrompt, ToolRuntime, NativeToolRegistry, LocalJobRegistry, LocalSubprocessRuntime]) {
       await context.plugin(provider);
     }
-    await context.plugin(ctx => { new HostConnectionService(ctx, [], { isAuthenticated: () => true } as never); });
+    await installRecordingHostConnection(context);
     const http = await recordingHttpServer(context, missing);
     const rpc = { async call(_channel: string, method: string, payload: unknown, signal?: AbortSignal) {
       const response = await http(method.slice("dsh-asr-recording/".length), payload, signal);

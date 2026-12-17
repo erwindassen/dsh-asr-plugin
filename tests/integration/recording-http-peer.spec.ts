@@ -1,53 +1,75 @@
-import { createServer, request, type IncomingMessage, type ServerResponse } from "node:http";
-import { networkInterfaces } from "node:os";
-import { HostConnectionService } from "@deepseek-ai/dsh-client-connection";
 import { Context } from "@deepseek-ai/cordis";
+import { request, type IncomingHttpHeaders } from "node:http";
 import { expect, it, vi } from "vitest";
 import { recordingHttpConnection } from "../../src/recording/http-connection.js";
+import {
+  installRecordingHostConnection,
+  RECORDING_TEST_AUTHORIZATION,
+  recordingHttpServer,
+} from "../helpers/recording-http-server.js";
 
-type Route = { path: string; handler: (req: IncomingMessage, res: ServerResponse) => void | Promise<void> };
-
-const lan = Object.entries(networkInterfaces()).filter(([name]) => name.startsWith("en"))
-  .flatMap(([, rows]) => rows ?? []).find(row => row.family === "IPv4" && !row.internal);
-
-it.skipIf(lan === undefined)("rejects a non-loopback peer even with an authenticated forged localhost Host", async () => {
-  const context = new Context();
-  const connection = new HostConnectionService(context, [], { isAuthenticated: () => true } as never);
-  const shared = connection.createSharedFetchHandler("/api");
-  const routes = new Map<string, Route>();
-  const handler = vi.fn(async () => ({ ok: true as const, value: null }));
-  const dispose = recordingHttpConnection(connection, {
-    register: (route: Route) => { routes.set(route.path, route); return () => { routes.delete(route.path); }; },
-  }).rpc.handle("/dsh-asr-recording", handler, { authority: "loopback" });
-  const server = createServer(async (req, res) => {
-    const route = routes.get(req.url!);
-    if (route !== undefined) return route.handler(req, res);
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const response = await shared.fetch(new Request(`http://dsh.internal${req.url}`, {
-      method: req.method ?? "POST", headers: { host: req.headers.host!, "content-type": "application/json" },
-      body: Buffer.concat(chunks),
-    }), connection.browserPeer);
-    res.writeHead(response.status); res.end(await response.text());
-  });
-  try {
-    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-    const address = server.address();
-    if (address === null || typeof address === "string") throw new Error("No TCP address");
-    const call = (localAddress?: string) => new Promise<number>((resolve, reject) => {
-      const req = request({ hostname: "127.0.0.1", localAddress, port: address.port, path: "/api/dsh-asr-recording/state", method: "POST",
-        headers: { host: `127.0.0.1:${address.port}`, "content-type": "application/json" } }, res => {
-        res.resume(); res.on("end", () => resolve(res.statusCode!));
-      });
-      req.on("error", reject);
-      req.end(JSON.stringify({ type: "client-request", rpcId: "peer-check", method: "dsh-asr-recording/state", payload: {} }));
+function send(port: string, headers: IncomingHttpHeaders): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = request({
+      hostname: "127.0.0.1", port, method: "POST", path: "/api/dsh-asr-recording/state",
+      headers: { "content-type": "application/json", ...headers },
+    }, res => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk: string) => { body += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
     });
-    expect(await call()).toBe(200);
-    if (lan === undefined) throw new Error("Non-loopback interface required for peer regression");
-    expect(await call(lan.address)).toBe(403);
-    expect(handler).toHaveBeenCalledTimes(1);
+    req.on("error", reject);
+    req.end(JSON.stringify({
+      type: "client-request", rpcId: "peer-check", method: "dsh-asr-recording/state", payload: {},
+    }));
+  });
+}
+
+it("leaves host trust and credential admission to DSH before the recording handler", async () => {
+  const context = new Context();
+  try {
+    await installRecordingHostConnection(context);
+    const http = await recordingHttpServer(context);
+    const handler = vi.fn(async () => ({ ok: true as const, value: null }));
+    const dispose = recordingHttpConnection(http.webServer).rpc.handle("/dsh-asr-recording", handler);
+    const authority = new URL(http.origin).host;
+    const port = new URL(http.origin).port;
+    try {
+      // Loopback alone is not authentication: the target provider is still required.
+      const noCredential = await send(port, { host: authority });
+      expect(noCredential).toEqual({ status: 401, body: "unauthorized" });
+      expect(handler).not.toHaveBeenCalled();
+
+      // DSH rejects an untrusted Host even when the Authorization header is valid.
+      const untrustedHost = await send(port, { host: "dsh.internal", authorization: RECORDING_TEST_AUTHORIZATION });
+      expect(untrustedHost).toEqual({ status: 403, body: "forbidden" });
+      expect(handler).not.toHaveBeenCalled();
+
+      // DSH rejects a cross-site Origin and cross-site Fetch Metadata before authentication.
+      const foreignOrigin = await send(port, {
+        host: authority, authorization: RECORDING_TEST_AUTHORIZATION, origin: "https://example.com",
+      });
+      expect(foreignOrigin).toEqual({ status: 403, body: "forbidden" });
+      const crossSite = await send(port, {
+        host: authority, authorization: RECORDING_TEST_AUTHORIZATION, "sec-fetch-site": "cross-site",
+      });
+      expect(crossSite).toEqual({ status: 403, body: "forbidden" });
+      expect(handler).not.toHaveBeenCalled();
+
+      // A trusted same-origin request with the provider credential reaches the handler.
+      const admitted = await send(port, {
+        host: authority, authorization: RECORDING_TEST_AUTHORIZATION, origin: http.origin,
+      });
+      expect(admitted.status).toBe(200);
+      expect(JSON.parse(admitted.body)).toEqual({
+        type: "server-response", rpcId: "peer-check", result: { ok: true, value: null },
+      });
+      expect(handler).toHaveBeenCalledTimes(1);
+    } finally {
+      await dispose();
+    }
   } finally {
-    await dispose(); await context.fiber.dispose();
-    await new Promise<void>(resolve => server.close(() => resolve()));
+    await context.fiber.dispose();
   }
 });

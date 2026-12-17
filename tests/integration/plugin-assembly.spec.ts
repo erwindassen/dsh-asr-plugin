@@ -1,4 +1,4 @@
-import { recordingHttpServer } from "../helpers/recording-http-server.js";
+import { installRecordingHostConnection, recordingHttpServer } from "../helpers/recording-http-server.js";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -6,12 +6,13 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Context } from "@deepseek-ai/cordis";
-import { HostConnectionService } from "@deepseek-ai/dsh-client-connection";
 import Loader from "@deepseek-ai/cordis-plugin-loader";
 import AgentRegistry from "@deepseek-ai/dsh-agent";
 import LocalJobRegistry from "@deepseek-ai/dsh-jobs-local";
+import SessionProjectionRegistry from "@deepseek-ai/dsh-session-projection";
 import SystemPrompt from "@deepseek-ai/dsh-system-prompt";
 import LocalSubprocessRuntime from "@deepseek-ai/dsh-subprocess-local";
+import * as NativeToolRegistry from "@deepseek-ai/dsh-tool-registry-native";
 import ToolRuntime from "@deepseek-ai/dsh-tools";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -21,6 +22,7 @@ import { acquireModelStageLease } from "../../src/assets/runtime-assets-stage-le
 import { acquireDataRootLease } from "../../src/storage/data-root-lease.js";
 import { openMeetingRepository } from "../../src/storage/meeting-repository.js";
 import { MEETING_TOOL_NAMES } from "../../src/tools/meeting-tools.js";
+import { DetachedSessionDataService } from "../helpers/detached-session.js";
 
 const roots: string[] = [];
 const contexts: Context[] = [];
@@ -33,6 +35,8 @@ const LOADER_MODULES = {
   subprocess: "@deepseek-ai/dsh-subprocess-local",
   systemPrompt: "@deepseek-ai/dsh-system-prompt",
   tools: "@deepseek-ai/dsh-tools",
+  sessionProjections: "@deepseek-ai/dsh-session-projection",
+  nativeToolRegistry: "@deepseek-ai/dsh-tool-registry-native",
 } as const;
 
 async function temporaryRoot(label: string): Promise<string> {
@@ -44,9 +48,12 @@ async function temporaryRoot(label: string): Promise<string> {
 async function hostContext(): Promise<Context> {
   const context = new Context();
   contexts.push(context);
+  await context.plugin(DetachedSessionDataService);
+  await context.plugin(SessionProjectionRegistry);
   await context.plugin(AgentRegistry);
   await context.plugin(SystemPrompt);
   await context.plugin(ToolRuntime);
+  await context.plugin(NativeToolRegistry);
   await context.plugin(LocalJobRegistry);
   await context.plugin(LocalSubprocessRuntime);
   return context;
@@ -58,11 +65,14 @@ async function loaderContext(
 ): Promise<{ context: Context; pluginId: string }> {
   const context = new Context();
   contexts.push(context);
+  await context.plugin(DetachedSessionDataService);
   await context.plugin(Loader);
   const modules = new Map<string, unknown>([
     [LOADER_MODULES.agents, AgentRegistry],
+    [LOADER_MODULES.sessionProjections, SessionProjectionRegistry],
     [LOADER_MODULES.systemPrompt, SystemPrompt],
     [LOADER_MODULES.tools, ToolRuntime],
+    [LOADER_MODULES.nativeToolRegistry, NativeToolRegistry],
     [LOADER_MODULES.jobs, LocalJobRegistry],
     [LOADER_MODULES.subprocess, LocalSubprocessRuntime],
     [LOADER_MODULES.plugin, pluginModule],
@@ -75,9 +85,11 @@ async function loaderContext(
     },
   } as unknown as NonNullable<typeof context.loader.internal>;
   for (const name of [
+    LOADER_MODULES.sessionProjections,
     LOADER_MODULES.agents,
     LOADER_MODULES.systemPrompt,
     LOADER_MODULES.tools,
+    LOADER_MODULES.nativeToolRegistry,
     LOADER_MODULES.jobs,
     LOADER_MODULES.subprocess,
   ]) await context.loader.create({ name });
@@ -87,9 +99,7 @@ async function loaderContext(
 }
 
 async function recordingConnection(context: Context) {
-  await context.plugin(ctx => {
-    new HostConnectionService(ctx, [], { isAuthenticated: () => true } as never);
-  });
+  await installRecordingHostConnection(context);
   const call = await recordingHttpServer(context);
   const invoke = async (endpoint: string, payload: unknown, signal: AbortSignal) => {
     const response = await call(endpoint, payload, signal);
@@ -100,8 +110,8 @@ async function recordingConnection(context: Context) {
 }
 
 function meetingToolNames(context: Context): string[] {
-  return context.tools.schemas()
-    .map((schema) => schema.name)
+  return context.tools.getAll()
+    .map((definition) => definition.name)
     .filter((name) => name.startsWith("meeting_"))
     .sort();
 }

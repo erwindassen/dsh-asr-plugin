@@ -9,8 +9,12 @@ import { fileURLToPath } from "node:url";
 import { Context } from "@deepseek-ai/cordis";
 import AgentRegistry from "@deepseek-ai/dsh-agent";
 import LocalJobRegistry from "@deepseek-ai/dsh-jobs-local";
+import { checkSessionLog } from "@deepseek-ai/dsh-session";
+import { ArraySessionData, SessionDataService } from "@deepseek-ai/dsh-session-data";
+import SessionProjectionRegistry from "@deepseek-ai/dsh-session-projection";
 import SystemPrompt from "@deepseek-ai/dsh-system-prompt";
 import LocalSubprocessRuntime from "@deepseek-ai/dsh-subprocess-local";
+import * as NativeToolRegistry from "@deepseek-ai/dsh-tool-registry-native";
 import ToolRuntime from "@deepseek-ai/dsh-tools";
 
 import * as plugin from "../dist/index.js";
@@ -22,14 +26,28 @@ const scriptPath = fileURLToPath(import.meta.url);
 const repositoryRoot = dirname(dirname(scriptPath));
 
 function meetingToolCount(context) {
-  return context.tools.schemas().filter(({ name }) => name.startsWith("meeting_")).length;
+  return context.tools.getAll().filter(({ name }) => name.startsWith("meeting_")).length;
+}
+
+class ProbeSessionData extends SessionDataService {
+  async createData(header, options) {
+    const log = checkSessionLog(header.id, header, options.seed, options.inheritedEventCount, "snapshot");
+    return new ArraySessionData(log, this);
+  }
+
+  async open(id, options) {
+    throw new Error(`Probe session "${id}" has no stored data to open in ${options.mode} mode`);
+  }
 }
 
 async function createHostContext() {
   const context = new Context();
+  await context.plugin(ProbeSessionData);
+  await context.plugin(SessionProjectionRegistry);
   await context.plugin(AgentRegistry);
   await context.plugin(SystemPrompt);
   await context.plugin(ToolRuntime);
+  await context.plugin(NativeToolRegistry);
   await context.plugin(LocalJobRegistry);
   await context.plugin(LocalSubprocessRuntime);
   return context;

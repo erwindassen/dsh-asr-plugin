@@ -49,6 +49,7 @@ const REFUSAL = "HTTP/1.1 426 Upgrade Required\r\nconnection: close\r\n"
 interface Subscriber {
   readonly socket: PanelEventSocket;
   readonly onClose: () => void;
+  readonly onEnd: () => void;
   readonly onDrain: () => void;
   /** Frames admitted for this subscriber that the socket has not accepted yet. */
   readonly pending: string[];
@@ -156,6 +157,13 @@ export class PanelEventHub {
     const subscriber: Subscriber = {
       socket,
       onClose: () => { this.detach(id); },
+      // A browser closing an EventSource closes its write side. HTTP upgrade
+      // sockets are half-open by default, so without handling `end` the
+      // subscriber and its heartbeat would outlive the client.
+      onEnd: () => {
+        this.detach(id);
+        try { socket.destroy(); } catch { /* already gone */ }
+      },
       onDrain: () => { this.flush(id); },
       pending: [],
       pendingBytes: 0,
@@ -165,6 +173,7 @@ export class PanelEventHub {
     this.subscribers.set(id, subscriber);
     socket.on("close", subscriber.onClose);
     socket.on("error", subscriber.onClose);
+    socket.on("end", subscriber.onEnd);
     socket.on("drain", subscriber.onDrain);
     safeWrite(socket, RESPONSE_HEAD);
     if (lastEventId === null) {
@@ -190,6 +199,7 @@ export class PanelEventHub {
     try {
       subscriber.socket.off?.("close", subscriber.onClose);
       subscriber.socket.off?.("error", subscriber.onClose);
+      subscriber.socket.off?.("end", subscriber.onEnd);
       subscriber.socket.off?.("drain", subscriber.onDrain);
     } catch {
       // Some carriers expose only `on`; their socket is already gone.

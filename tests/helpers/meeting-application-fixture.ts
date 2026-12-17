@@ -6,6 +6,7 @@ import { Context } from "@deepseek-ai/cordis";
 import AgentRegistry from "@deepseek-ai/dsh-agent";
 import LocalJobRegistry from "@deepseek-ai/dsh-jobs-local";
 import SessionProjectionRegistry from "@deepseek-ai/dsh-session-projection";
+import { DetachedSessionDataService } from "./detached-session.js";
 
 import {
   MeetingApplication,
@@ -347,6 +348,7 @@ export async function createMeetingApplicationHarness(
   const root = await mkdtemp(join(tmpdir(), "dsh-asr-application-"));
   const repository = openMeetingRepository(join(root, "meetings.sqlite3"));
   const context = new Context();
+  await context.plugin(DetachedSessionDataService);
   await context.plugin(SessionProjectionRegistry);
   await context.plugin(AgentRegistry);
   await context.plugin(LocalJobRegistry);

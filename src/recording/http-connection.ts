@@ -1,52 +1,51 @@
-import { clientRequestSchema, type ConnectionTrustRequest, type PeerAdmission } from "@deepseek-ai/dsh-client-connection";
+import { clientRequestSchema } from "@deepseek-ai/dsh-client-connection";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isIP } from "node:net";
-import type { RecordingRpcConnection } from "./host-rpc.js";
-import { PANEL_EVENT_CHANNEL_PATH, PanelEventHub, type PanelEventUpgrade } from "./panel-events.js";
-import { RECORDING_RPC_ENDPOINTS } from "./rpc-contract.js";
+import type { Duplex } from "node:stream";
+import { PANEL_EVENT_CHANNEL_PATH, PanelEventHub } from "./panel-events.js";
+import { RECORDING_RPC_ENDPOINTS, type RecordingRpcResult } from "./rpc-contract.js";
 
-// `admit` is the one trust gate present in every admitted DSH series; DSH 0.2.3
-// dropped the `requestRejection` convenience alias that wrapped it.
-export interface RecordingRpcAdmission {
-  admit(request: ConnectionTrustRequest): PeerAdmission;
+/** Route authorization policy understood by the target DSH WebServer. */
+export type RecordingRouteAuth = "anonymous" | "required" | "deny";
+
+/** One exact HTTP route on the target WebServer. The host applies `auth` before calling `handler`. */
+export interface RecordingWebRoute {
+  kind: "exact";
+  path: string;
+  auth?: RecordingRouteAuth;
+  handler: (request: IncomingMessage, response: ServerResponse, peer?: unknown) => void | Promise<void>;
 }
-type Connection = RecordingRpcAdmission;
+
+/** One upgrade route on the target WebServer. The host applies `auth` before calling `handler`. */
+export interface RecordingWebUpgradeRoute {
+  path: string;
+  auth?: RecordingRouteAuth;
+  handler: (request: IncomingMessage, socket: Duplex, head: Buffer, peer?: unknown) => void | Promise<void>;
+}
 
 /**
- * DSH 0.2.3 verifies credentials through a `connection.authentication` service
- * that it resolves through the fiber calling `admit`, so the call has to come
- * from a context that injected it. Older series expose no such service and
- * `admit` needs nothing, so the fallback stays the plain connection.
+ * The DSH 0.3.x WebServer subset this adapter registers on. Routes are objects
+ * and each registration returns its own disposer. Admission belongs to the host:
+ * a `required` route only reaches its handler after DSH admits the peer.
  */
-export function admittingThrough(
-  preferred: () => RecordingRpcAdmission | undefined,
-  fallback: RecordingRpcAdmission,
-): RecordingRpcAdmission {
-  return { admit: request => (preferred() ?? fallback).admit(request) };
-}
-/** The upgrade hand-off the DSH webserver offers when it supports streaming. */
-export type RecordingWebServerUpgrade = (request: IncomingMessage, socket: object, head: Buffer) => void;
-
 export interface RecordingWebServer {
-  register(route: {
-    kind: "exact";
-    path: string;
-    handler: (request: IncomingMessage, response: ServerResponse) => Promise<void>;
-  }): () => void;
-  /**
-   * Present from DSH 0.1 on, but declared optional so a webserver without
-   * upgrade support degrades to polling instead of failing registration.
-   */
-  registerUpgrade?(path: string, upgrade: RecordingWebServerUpgrade): () => void;
+  readonly host?: string;
+  readonly protocol?: string;
+  register(route: RecordingWebRoute): () => void;
+  registerUpgrade(route: RecordingWebUpgradeRoute): () => void;
 }
-type Handler = Parameters<RecordingRpcConnection["rpc"]["handle"]>[1];
-const MAX_BODY_BYTES = 64 * 1024;
 
-function isLoopbackPeer(address: string | undefined): boolean {
-  if (address === undefined) return false;
-  const normalized = address.startsWith("::ffff:") ? address.slice(7) : address;
-  return normalized === "::1" || (isIP(normalized) === 4 && normalized.startsWith("127."));
+export type RecordingRpcHandler = (
+  endpoint: string,
+  payload: unknown,
+  signal: AbortSignal,
+) => Promise<RecordingRpcResult>;
+
+/** Recording routes registered on the target WebServer; `handle` no longer takes an authority option. */
+export interface RecordingWebConnection {
+  readonly rpc: { handle(channel: string, handler: RecordingRpcHandler): () => Promise<void> };
 }
+
+const MAX_BODY_BYTES = 64 * 1024;
 
 async function requestBody(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
@@ -59,7 +58,7 @@ async function requestBody(request: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-async function dispatch(request: IncomingMessage, endpoint: string, handler: Handler, signal: AbortSignal): Promise<Response> {
+async function dispatch(request: IncomingMessage, endpoint: string, handler: RecordingRpcHandler, signal: AbortSignal): Promise<Response> {
   if (request.method !== "POST") return new Response("not found", { status: 404 });
   if (request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json") {
     return new Response("invalid content type", { status: 415 });
@@ -80,23 +79,7 @@ async function dispatch(request: IncomingMessage, endpoint: string, handler: Han
   return Response.json({ type: "server-response", rpcId: parsed.data.rpcId, result });
 }
 
-function admissionRejection(admission: PeerAdmission): number | undefined {
-  return "rejection" in admission ? admission.rejection : undefined;
-}
-
-async function serve(request: IncomingMessage, response: ServerResponse, connection: Connection, endpoint: string, handler: Handler): Promise<void> {
-  let rejection: number | undefined;
-  try {
-    rejection = isLoopbackPeer(request.socket.remoteAddress) ? admissionRejection(connection.admit(request)) : 403;
-  } catch {
-    // `admit` resolves the credential verifier through the calling fiber; if it
-    // throws the gate is unavailable, which is not the caller's fault.
-    if (!response.destroyed) { response.writeHead(503, { connection: "close" }); response.end("authentication unavailable"); }
-    return;
-  }
-  if (rejection !== undefined) {
-    response.writeHead(rejection, { connection: "close" }); response.end("request rejected"); return;
-  }
+async function serve(request: IncomingMessage, response: ServerResponse, endpoint: string, handler: RecordingRpcHandler): Promise<void> {
   const controller = new AbortController();
   const disconnect = () => { if (!response.writableEnded) controller.abort(); };
   response.on("close", disconnect);
@@ -111,51 +94,29 @@ async function serve(request: IncomingMessage, response: ServerResponse, connect
 }
 
 /**
- * Admission for an upgrade hand-off. The request never reaches a response, so a
- * peer that is not admitted is answered here and its socket dropped.
+ * Register the recording endpoints on the target WebServer. Both HTTP and
+ * upgrade routes use DSH's `required` authorization: the host checks the
+ * browser trust fence and the registered authentication providers before the
+ * handler runs, and hands the admitted peer to the handler. This adapter keeps
+ * only the RPC framing and its body/content-type/method checks.
  */
-function admitUpgrade(request: IncomingMessage, connection: Connection, socket: object): boolean {
-  let rejection: number | undefined;
-  try {
-    rejection = isLoopbackPeer(request.socket.remoteAddress) ? admissionRejection(connection.admit(request)) : 403;
-  } catch {
-    rejection = 503;
-  }
-  if (rejection === undefined) return true;
-  const sink = socket as { write?: (chunk: string) => boolean; destroy?: () => void };
-  try {
-    if (typeof sink.write === "function") {
-      sink.write(`HTTP/1.1 ${rejection} ${rejection === 503 ? "Service Unavailable" : "Forbidden"}\r\n`
-        + "connection: close\r\ncontent-length: 0\r\n\r\n");
-    }
-  } catch {
-    // The peer is already gone.
-  }
-  try { sink.destroy?.(); } catch { /* already gone */ }
-  return false;
-}
-
 export function recordingHttpConnection(
-  connection: Connection,
   webServer: RecordingWebServer,
   events: PanelEventHub = new PanelEventHub(),
-): RecordingRpcConnection {
+): RecordingWebConnection {
   return { rpc: { handle: (_channel, handler) => {
     const removers = RECORDING_RPC_ENDPOINTS.map(endpoint => webServer.register({
       kind: "exact", path: `/api/dsh-asr-recording/${endpoint}`,
-      handler: (request, response) => serve(request, response, connection, endpoint, handler),
+      handler: (request, response) => serve(request, response, endpoint, handler),
+      auth: "required",
     }));
     // An exact route cannot stream, so the event channel is an upgrade route.
-    // Without upgrade support the client finds no channel and polls.
-    const registerUpgrade = webServer.registerUpgrade;
-    if (typeof registerUpgrade === "function") {
-      removers.push(registerUpgrade.call(webServer, PANEL_EVENT_CHANNEL_PATH,
-        (request, socket, head) => {
-          if (!admitUpgrade(request, connection, socket)) return;
-          const upgrade: PanelEventUpgrade = { request, socket, head };
-          events.accept(upgrade);
-        }));
-    }
-    return async () => { for (const remove of removers) remove(); };
+    // The host admits the upgrade before the hub accepts the raw socket.
+    const removeUpgrade = webServer.registerUpgrade({
+      path: PANEL_EVENT_CHANNEL_PATH,
+      handler: (request, socket, head) => { events.accept({ request, socket, head }); },
+      auth: "required",
+    });
+    return async () => { removeUpgrade(); for (const remove of removers) remove(); };
   } } };
 }
