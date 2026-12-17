@@ -1,31 +1,45 @@
-import { type ConnectionTrustRequest, type PeerAdmission } from "@deepseek-ai/dsh-client-connection";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { RecordingRpcConnection } from "./host-rpc.js";
+import type { Duplex } from "node:stream";
 import { PanelEventHub } from "./panel-events.js";
-export interface RecordingRpcAdmission {
-    admit(request: ConnectionTrustRequest): PeerAdmission;
+import { type RecordingRpcResult } from "./rpc-contract.js";
+/** Route authorization policy understood by the target DSH WebServer. */
+export type RecordingRouteAuth = "anonymous" | "required" | "deny";
+/** One exact HTTP route on the target WebServer. The host applies `auth` before calling `handler`. */
+export interface RecordingWebRoute {
+    kind: "exact";
+    path: string;
+    auth?: RecordingRouteAuth;
+    handler: (request: IncomingMessage, response: ServerResponse, peer?: unknown) => void | Promise<void>;
 }
-type Connection = RecordingRpcAdmission;
+/** One upgrade route on the target WebServer. The host applies `auth` before calling `handler`. */
+export interface RecordingWebUpgradeRoute {
+    path: string;
+    auth?: RecordingRouteAuth;
+    handler: (request: IncomingMessage, socket: Duplex, head: Buffer, peer?: unknown) => void | Promise<void>;
+}
 /**
- * DSH 0.2.3 verifies credentials through a `connection.authentication` service
- * that it resolves through the fiber calling `admit`, so the call has to come
- * from a context that injected it. Older series expose no such service and
- * `admit` needs nothing, so the fallback stays the plain connection.
+ * The DSH 0.3.x WebServer subset this adapter registers on. Routes are objects
+ * and each registration returns its own disposer. Admission belongs to the host:
+ * a `required` route only reaches its handler after DSH admits the peer.
  */
-export declare function admittingThrough(preferred: () => RecordingRpcAdmission | undefined, fallback: RecordingRpcAdmission): RecordingRpcAdmission;
-/** The upgrade hand-off the DSH webserver offers when it supports streaming. */
-export type RecordingWebServerUpgrade = (request: IncomingMessage, socket: object, head: Buffer) => void;
 export interface RecordingWebServer {
-    register(route: {
-        kind: "exact";
-        path: string;
-        handler: (request: IncomingMessage, response: ServerResponse) => Promise<void>;
-    }): () => void;
-    /**
-     * Present from DSH 0.1 on, but declared optional so a webserver without
-     * upgrade support degrades to polling instead of failing registration.
-     */
-    registerUpgrade?(path: string, upgrade: RecordingWebServerUpgrade): () => void;
+    readonly host?: string;
+    readonly protocol?: string;
+    register(route: RecordingWebRoute): () => void;
+    registerUpgrade(route: RecordingWebUpgradeRoute): () => void;
 }
-export declare function recordingHttpConnection(connection: Connection, webServer: RecordingWebServer, events?: PanelEventHub): RecordingRpcConnection;
-export {};
+export type RecordingRpcHandler = (endpoint: string, payload: unknown, signal: AbortSignal) => Promise<RecordingRpcResult>;
+/** Recording routes registered on the target WebServer; `handle` no longer takes an authority option. */
+export interface RecordingWebConnection {
+    readonly rpc: {
+        handle(channel: string, handler: RecordingRpcHandler): () => Promise<void>;
+    };
+}
+/**
+ * Register the recording endpoints on the target WebServer. Both HTTP and
+ * upgrade routes use DSH's `required` authorization: the host checks the
+ * browser trust fence and the registered authentication providers before the
+ * handler runs, and hands the admitted peer to the handler. This adapter keeps
+ * only the RPC framing and its body/content-type/method checks.
+ */
+export declare function recordingHttpConnection(webServer: RecordingWebServer, events?: PanelEventHub): RecordingWebConnection;

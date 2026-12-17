@@ -14,11 +14,11 @@ chosen Web profile:
 dsh plugin --profile web add --ignore-scripts @huliux/dsh-asr-plugin@0.1.6
 ```
 
-Plugin 0.1.6 supports DSH 0.2.0-rc.2, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.5,
-and the 0.2.2 series from rc.1. Later 0.2.2 releases can use the same package.
-The manifests in this repository also admit the DSH 0.2.3 series from alpha.1;
-the next release carries that admission.
-To update the desktop profile, choose **Add plugin** in the app and enter
+The upstream npm package 0.1.6 supports DSH 0.2.0-rc.2, 0.2.1-rc.2,
+0.2.1-rc.3, 0.2.1-rc.5, and the 0.2.2 series from rc.1. It is not compatible
+with DSH 0.3.x. This fork's DSH 0.3.x compatibility build is distributed from
+`release/desktop` as `v0.3.0-fork.1` and is not published to npm.
+To update a DSH 0.2.x desktop profile, choose **Add plugin** and enter
 `@huliux/dsh-asr-plugin@0.1.6`. Web users can rerun the command above.
 Restart if requested; the supported versions require no compatibility exemption.
 If the desktop installer reports that the package is already installed, use the
@@ -71,8 +71,12 @@ no local build or approval. The tag must become a package version: `v0.2.0` and
 the job before it publishes:
 
 ```sh
-dsh plugin --profile desktop add github:erwindassen/dsh-asr-plugin#release/desktop
+dsh plugin --profile desktop add github:erwindassen/dsh-asr-plugin#v0.3.0-fork.1
 ```
+
+Use `#release/desktop` only when following the newest build; pinning the tag keeps
+the installed code fixed. `v0.3.0-fork.1` is the first DSH 0.3.x tag. Tags up to
+`v0.2.0-fork.31` are DSH 0.2.x artifacts.
 
 Use the release archive instead when you need an immutable version, verified
 against its `SHA256SUMS` the same way as the npm download above. Installing a
@@ -88,7 +92,7 @@ to be one of the branch's: a tag on `main` carries the sources and not the
 build.
 
 ```json
-"@huliux/dsh-asr-plugin": "github:erwindassen/dsh-asr-plugin#v0.2.0-fork.30"
+"@huliux/dsh-asr-plugin": "github:erwindassen/dsh-asr-plugin#v0.3.0-fork.1"
 ```
 
 The maintainer's own release sequence, including the local build of the

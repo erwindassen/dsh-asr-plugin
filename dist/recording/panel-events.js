@@ -105,6 +105,16 @@ export class PanelEventHub {
         const subscriber = {
             socket,
             onClose: () => { this.detach(id); },
+            // A browser closing an EventSource closes its write side. HTTP upgrade
+            // sockets are half-open by default, so without handling `end` the
+            // subscriber and its heartbeat would outlive the client.
+            onEnd: () => {
+                this.detach(id);
+                try {
+                    socket.destroy();
+                }
+                catch { /* already gone */ }
+            },
             onDrain: () => { this.flush(id); },
             pending: [],
             pendingBytes: 0,
@@ -114,6 +124,7 @@ export class PanelEventHub {
         this.subscribers.set(id, subscriber);
         socket.on("close", subscriber.onClose);
         socket.on("error", subscriber.onClose);
+        socket.on("end", subscriber.onEnd);
         socket.on("drain", subscriber.onDrain);
         safeWrite(socket, RESPONSE_HEAD);
         if (lastEventId === null) {
@@ -141,6 +152,7 @@ export class PanelEventHub {
         try {
             subscriber.socket.off?.("close", subscriber.onClose);
             subscriber.socket.off?.("error", subscriber.onClose);
+            subscriber.socket.off?.("end", subscriber.onEnd);
             subscriber.socket.off?.("drain", subscriber.onDrain);
         }
         catch {

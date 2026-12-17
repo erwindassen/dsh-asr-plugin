@@ -9,5 +9,5 @@ type Props = {
     models: ModelSettingsStatus | null;
     onInstalled: () => void;
 };
-export declare function ModelDownloadSettings(props: Props): import("react/jsx-runtime").JSX.Element;
+export declare function ModelDownloadSettings(props: Props): import("react").JSX.Element;
 export {};

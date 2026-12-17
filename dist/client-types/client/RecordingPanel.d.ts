@@ -90,5 +90,5 @@ interface TranscriptExportOptions {
  * and an untouched map leaves the payload exactly as before.
  */
 export declare function useTranscriptExport(options: TranscriptExportOptions): () => Promise<void>;
-export declare function RecordingPanel(props: RecordingPanelProps): import("react/jsx-runtime").JSX.Element;
+export declare function RecordingPanel(props: RecordingPanelProps): import("react").JSX.Element;
 export {};

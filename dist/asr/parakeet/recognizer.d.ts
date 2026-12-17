@@ -9,10 +9,8 @@ export interface ParakeetRecognizerConfig {
     readonly numThreads?: number;
     readonly paths: ParakeetAssetPaths;
 }
-export interface ParakeetRecognizer extends ParakeetSession {
-    /** Pre-decodes the encoder graph through ONNX Runtime and frees the arena. */
-    readonly preEncoded: boolean;
-}
+/** A Parakeet recognizer is one recyclable encoder session. */
+export type ParakeetRecognizer = ParakeetSession;
 /**
  * Loads a transducer recognizer for one audio span. The caller recycles it
  * through `createParakeetSessionRecycler`; `close` releases the native session.

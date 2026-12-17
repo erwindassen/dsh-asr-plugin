@@ -13,6 +13,6 @@ type Props = {
 export declare function ModelInstructions({ t }: {
     status: ModelSettingsStatus;
     t: ModelSettingsTranslate;
-}): import("react/jsx-runtime").JSX.Element;
-export declare function ModelSettingsPage({ form, rpc, t, remote }: Props): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
+export declare function ModelSettingsPage({ form, rpc, t, remote }: Props): import("react").JSX.Element;
 export {};

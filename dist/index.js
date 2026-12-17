@@ -21,7 +21,7 @@ import { createMacFilePicker } from "./transcripts/file-picker.js";
 import { createMacSaveFilePicker } from "./transcripts/save-file-picker.js";
 import { createTranscriptExportControl } from "./transcripts/transcript-export-control.js";
 import { installOkfHost } from "./host/okf-host.js";
-import { admittingThrough, recordingHttpConnection } from "./recording/http-connection.js";
+import { recordingHttpConnection } from "./recording/http-connection.js";
 import { acquireDataRootLease } from "./storage/data-root-lease.js";
 import { openMeetingDatabase } from "./storage/database.js";
 import { openManagedAudioStore } from "./storage/managed-audio-store.js";
@@ -341,18 +341,12 @@ export async function apply(context, config) {
                 return { directory: directory === "" ? null : directory, hasArtifact: async () => true };
             },
         });
-        // DSH 0.2.3 resolves the credential verifier through the fiber that calls
-        // `connection.admit`, so the call has to come from a context that injected
-        // `connection.authentication`. 0.2.2 has no such service, never runs the
-        // nested inject, and keeps admitting through the connection it always used.
-        let authenticated;
-        context.inject(["connection", "connection.authentication"], (authContext) => {
-            authenticated = authContext;
-            return () => { if (authenticated === authContext)
-                authenticated = undefined; };
-        });
+        // The target host authorizes recording RPC and its event upgrade. The
+        // plugin only registers its routes once the shared connection and
+        // WebServer are active; waiting for both keeps activation order free and
+        // withdraws route ownership when either service or the plugin unloads.
         context.inject(["connection", "webServer"], (webContext) => {
-            const connection = recordingHttpConnection(admittingThrough(() => authenticated?.connection, webContext.connection), webContext.get("webServer"));
+            const connection = recordingHttpConnection(webContext.get("webServer"));
             webContext.jobs.attachController("dsh-asr-recording-web");
             const removeRpc = registerRecordingHostRpc(connection, application, signal => readModelSettings({ dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, engine: selectedEngine(context), signal }), downloads, recording.permissions, signal => application.prepareRecording(signal), transcripts, recording.devices, chooseOkfDirectory, lifetime.okf?.speakerNames, {
                 panel: storedMeetings,

@@ -2,8 +2,9 @@
 
 ## Build environment
 
-Use Node.js 24 and pnpm 10.33.2, as declared in `package.json`.
+Use Node.js 24.22.3 or newer within the 24.x series and pnpm 10.33.2, as declared in `package.json`.
 Install dependencies from `pnpm-lock.yaml`.
+The 0.3.x release line is qualified against DSH 0.3.0-rc.2.
 The native build pins `node-gyp` 12.4.0; dependency install-script permissions
 are declared in `pnpm-workspace.yaml`.
 
@@ -37,23 +38,26 @@ DSH owns lifecycle, configuration, UI and localization, sessions and workspaces,
 Tools/Approval, Jobs and Subprocess. The plugin owns managed audio, meeting
 persistence, model delivery, recording protocols and ASR/speaker processing.
 
-`engines.dsh` and the DSH peer ranges admit the previously verified hosts and
-the DSH 0.2.2 series from rc.1 and the 0.2.3 series from alpha.1 onward. Keep the upper bound below the next
-series, including its prereleases. This lets an update within the admitted
-series load the same package without a compatibility prompt. Admission covers
-the declared range. Release qualification records the exact hosts tested.
+`engines.dsh` and the DSH peer ranges admit the DSH 0.3 series from
+0.3.0-rc.2, with an upper bound below the next series, including its
+prereleases. This lets an update within the admitted series load the same
+package without a compatibility prompt. Admission covers the declared range.
+Release qualification records the exact hosts tested; the fork release line is
+qualified against DSH 0.3.0-rc.2. The previous 0.2 builds remain available under
+their `v0.2.0-fork.N` tags and are not upgraded in place by these manifest ranges.
 
-Development dependencies target DSH 0.2.2-rc.1 and Cordis 4.1. The host adapter
-handles both Cordis 4.0 and 4.1 configuration hooks. The recording HTTP adapter
-admits every request through `connection.admit`, the trust gate that each
-admitted series exposes; DSH 0.2.3 removed the `requestRejection` wrapper the
-adapter used before. From 0.2.3 that gate resolves its credential verifier
-through the fiber that calls it, so the route handler admits through a context
-that injected `connection.authentication` and falls back to the plain
-connection where the host has no such service. The client coordinator
+Development dependencies target DSH 0.3.0-rc.2, Cordis 4.2, schemastery 3.20 and
+React 19.3. The recording HTTP adapter registers protected routes and the
+WebSocket upgrade with the DSH web server, declaring `auth: "required"` so the
+host authenticates requests before the plugin handler runs. Do not add a
+loopback-only check or admit requests a second time inside the handler: DSH owns
+that boundary for both HTTP and upgrade traffic. The client artifacts register
+their compiled stylesheets as module metadata, keyed by package-relative path,
+instead of injecting style elements into the document. The client coordinator
 normalizes composer send states before applying the meeting reference policy.
-Check admission and client and host integration before expanding the supported
-series. `probe:p0-07:config` checks the CLI against the development host version.
+Check upgrade-route registration, host admission of both transports, and the
+client module metadata when touching this boundary. `probe:p0-07:config`
+checks the CLI against the development host version.
 
 The plugin's own text scales through two client-side CSS custom properties,
 `--dsh-asr-font-family`, `--dsh-asr-font-size` and `--dsh-asr-settings-font-size`,
@@ -148,7 +152,7 @@ three checks are:
 - **Typecheck and tests**: on macOS ARM64 with Node.js 24 and the manifest's
   pnpm version, install the frozen lockfile, generate assets, then run `check`.
 - **Site and links**: build the public site and check its local links on Linux.
-- **Native build and package**: on macOS ARM64 with Node.js 24.18.0 and Xcode
+- **Native build and package**: on macOS ARM64 with Node.js 24.22.3 and Xcode
   26.0.1, verify the qualified clang/SDK, build the complete package, independently
   rebuild FBank, run the built-plugin and Helper integration suites, and verify
   public archive preparation. The job then installs the archive under the npm

@@ -9,5 +9,5 @@ type Props = {
     /** Present when the page may need the Host's own words for a refusal. */
     remote?: SettingsMutator | undefined;
 };
-export declare function ModelSettingsBundle({ source, rpc, t, remote }: Props): import("react/jsx-runtime").JSX.Element;
+export declare function ModelSettingsBundle({ source, rpc, t, remote }: Props): import("react").JSX.Element;
 export {};

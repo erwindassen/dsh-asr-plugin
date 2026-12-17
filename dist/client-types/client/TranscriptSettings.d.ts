@@ -70,5 +70,5 @@ export interface AppearanceSettingsBinding {
  * there is no transcript folder to configure: the Open knowledge base section is
  * the whole page.
  */
-export declare function TranscriptSettings({ form, rpc, t, okf, remote }: Props): import("react/jsx-runtime").JSX.Element;
+export declare function TranscriptSettings({ form, rpc, t, okf, remote }: Props): import("react").JSX.Element;
 export {};

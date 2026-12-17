@@ -54,4 +54,4 @@ export interface AudioActions {
     readonly deleteLabel: string;
     readonly requestDelete: () => void;
 }
-export declare function RecordingPanelView(props: PanelViewProps): import("react/jsx-runtime").JSX.Element;
+export declare function RecordingPanelView(props: PanelViewProps): import("react").JSX.Element;

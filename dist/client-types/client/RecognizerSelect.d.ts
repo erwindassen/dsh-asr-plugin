@@ -12,5 +12,5 @@ interface RecognizerSelectProps {
  * it is read on every render instead of subscribed so this panel stays a pure
  * view of the recording state.
  */
-export declare function RecognizerSelect(props: RecognizerSelectProps): import("react/jsx-runtime").JSX.Element;
+export declare function RecognizerSelect(props: RecognizerSelectProps): import("react").JSX.Element;
 export {};

@@ -26,15 +26,14 @@ for the full example and environment details.
 
 | Component | Requirement |
 | --- | --- |
-| Host | DSH 0.2.0-rc.2, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.5, the 0.2.2 series from rc.1, or the 0.2.3 series from alpha.1 |
-| Runtime | Node.js 24 |
+| Host | DSH 0.3.x, from 0.3.0-rc.2 (tested against DSH 0.3.0-rc.2) |
+| Runtime | Node.js 24.22.3 or later within 24.x |
 | Platform | macOS, Apple Silicon (`darwin` / `arm64`) |
 | Microphone API | macOS 13.5 or later |
 | System audio and dual-track APIs | macOS 14.2 or later |
 
-Admission covers the manifests in this repository, including the DSH 0.2.3
-series from alpha.1. Published 0.1.6 predates that range, so those hosts ask for
-a compatibility exemption.
+This fork supports DSH 0.3.x only and was qualified against DSH 0.3.0-rc.2.
+The upstream npm package 0.1.6 targets DSH 0.2.x and is not compatible with DSH 0.3.x.
 
 These macOS versions specify API availability; they are not a tested OS matrix.
 DSH desktop and Web modes both process audio on the Mac running DSH.
@@ -42,22 +41,19 @@ Windows, Linux and Intel Macs are unsupported.
 
 ## Installation
 
-Install `@huliux/dsh-asr-plugin` from the DSH Plugins page. Web profiles also
-support the CLI:
+DSH 0.3.x requires this fork's compatibility build. Install the prebuilt release
+from the fork's `release/desktop` branch, pinned to the release tag:
 
 ```sh
-dsh plugin --profile web add --ignore-scripts @huliux/dsh-asr-plugin@0.1.6
+dsh plugin --profile desktop add github:erwindassen/dsh-asr-plugin#v0.3.0-fork.1
 ```
 
-For DSH 0.2.2-rc.1 and later releases in the 0.2.2 series, use plugin 0.1.6.
-In the desktop Plugins page,
-choose **Add plugin** and enter `@huliux/dsh-asr-plugin@0.1.6`; Web users can
-rerun the command above. Restart DSH if requested. Supported hosts load this
-version without a compatibility exemption. If the desktop installer reports
-that the package is already installed, download the versioned `.tgz` and
-`SHA256SUMS` from [GitHub Releases](https://github.com/huliux/dsh-asr-plugin/releases/tag/v0.1.6),
-verify the checksum, then enter the archive's absolute path in **Add plugin**.
-This update route preserves the existing plugin configuration and meeting data.
+In the desktop Plugins page, choose **Add plugin** and enter
+`github:erwindassen/dsh-asr-plugin#v0.3.0-fork.1`. Web profiles can use the same
+Git specifier or run the CLI command above with their profile name. Restart DSH
+if requested. The release pin selects the prebuilt tree on `release/desktop`;
+updating preserves the existing plugin configuration and meeting data. Earlier
+`v0.2.0-fork.N` tags remain the DSH 0.2.x builds, not DSH 0.3.x compatibility updates.
 
 The package includes native add-ons and an ad-hoc signed recording Helper.
 The Helper is not notarized; macOS may require permission or security approval

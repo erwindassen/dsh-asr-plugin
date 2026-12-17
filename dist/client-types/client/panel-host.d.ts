@@ -141,6 +141,12 @@ export interface ShortcutRegistration {
  */
 export declare function toggleShortcut(toggle: () => void, label: () => string): ToggleShortcutDefinition;
 /**
+ * Register the toggle command with the host's shortcuts face and return its
+ * disposer. Split from the hook so the registration contract can be exercised
+ * without depending on React internals.
+ */
+export declare function registerToggleShortcut(shortcuts: ShortcutRegistration | undefined, toggle: () => void, label: () => string): (() => void) | undefined;
+/**
  * Register the toggle with the host's shortcuts face for the life of the
  * caller's fiber.
  * @param shortcuts - the host's `ctx.shortcuts`, when the profile provides it.
@@ -171,12 +177,12 @@ export interface RecordingPanelSeatProps {
  * so a collapsed column hides the panel instead of destroying it.
  * @param props - the host state, the frame report and the panel to render.
  */
-export declare function RecordingPanelSeat(props: RecordingPanelSeatProps): import("react/jsx-runtime").JSX.Element;
+export declare function RecordingPanelSeat(props: RecordingPanelSeatProps): import("react").JSX.Element;
 /** The icon-only way in and out of the panel. */
 export declare function RecordingPanelToggle(props: {
     readonly visibility: PanelVisibility;
     readonly translate: (key: MeetingReferenceLocaleKey) => string;
-}): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
 /**
  * The status dot beside the panel toggle in the conversation header.
  *
@@ -188,7 +194,7 @@ export declare function RecordingPanelToggle(props: {
 export declare function RecordingStatusDot(props: {
     readonly visibility: PanelVisibility;
     readonly translate: (key: MeetingReferenceLocaleKey) => string;
-}): import("react/jsx-runtime").JSX.Element | null;
+}): import("react").JSX.Element | null;
 /** What the sidebar injects into a tab body: the framework's tab hook. */
 export interface TabHookInjected {
     readonly useTabInfo: () => {
@@ -220,7 +226,7 @@ export interface RecordingPanelTabProps extends TabHookInjected {
  * and a recording never closes it — only the user or the dock does.
  * @param props - the injected tab hook, the shared shown state and the panel.
  */
-export declare function RecordingPanelTab({ panel, useTabInfo, visibility }: RecordingPanelTabProps): import("react/jsx-runtime").JSX.Element;
+export declare function RecordingPanelTab({ panel, useTabInfo, visibility }: RecordingPanelTabProps): import("react").JSX.Element;
 /** The recording panel's public props; `onSnapshot` is the host's own addition. */
 export type PanelProps = Omit<Parameters<typeof RecordingAssistant>[0], "onSnapshot">;
 /** The panel seat options the plugin body passes down. */
