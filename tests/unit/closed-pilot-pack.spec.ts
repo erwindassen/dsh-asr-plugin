@@ -28,6 +28,7 @@ describe("closed-pilot pack inventory gate", () => {
     "locale/en.json", "locale/zh.json", "CONTRIBUTING.md",
     "docs/model-assets.md", "docs/development.md", "docs/publishing.md",
     "docs/okf.md", "docs/speaker-attribution.md",
+    "assets/prompts/okf-ingest.md",
     "SUPPORT.md", "SECURITY.md", "screenshots.json", "assets/screenshots/README.md",
     "assets/screenshots/meeting-summary.jpg", "assets/screenshots/recording-live-summary.jpg",
     "assets/screenshots/recording-active.jpg", "assets/screenshots/recording-expanded.jpg",
@@ -93,6 +94,7 @@ describe("closed-pilot pack inventory gate", () => {
     "docs/design/mvp-prd.md",
     "docs/research/private-review.md",
     "locale/private.json",
+    "assets/prompts/private.md",
     "assets/screenshots/private-meeting.jpg",
     "assets/screenshots/meeting.wav",
   ])("rejects forbidden or private package member %s", async (forbiddenPath) => {
