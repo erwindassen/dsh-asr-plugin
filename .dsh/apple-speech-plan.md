@@ -1,6 +1,7 @@
 # Apple Speech engine — implementation and release plan
 
-Status: **proposed, awaiting sign-off**. Companion to
+Status: **approved 2026-12-18** (user sign-off; toolchain amended to the
+macOS 27 SDK). Companion to
 `apple-speech-design.md` (binding design) and `apple-speech-prompts.md`
 (reprompter handoff prompts for every sub-agent).
 
@@ -10,9 +11,15 @@ profile pins `github:erwindassen/dsh-asr-plugin#v0.3.0-fork.1`.
 
 ## 1. Ground rules for the whole team
 
-- Node 24.22.3 (`<25`) and pnpm 10.33.2 from the lockfile. The current default
-  PATH has Node 26.15 / pnpm 12.29; T0 switches the session toolchain before
-  any code is written. No new npm dependencies.
+- Node 24.22.3 (`<25`) and pnpm 10.33.2 from the lockfile. T0 provisioned them
+  under `/Users/erwindassen/Projects/dsh-asr-plugin/.agents/tooling` (ignored):
+  prefix PATH with `.agents/tooling/node-v24.22.3-darwin-arm64/bin` (main
+  checkout) and `.agents/tooling/bin` (worktree-local `pnpm` wrapper). Swift
+  builds run with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`
+  (Xcode 27.3 build 27C47, SDK 27.3, Swift 6.4.4, Apple clang 21.0.0), the
+  qualified toolchain chosen by the user in place of Xcode 26.0.1 / SDK 26.0.
+  `xcode-select` still points at the Command Line Tools. No new npm
+  dependencies.
 - Every task tests observable behavior at public boundaries. Smallest relevant
   tests first; `pnpm run check` and `git diff --check` before handoff; native,
   model and release changes need integration evidence as stated in the design.
@@ -35,8 +42,8 @@ profile pins `github:erwindassen/dsh-asr-plugin#v0.3.0-fork.1`.
 
 | ID | Task | Owner | Blocked by | Write scope | Done when |
 | --- | --- | --- | --- | --- | --- |
-| T0 | Branch/worktree `feat/apple-speech`; switch local toolchain to Node 24.22.3 + pnpm 10.33.2; baseline `pnpm install --frozen-lockfile`, `pnpm run check`; copy/force-add these `.dsh/apple-speech-*.md` planning docs into the worktree so every sub-agent can read them; freeze old identity golden vectors | Lead | sign-off | branch, lockfile untouched, planning docs, golden test fixture | Baseline green on Node 24; old hashes recorded as fixtures; docs readable from worktree |
-| T1 | Native addon + locale CLI probe and implementation (`native/apple-speech/`, `scripts/build-apple-speech.mjs`), Node 24 fork/worker launch probe, TCC check, RSS soak, real transcription evidence | Agent A `native-speech` | T0 | `native/apple-speech/**`, `scripts/build-apple-speech.mjs`, `tests/integration/apple-speech-native.spec.ts` | Probe gate R1/R2/R3 passes; addon exports as in D3.2; dev build (SDK 27) works; evidence recorded |
+| T0 | Branch/worktree `apple-speech`; switch local toolchain to Node 24.22.3 + pnpm 10.33.2; baseline `pnpm install --frozen-lockfile`, `pnpm run check`; copy/force-add these `.dsh/apple-speech-*.md` planning docs into the worktree so every sub-agent can read them; freeze old identity golden vectors | Lead | sign-off | branch, lockfile untouched, planning docs, golden test fixture | **Done 2026-12-18**: branch `apple-speech` at worktree `.agents/worktrees/apple-speech`; docs committed; baseline green on Node 24 (build + typecheck pass; 1356 tests pass, 42 skipped; the 2 sandbox-blocked tests pass under wider access, 19/19); old hashes recorded as fixtures by T2 golden test |
+| T1 | Native addon + locale CLI probe and implementation (`native/apple-speech/`, `scripts/build-apple-speech.mjs`), Node 24 fork/worker launch probe, TCC check, RSS soak, real transcription evidence | Agent A `native-speech` | T0 | `native/apple-speech/**`, `scripts/build-apple-speech.mjs`, `tests/integration/apple-speech-native.spec.ts` | Probe gate R1/R2/R3 passes; addon exports as in D3.2; qualified Xcode 27.3 / SDK 27.3 build works; evidence recorded |
 | T2 | Capability table, `AsrEngine` extension, Apple identity, runtime descriptor, settings/readiness, engine selector + config schema | Agent B `engine-core` | T0 (identity golden), interface from A | `src/assets/engine-capabilities.ts`, `src/assets/processing-identity*.ts`, `src/assets/runtime-mode.ts`, `src/assets/model-settings*.ts`, `src/assets/runtime-assets-doctor.ts`, `src/apple-speech/runtime-descriptor.ts`, `src/index.ts`, `src/recording/host-rpc.ts` (validation only), `src/client/RecognizerSelect.tsx`, `src/client/model-settings-client.ts`, related unit tests | Old identity vectors unchanged; Apple identity unit-tested; selecting apple never hits Paraformer/Parakeet paths; invalid locale rejected before work starts |
 | T3 | Worker runtime: `src/asr/apple/**`, `src/asr/recognition.ts`, `src/worker/asr-runtime.ts`, `src/recording/worker-runtime.ts`; adapter unit tests; long-session/soak test | Agent C `worker-runtime` | T1 probe + T2 merged | `src/asr/apple/**`, `src/asr/recognition.ts`, `src/worker/asr-runtime.ts`, `src/recording/worker-runtime.ts`, related tests | Apple loads with VAD + addon only in ASR; recording keeps diarization assets; adapter invariants tested with recorded run fixtures; 1000-chunk memory check |
 | T4 | Locale service + RPCs + Apple Speech settings UI (list/status/install/progress/errors) + locale strings | Agent D `locale-ux` | T1 CLI contract + T2 | `src/apple-speech/locale-service.ts` (+ files under `src/apple-speech/**`), `src/recording/rpc-contract.ts`, `src/recording/host-rpc.ts` (apple handlers), `src/client/AppleSpeechSettings.tsx`, `src/client/ModelSettingsPage.tsx`, `src/client/model-settings-locales.ts`, Apple client tests; `src/index.ts` RPC wiring after T2 completes | host-driven install works on the dev Mac; UI lists allowlisted locales and OS state; one install at a time; failures shown; RPC contract stays compatible |
@@ -53,9 +60,11 @@ Dependency notes:
 - T3 and T4 start together once T1/T2 are merged; both write `src/index.ts`
   only via the Lead (or T4 waits until T3's `src/index.ts` edits are merged).
 - T5 starts with T1's build script interface; final hash pinning happens on a
-  clean qualified CI run and must not be guessed locally. If T5 discovers
-  Swift nondeterminism or toolchain gaps, report; do not copy local SDK 27
-  artifacts as release artifacts.
+  clean qualified CI run (GitHub `xcode-27` runner with Xcode 27.3 / SDK 27.3)
+  and must not be guessed locally. If T5 discovers Swift nondeterminism or
+  toolchain gaps, report; local builds use the same qualified Xcode 27.3
+  toolchain for integration evidence but do not become pins before CI
+  reproduces them.
 - T6 is last and read-mostly; it must not silently fix product code.
 
 ## 3. Sub-agent roster and prompts

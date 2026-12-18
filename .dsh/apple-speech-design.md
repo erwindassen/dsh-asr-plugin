@@ -64,17 +64,24 @@ Facts that constrain the design (verified in this worktree):
 - Processing identity rows are persisted on meetings, so `parseProcessingIdentity`
   must keep accepting old five-key rows as `paraformer`; Apple rows are additive.
 - Release artifacts are rebuilt and pinned by hash for the qualified toolchain
-  (Node 24.22.3, Xcode 26.0.1 / SDK 26.0, Apple clang 17.0.0).
+  (Node 24.22.3, pnpm 10.33.2, Xcode 27.3 build 27C47 / SDK 27.3, Swift 6.4.4,
+  Apple clang 21.0.0). On 2026-12-18 the user designated the macOS 27 SDK,
+  replacing the former Xcode 26.0.1 / SDK 26.0 policy; the deployment target
+  stays macOS 26.0 so macOS 26 users can still run the addon.
   `build:closed-pilot` → `materialize-closed-pilot-natives.mjs` →
   `build-recording-helper.mjs` → `verify-closed-pilot-pack.mjs`;
   `assemble-release-artifacts.mjs` carries a fixed payload allowlist; the
   recording helper is carried unchanged from the previous release, so
   rebuilding it (and its TCC prompts) is out of scope.
-- Dev machine: default `node` is 26.15 and `pnpm` 12.29; only Xcode 27.3 /
-  SDK 27.3 is installed. Release assets therefore come from CI
-  (`fork-release.yml` runs on `macos-26` with Xcode 26.0.1). Local SDK 27
-  builds are for development and integration evidence only and are not
-  hash-qualified.
+- Dev machine: default `node` is 26.15 and `pnpm` 12.29, and `xcode-select`
+  points at the Command Line Tools. T0 provisions Node 24.22.3 + pnpm 10.33.2
+  under the main checkout's `.agents/tooling`, and Swift builds run with
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` (Xcode 27.3
+  build 27C47, SDK 27.3). CI (`fork-release.yml`) uses the GitHub `xcode-27`
+  runner (macOS 27.0.1) and selects the same Xcode 27.3 / SDK 27.3 build, so
+  local and CI artifacts come from the same qualified toolchain. Pinned
+  hashes are recorded from a clean qualified CI run and reproduced locally
+  (gate R7).
 
 ## 3. Architecture
 
@@ -241,8 +248,9 @@ engineFingerprint           = sha256("apple-speech-engine-v1\0" + canonicalJson(
 ### 3.7 Packaging and release
 
 - New files `scripts/build-apple-speech.mjs` (builds addon + CLI with the
-  selected Swift toolchain; in dev uses installed Xcode, release uses the
-  qualified Xcode 26.0.1), `scripts/release/apple-speech-inventory.mjs` (or
+  selected Swift toolchain; uses `DEVELOPER_DIR` when set, otherwise
+  `/Applications/Xcode.app`; release uses the qualified Xcode 27.3 build),
+  `scripts/release/apple-speech-inventory.mjs` (or
   equivalent) and the pinned descriptor `src/assets/apple-speech.json`
   (schemaVersion 1) containing `apiVersion`, `minimumMacOS` (`"26.0"`), and
   `addon` / `localeCli` objects each with `path`
@@ -287,9 +295,11 @@ engineFingerprint           = sha256("apple-speech-engine-v1\0" + canonicalJson(
    fixed.
 5. Locale coverage is not "all 45" by default. 45 are supported, 9 English
    installed; v1 exposes a qualified allowlist (proposal: en_US + zh_CN).
-6. Dev toolchain (Node 26, SDK 27.3) differs from the pinned release toolchain
-   (Node 24.22.3, Xcode 26.0.1 / SDK 26.0). Local integration evidence is not
-   hash-qualified; release artifacts come from CI.
+6. Toolchain: Node 24.22.3 + pnpm 10.33.2 and Xcode 27.3 (27C47) / SDK 27.3
+   (macOS 27 SDK) are the qualified toolchain for local integration evidence
+   and CI (GitHub `xcode-27` runner, Xcode 27.3). The deployment target
+   remains macOS 26.0. Release artifacts are pinned from a clean qualified CI
+   run.
 
 ## 5. Risks and gates
 
@@ -331,9 +341,10 @@ engineFingerprint           = sha256("apple-speech-engine-v1\0" + canonicalJson(
 - **D4 Punctuation semantics.** Apple is self-punctuating in both modes. The
   `base`/`enhanced` preference is still stored and enters the identity, but
   output is identical for Apple. No pipeline change.
-- **D5 Toolchain.** Local dev: Node 24.22.3 + pnpm 10.33.2, SDK 27 for
-  development only; release artifacts from CI on the qualified Xcode 26.0.1 /
-  SDK 26.0 toolchain. No new dependencies.
+- **D5 Toolchain (amended 2026-12-18).** Node 24.22.3 + pnpm 10.33.2 and
+  Xcode 27.3 (27C47) / SDK 27.3 on both local and the CI `xcode-27` runner;
+  deployment target macOS 26.0. This replaces the former Xcode 26.0.1 /
+  SDK 26.0 policy at the user's direction. No new dependencies.
 - **D6 Permissions.** Recording helper unchanged → no new Screen Recording /
   Microphone prompt. Apple addon/CLI must be TCC-free. If the qualified
   toolchain cannot deliver that, stop.
