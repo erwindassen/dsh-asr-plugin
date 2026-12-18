@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "minimumMacOS": "26.0",
+  "addon": {
+    "path": "dist/native/darwin-arm64/apple-speech.node",
+    "sha256": "147f2f950eac4e18c9e4e17560abb62f939b71006fbf98049753207eff07e0b5",
+    "bytes": 206832
+  },
+  "localeCli": {
+    "path": "dist/native/darwin-arm64/dsh-asr-apple-locale",
+    "sha256": "1e43f6214a48ead204afb0e7900eb6530591606f36522cfdfbe993bd0c06e4e6",
+    "bytes": 112872
+  }
+}
