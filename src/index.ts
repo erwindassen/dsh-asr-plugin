@@ -18,6 +18,8 @@ import { createStoredMeetingPanel } from "./application/stored-meeting-panel.js"
 import { createStoredMeetingSync } from "./application/stored-meeting-sync.js";
 import type { AsrEngine } from "./assets/processing-identity.js";
 import { resolveConfiguredRuntimeAssets, resolveRuntimeAssets } from "./assets/runtime-assets.js";
+import { resolveAppleRuntimeAssets } from "./assets/runtime-mode.js";
+import { RuntimeAssetsError } from "./assets/runtime-assets-error.js";
 import type { ResolvedRuntimeAssets } from "./assets/runtime-assets.js";
 import { fingerprintAssetManifest } from "./assets/verify-assets.js";
 import { createDshRecordingHelperSignatureInspector } from "./assets/recording-helper-signature.js";
@@ -43,6 +45,9 @@ import {
 import { registerMeetingTools } from "./tools/meeting-tools.js";
 import { createDshWorkerSpawner } from "./worker/dsh-spawner.js";
 import { createPackagedWorkerLaunch } from "./worker/launch.js";
+import { isQualifiedAppleSpeechLocale } from "./apple-speech/qualified-locales.js";
+import { createAppleSpeechRuntimeProbe } from "./apple-speech/runtime-descriptor.js";
+import type { AppleSpeechRuntimeProbe } from "./apple-speech/runtime-descriptor.js";
 import {
   WORKER_READY_TIMEOUT_MS,
   WORKER_TERMINATION_GRACE_MS,
@@ -80,6 +85,7 @@ const MANIFEST_PATH = fileURLToPath(new URL("./assets/manifest.json", import.met
 
 export interface Config {
   readonly asr_engine?: AsrEngine;
+  readonly apple_speech_locale?: string;
   readonly data_dir?: string;
   readonly punctuation_enabled?: boolean;
   readonly hf_download_route?: "default" | "direct" | "proxy";
@@ -94,8 +100,10 @@ export interface Config {
 }
 
 export const Config = z.object({
-  asr_engine: z.union(["paraformer", "parakeet"]).default("paraformer").volatile()
-    .description("Recognizer family; Paraformer covers Chinese, Parakeet covers 25 European languages"),
+  asr_engine: z.union(["paraformer", "parakeet", "apple"]).default("paraformer").volatile()
+    .description("Recognizer family; Paraformer covers Chinese, Parakeet covers 25 European languages, Apple Speech uses on-device Apple recognition"),
+  apple_speech_locale: z.string().default("").volatile()
+    .description("Apple Speech locale id (for example en_US or zh_CN); empty until selected"),
   punctuation_enabled: z.boolean().volatile().description("Legacy setting; punctuation is now selected from installed models"),
   hf_download_route: z.union(["default", "direct", "proxy"]).default("default").volatile()
     .description("Legacy route; downloads automatically select pinned sources"),
@@ -248,16 +256,41 @@ function selectedEngine(context: Context): AsrEngine {
   return readVolatile<AsrEngine>(effectiveConfig<ParsedConfig>(context).asr_engine) ?? "paraformer";
 }
 
+function selectedAppleSpeechLocale(context: Context): string {
+  return readVolatile<string>(effectiveConfig<ParsedConfig>(context).apple_speech_locale) ?? "";
+}
+
 function createRuntimePreparer(
   context: Context,
   paths: RuntimePaths,
   models: RecordingModelWorker,
+  appleSpeechProbe: AppleSpeechRuntimeProbe,
 ) {
   return async (signal?: AbortSignal, purpose: "batch" | "recording" = "batch") => {
-    const assets = await resolveConfiguredRuntimeAssets({
-      dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, engine: selectedEngine(context),
-      ...(signal === undefined ? {} : { signal }),
-    });
+    const engine = selectedEngine(context);
+    let assets: ResolvedRuntimeAssets;
+    if (engine === "apple") {
+      const locale = selectedAppleSpeechLocale(context);
+      if (!isQualifiedAppleSpeechLocale(locale)) {
+        throw new RuntimeAssetsError("MODEL_NOT_READY", "Apple Speech locale is not selected or not qualified");
+      }
+      const runtime = await appleSpeechProbe.probe(signal === undefined ? {} : { signal });
+      if (!runtime.available) {
+        throw new RuntimeAssetsError("MODEL_NOT_READY",
+          `Apple Speech runtime is unavailable${runtime.reason === undefined ? "" : `: ${runtime.reason}`}`);
+      }
+      if (!runtime.installed.includes(locale)) {
+        throw new RuntimeAssetsError("MODEL_NOT_READY", "Apple Speech locale is not installed");
+      }
+      assets = await resolveAppleRuntimeAssets({
+        dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, mode: "enhanced", locale, runtime,
+      });
+    } else {
+      assets = await resolveConfiguredRuntimeAssets({
+        dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, engine,
+        ...(signal === undefined ? {} : { signal }),
+      });
+    }
     const runtimeAssets = async () => assets;
     const fingerprint = assets.engineFingerprint;
     if (purpose === "recording") await models.prepare(assets, signal);
@@ -274,6 +307,10 @@ function createRuntimePreparer(
 export async function apply(context: Context, config: ParsedConfig): Promise<void> {
   refreshSettingsOnActivation(context);
   const paths = resolveRuntimePaths(config);
+  const appleSpeechProbe = createAppleSpeechRuntimeProbe({
+    subprocess: context.subprocess,
+    packageRoot: PACKAGE_ROOT,
+  });
   const lifetime: HostLifetime = {
     downloads: undefined,
     okf: undefined,
@@ -334,7 +371,7 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
       meetingsRoot: paths.managedAudioDirectory, workRoot: join(paths.dataRoot, "work") });
     lifetime.models = models;
     const application = new MeetingApplication({
-      prepareRuntime: createRuntimePreparer(context, paths, models),
+      prepareRuntime: createRuntimePreparer(context, paths, models, appleSpeechProbe),
       asr: createWorkerRunner(context, "asr", fingerprint, paths, runtimeAssets),
       audioStore,
       dataRoot: paths.dataRoot,
@@ -424,7 +461,8 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
       );
       webContext.jobs.attachController("dsh-asr-recording-web");
       const removeRpc = registerRecordingHostRpc(connection, application, signal => readModelSettings(
-        { dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, engine: selectedEngine(context), signal },
+        { dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, engine: selectedEngine(context), signal,
+          appleSpeechProbe, appleSpeechLocale: selectedAppleSpeechLocale(context) },
       ), downloads, recording.permissions, signal => application.prepareRecording(signal), transcripts,
       recording.devices, chooseOkfDirectory, lifetime.okf?.speakerNames,
       {

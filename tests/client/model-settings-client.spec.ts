@@ -23,3 +23,25 @@ it("rejects invalid mode responses", async () => {
   const rpc = { call: vi.fn(async () => ({ ok: true, value: { ...status, mode: "unknown" } })) };
   await expect(readModelStatus(rpc as never)).rejects.toThrow("INVALID_RESPONSE");
 });
+
+it("accepts an Apple Speech status with its readiness inventory", async () => {
+  const apple = { engine: "apple", mode: "enhanced", preference: null, inheritedLegacy: false,
+    selectedReady: true, base: ready, parakeet: ready, punctuation: ready, native: ready,
+    dataDirectory: "/owned/data", apple: { available: true, reason: null, locale: "zh_CN",
+      localeAllowlisted: true, localeInstalled: true, osVersion: "26.0", osBuild: "25A123",
+      supported: ["en_US", "zh_CN"], installed: ["zh_CN"] } };
+  const rpc = { call: vi.fn(async () => ({ ok: true, value: apple })) };
+  expect(await readModelStatus(rpc as never)).toEqual(apple);
+});
+
+it("rejects malformed Apple Speech readiness payloads", async () => {
+  for (const apple of [null, "apple", { available: "yes" }, { available: true, supported: "en_US" },
+    { available: true, locale: 5 }, { available: true, installed: [1] }]) {
+    const rpc = { call: vi.fn(async () => ({ ok: true, value: {
+      engine: "apple", mode: "enhanced", preference: null, inheritedLegacy: false,
+      selectedReady: false, base: ready, parakeet: ready, punctuation: ready, native: ready,
+      dataDirectory: "/owned/data", apple,
+    } })) };
+    await expect(readModelStatus(rpc as never)).rejects.toThrow("INVALID_RESPONSE");
+  }
+});

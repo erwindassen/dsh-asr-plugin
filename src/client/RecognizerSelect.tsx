@@ -2,10 +2,14 @@ import type { ConfigForm } from "@deepseek-ai/dsh-client-ui-settings/client";
 import type { Translate } from "./RecordingPanel.js";
 import styles from "./RecordingPanel.module.css";
 
-export type RecognizerEngine = "paraformer" | "parakeet";
+export type RecognizerEngine = "paraformer" | "parakeet" | "apple";
+
+function normalizeEngine(value: unknown): RecognizerEngine {
+  return value === "apple" ? "apple" : value === "parakeet" ? "parakeet" : "paraformer";
+}
 
 function engineOf(value: Record<string, unknown> | undefined): RecognizerEngine {
-  return value?.asr_engine === "parakeet" ? "parakeet" : "paraformer";
+  return normalizeEngine(value?.asr_engine);
 }
 
 interface RecognizerSelectProps {
@@ -27,7 +31,7 @@ export function RecognizerSelect(props: RecognizerSelectProps) {
   const selectable = settings !== undefined && snapshot?.writable === true && snapshot.status === "ready";
   const label = translate("panel.recognizer");
   const change = (value: string): void => {
-    const next: RecognizerEngine = value === "parakeet" ? "parakeet" : "paraformer";
+    const next = normalizeEngine(value);
     const fence = revision ?? snapshot?.revision;
     if (settings === undefined || !selectable || next === engine || fence === undefined) return;
     void settings.mutate([{ op: "set", path: ["asr_engine"], value: next }], fence)
@@ -39,6 +43,7 @@ export function RecognizerSelect(props: RecognizerSelectProps) {
       aria-label={label} onChange={event => change(event.target.value)}>
       <option value="paraformer">{translate("panel.recognizerParaformer")}</option>
       <option value="parakeet">{translate("panel.recognizerParakeet")}</option>
+      <option value="apple">Apple Speech</option>
     </select>
   </label>;
 }

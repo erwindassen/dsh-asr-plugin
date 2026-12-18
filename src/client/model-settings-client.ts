@@ -1,5 +1,9 @@
 import type { ClientConnectionRpc } from "@deepseek-ai/dsh-client-connection/client";
-import type { ModelGroupStatus, ModelSettingsStatus } from "../assets/model-settings-contract.js";
+import type {
+  AppleSpeechReadiness,
+  ModelGroupStatus,
+  ModelSettingsStatus,
+} from "../assets/model-settings-contract.js";
 import { callRecordingRpc } from "./recording-rpc-transport.js";
 
 function record(value: unknown): Record<string, unknown> {
@@ -22,11 +26,46 @@ function group(value: unknown): ModelGroupStatus {
   return { state: item.state as ModelGroupStatus["state"], issues };
 }
 
+function textList(value: unknown): readonly string[] {
+  if (!Array.isArray(value) || value.some((entry: unknown) => typeof entry !== "string")) {
+    throw new Error("INVALID_RESPONSE");
+  }
+  return value as string[];
+}
+
+function nullableString(value: unknown): string | null {
+  if (value !== null && typeof value !== "string") throw new Error("INVALID_RESPONSE");
+  return value;
+}
+
+function appleReadiness(value: unknown): AppleSpeechReadiness {
+  const item = record(value);
+  if (typeof item.available !== "boolean" ||
+    (item.reason !== null && typeof item.reason !== "string") ||
+    (item.locale !== null && typeof item.locale !== "string") ||
+    typeof item.localeAllowlisted !== "boolean" || typeof item.localeInstalled !== "boolean" ||
+    (item.osVersion !== null && typeof item.osVersion !== "string") ||
+    (item.osBuild !== null && typeof item.osBuild !== "string")) {
+    throw new Error("INVALID_RESPONSE");
+  }
+  return {
+    available: item.available,
+    reason: nullableString(item.reason),
+    locale: nullableString(item.locale),
+    localeAllowlisted: item.localeAllowlisted,
+    localeInstalled: item.localeInstalled,
+    osVersion: nullableString(item.osVersion),
+    osBuild: nullableString(item.osBuild),
+    supported: textList(item.supported),
+    installed: textList(item.installed),
+  };
+}
+
 export async function readModelStatus(rpc: ClientConnectionRpc, signal?: AbortSignal): Promise<ModelSettingsStatus> {
   const response = await callRecordingRpc(rpc, "models/status", {}, signal);
   if (!response.ok) throw new Error("MODEL_STATUS_FAILED");
   const item = record(response.value);
-  if ((item.engine !== "paraformer" && item.engine !== "parakeet") ||
+  if ((item.engine !== "paraformer" && item.engine !== "parakeet" && item.engine !== "apple") ||
     (item.mode !== "base" && item.mode !== "enhanced") ||
     (item.preference !== null && typeof item.preference !== "boolean") ||
     typeof item.inheritedLegacy !== "boolean" || typeof item.selectedReady !== "boolean" ||
@@ -35,5 +74,6 @@ export async function readModelStatus(rpc: ClientConnectionRpc, signal?: AbortSi
     inheritedLegacy: item.inheritedLegacy,
     selectedReady: item.selectedReady, dataDirectory: item.dataDirectory,
     base: group(item.base), parakeet: group(item.parakeet),
-    punctuation: group(item.punctuation), native: group(item.native) };
+    punctuation: group(item.punctuation), native: group(item.native),
+    ...(item.apple === undefined ? {} : { apple: appleReadiness(item.apple) }) };
 }
