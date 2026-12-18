@@ -51,6 +51,14 @@ hashes and smoke-tests them, and compares them with any pin already recorded in
 and uploaded evidence carry the candidate descriptor (`pnpm run
 qualify:apple-speech` produces the same JSON locally on a qualified machine).
 
+Hosted `xcode-27` runners currently report an empty Apple Speech locale
+inventory from `SpeechTranscriber.supportedLocales`. That specific CLI error
+(`LOCALE_INVENTORY_FAILED`) is recorded in the smoke result as
+`locale.available: false` with its reason; the addon loading and `describe()`
+checks, artifact hashes and the two-build comparison still have to pass.
+Locale inventory and recognition are covered by runtime evidence on a physical
+Apple Silicon Mac instead of the hosted runner.
+
 `.github/workflows/fork-release.yml` publishes a release from the `xcode-27`
 runner. It builds the plugin, then calls
 `scripts/release/prepare-apple-release.mjs`: the FBank, hcluster and recording
