@@ -1,6 +1,6 @@
 import type { ClientConnectionRpc } from "@deepseek-ai/dsh-client-connection/client";
 
-const READ_ENDPOINTS = new Set(["state", "models/status", "models/download/status", "permissions/status"]);
+const READ_ENDPOINTS = new Set(["state", "models/status", "models/download/status", "permissions/status", "apple-speech/locales"]);
 const RETRY_MS = 250;
 const MAX_RETRIES = 20;
 

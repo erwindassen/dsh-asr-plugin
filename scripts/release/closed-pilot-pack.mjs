@@ -4,11 +4,19 @@ import { open } from "node:fs/promises";
 import { posix } from "node:path";
 
 import { ClosedPilotNativeReleaseError } from "./closed-pilot-native-error.mjs";
-import { CLOSED_PILOT_NATIVE_ASSETS, REBUILT_FBANK_MANIFEST } from "./native-release-inventory.mjs";
+import {
+  APPLE_SPEECH_ADDON_PATH,
+  APPLE_SPEECH_DESCRIPTOR_PATH,
+  APPLE_SPEECH_LOCALE_CLI_PATH,
+  parseAppleSpeechInventory,
+  readAppleSpeechInventory,
+} from "./apple-speech-inventory.mjs";
+import { REBUILT_FBANK_MANIFEST, REBUILT_NATIVE_ASSETS } from "./native-release-inventory.mjs";
 
-const EXPECTED_NATIVE_PATHS = CLOSED_PILOT_NATIVE_ASSETS.map(
+const LEGACY_NATIVE_PATHS = REBUILT_NATIVE_ASSETS.map(
   (asset) => `dist/${asset.relativePath}`,
 );
+const EXPECTED_NATIVE_PATHS = Object.freeze([...LEGACY_NATIVE_PATHS, APPLE_SPEECH_ADDON_PATH]);
 const FBANK_DISCLOSURE_FILES = [
   "dist/assets/manifest.json",
   "dist/assets/supply-chain.json",
@@ -17,10 +25,16 @@ const FBANK_DISCLOSURE_FILES = [
   "third_party/licenses/MIT-node-addon-api.md",
   "third_party/licenses/Ooura-FFT.txt",
 ];
-export const CLOSED_PILOT_EXECUTABLE_PATHS = Object.freeze([
+/** Executables present in the legacy payload (recording Helper only). */
+export const CLOSED_HELPER_EXECUTABLE_PATHS = Object.freeze([
   "dist/recording-helper/DSHASRRecordingHelper.app/Contents/MacOS/DSHASRRecordingHelper",
   "dist/recording-helper/DSHASRRecordingHelper.app/Contents/Helpers/dsh-asr-capture-mic",
   "dist/recording-helper/DSHASRRecordingHelper.app/Contents/Helpers/dsh-asr-capture-system",
+]);
+/** Every executable a complete package must preserve, including the Apple Speech CLI. */
+export const CLOSED_PILOT_EXECUTABLE_PATHS = Object.freeze([
+  ...CLOSED_HELPER_EXECUTABLE_PATHS,
+  APPLE_SPEECH_LOCALE_CLI_PATH,
 ]);
 const ALLOWED_ROOT_DIRECTORIES = new Set(["dist", "third_party"]);
 const ALLOWED_ROOT_FILES = new Set([
@@ -61,7 +75,23 @@ const FORBIDDEN_SEGMENTS = new Set([
 const FORBIDDEN_EXTENSION =
   /\.(?:aac|bin|ckpt|db|flac|m4a|mp3|onnx|opus|pt|pth|safetensors|sqlite(?:-journal|-shm|-wal)?|wav)$/i;
 
-export async function verifyClosedPilotPackInventory({ packedPaths, repositoryRoot }) {
+/**
+ * Verify the package member inventory against release policy.
+ *
+ * `scope: "all"` (the default) requires the Apple Speech addon, locale CLI and
+ * runtime descriptor in addition to the legacy payload; `scope: "legacy"` is
+ * the explicit legacy-only CI variant and checks the rebuilt FBank/hcluster
+ * addons only.
+ */
+export async function verifyClosedPilotPackInventory({
+  packedPaths,
+  repositoryRoot,
+  scope = "all",
+  appleSpeechInventory,
+}) {
+  if (scope !== "all" && scope !== "legacy") {
+    throw invalidPack('release scope must be "all" or "legacy"');
+  }
   if (!Array.isArray(packedPaths) || packedPaths.some((path) => typeof path !== "string")) {
     throw invalidPack("pnpm pack did not return a string path inventory");
   }
@@ -72,11 +102,13 @@ export async function verifyClosedPilotPackInventory({ packedPaths, repositoryRo
   if (forbiddenPath !== undefined) {
     throw invalidPack(`package inventory contains forbidden member: ${forbiddenPath}`);
   }
+  const expectedNativePaths = scope === "all" ? EXPECTED_NATIVE_PATHS : LEGACY_NATIVE_PATHS;
   const nativePaths = packedPaths.filter((path) => path.endsWith(".node"));
-  if (!samePaths(nativePaths, EXPECTED_NATIVE_PATHS)) {
-    throw invalidPack("package must contain exactly the two pinned native members");
+  if (!samePaths(nativePaths, expectedNativePaths)) {
+    const count = scope === "all" ? "three" : "two";
+    throw invalidPack(`package must contain exactly the ${count} pinned native members`);
   }
-  const assets = await Promise.all(CLOSED_PILOT_NATIVE_ASSETS.map(async (asset) => {
+  const assets = await Promise.all(REBUILT_NATIVE_ASSETS.map(async (asset) => {
     const path = `dist/${asset.relativePath}`;
     const identity = await identifyRegularFile(repositoryRoot, path, asset.id);
     if (identity.byteLength !== asset.byteLength || identity.sha256 !== asset.sha256) {
@@ -84,7 +116,60 @@ export async function verifyClosedPilotPackInventory({ packedPaths, repositoryRo
     }
     return { path, ...identity };
   }));
+  if (scope === "legacy") return { assets };
+  const inventory = appleSpeechInventory === undefined
+    ? await readAppleSpeechInventory(repositoryRoot)
+    : parseAppleSpeechInventory(appleSpeechInventory);
+  const appleSpeech = await verifyPackedAppleSpeechInventory({ repositoryRoot, packedPaths, inventory });
+  assets.push(...appleSpeech.assets);
   return { assets };
+}
+
+/**
+ * Verify the Apple Speech part of a complete package inventory: the runtime
+ * descriptor is a member and equals the pinned inventory, and the addon and
+ * locale CLI bytes match the pins. The caller supplies the inventory so the
+ * same check works on the repository and on an extracted archive.
+ */
+export async function verifyPackedAppleSpeechInventory({ repositoryRoot, packedPaths, inventory }) {
+  if (!Array.isArray(packedPaths) || packedPaths.some((path) => typeof path !== "string")) {
+    throw invalidPack("package inventory must be a list of package-relative paths");
+  }
+  if (!packedPaths.includes(APPLE_SPEECH_DESCRIPTOR_PATH)) {
+    throw invalidPack(`package must contain ${APPLE_SPEECH_DESCRIPTOR_PATH}`, undefined, "apple-speech");
+  }
+  const descriptorText = await readPackedTextOrInvalid(repositoryRoot, APPLE_SPEECH_DESCRIPTOR_PATH, "apple-speech");
+  let descriptor;
+  try {
+    descriptor = parseAppleSpeechInventory(JSON.parse(descriptorText));
+  } catch (cause) {
+    if (cause instanceof ClosedPilotNativeReleaseError) throw invalidPack("packed Apple Speech descriptor is invalid", cause, "apple-speech");
+    throw invalidPack("packed Apple Speech descriptor is not valid JSON", cause, "apple-speech");
+  }
+  if (!sameValue(descriptor, inventory)) {
+    throw invalidPack("packed Apple Speech descriptor differs from the pinned inventory", undefined, "apple-speech");
+  }
+  const assets = [];
+  for (const [artifact, assetId] of [[inventory.addon, "apple-speech-addon"], [inventory.localeCli, "apple-speech-locale-cli"]]) {
+    const identity = await identifyRegularFile(repositoryRoot, artifact.path, assetId);
+    if (identity.byteLength !== artifact.bytes || identity.sha256 !== artifact.sha256) {
+      throw invalidPack(`packed ${assetId} bytes do not match the pinned Apple Speech inventory`, undefined, assetId);
+    }
+    assets.push({ path: artifact.path, ...identity });
+  }
+  return { assets };
+}
+
+async function readPackedTextOrInvalid(repositoryRoot, relativePath, assetId) {
+  try {
+    return await readPackedText(repositoryRoot, relativePath);
+  } catch (cause) {
+    throw invalidPack(`cannot read packed ${relativePath}`, cause, assetId);
+  }
+}
+
+function sameValue(actual, expected) {
+  return JSON.stringify(actual) === JSON.stringify(expected);
 }
 
 export async function verifyPackedExecutableModes({ executablePaths, packageRoot }) {
@@ -114,6 +199,9 @@ export async function verifyPackedFbankDisclosure({ packageRoot }) {
       || supply?.length !== 1 || !matchesFbankSupply(supply[0])) {
       throw new Error("packed fbank metadata differs from source rebuild policy");
     }
+    if (mentionsAppleSpeech(manifest) || mentionsAppleSpeech(supplyChain)) {
+      throw new Error("Apple Speech artifacts must stay out of manifest.json and supply-chain.json");
+    }
     const notice = files.get("THIRD_PARTY_NOTICES.md");
     if (!notice.includes("github.com/csukuangfj/kaldi-native-fbank — fbank-native")
       || !notice.includes("third_party/licenses/Ooura-FFT.txt")
@@ -128,6 +216,16 @@ export async function verifyPackedFbankDisclosure({ packageRoot }) {
     throw invalidPack("cannot verify packed fbank source and license disclosure", cause,
       "fbank-native");
   }
+}
+
+function mentionsAppleSpeech(document) {
+  if (!Array.isArray(document?.assets)) return false;
+  return document.assets.some((entry) => {
+    if (typeof entry !== "object" || entry === null) return false;
+    const id = typeof entry.id === "string" ? entry.id : "";
+    const paths = [entry.relativePath, entry.path, entry.sourcePath].filter((value) => typeof value === "string");
+    return id.includes("apple-speech") || paths.some((value) => value.includes("apple-speech"));
+  });
 }
 
 function matchesFbankSupply(value) {

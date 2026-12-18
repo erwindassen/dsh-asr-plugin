@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createProcessingIdentity } from "../../src/assets/processing-identity.js";
+import { createAppleProcessingIdentity, createProcessingIdentity } from "../../src/assets/processing-identity.js";
 import type { AsrEngine, ProcessingMode } from "../../src/assets/processing-identity.js";
 import type { AssetManifest, AssetRecord } from "../../src/assets/verify-assets.js";
 import { parseProcessingLaunch } from "../../src/worker/processing-launch.js";
@@ -67,6 +67,56 @@ describe("Worker processing launch", () => {
     ["malformed JSON", "{"],
   ])("rejects %s", (_label, input) => {
     expect(rejectionReason(input)).toMatchObject({
+      code: "INVALID_REQUEST",
+      message: "Worker processing launch is invalid",
+    });
+  });
+});
+
+function appleLaunch(locale: unknown, punctuationRoot: unknown = null): string {
+  const identity = createAppleProcessingIdentity(
+    { osVersion: "26.0", osBuild: "25A123", addonSha256: "a".repeat(64) }, "enhanced", "zh_CN");
+  return JSON.stringify({
+    identity,
+    punctuationRoot,
+    ...(locale === undefined ? {} : { appleSpeechLocale: locale }),
+  });
+}
+
+describe("Worker processing launch for Apple Speech", () => {
+  it("carries the verified locale the host resolved for the Apple recognizer", () => {
+    const parsed = parseProcessingLaunch(appleLaunch("en_US"));
+    expect(parsed.identity.engine).toBe("apple");
+    expect(parsed.punctuationRoot).toBeNull();
+    expect(parsed.appleSpeechLocale).toBe("en_US");
+  });
+
+  it("does not attach the Apple locale to other engines", () => {
+    const parsed = parseProcessingLaunch(launch("enhanced", "parakeet", null));
+    expect(parsed).not.toHaveProperty("appleSpeechLocale");
+    expect(parsed.identity.engine).toBe("parakeet");
+  });
+
+  it.each([
+    ["a missing locale", (() => {
+      const input = JSON.parse(appleLaunch("zh_CN")) as Record<string, unknown>;
+      delete input.appleSpeechLocale;
+      return JSON.stringify(input);
+    })()],
+    ["an empty locale", appleLaunch("")],
+    ["a non-string locale", appleLaunch(42)],
+    ["an oversized locale", appleLaunch("x".repeat(65))],
+  ])("rejects %s for the Apple engine", (_label, input) => {
+    expect(rejectionReason(input)).toMatchObject({
+      code: "INVALID_REQUEST",
+      message: "Worker processing launch is invalid",
+    });
+  });
+
+  it("rejects an Apple locale supplied for a non-Apple engine", () => {
+    const input = JSON.parse(launch("enhanced", "parakeet", null)) as Record<string, unknown>;
+    input.appleSpeechLocale = "zh_CN";
+    expect(rejectionReason(JSON.stringify(input))).toMatchObject({
       code: "INVALID_REQUEST",
       message: "Worker processing launch is invalid",
     });

@@ -20,13 +20,20 @@ export async function loadWorkerAssets(
   let engineFingerprint = await fingerprintAssetManifest(config.manifestPath);
   const processing = config.processing;
   if (processing !== undefined) {
-    const expected = createProcessingIdentity(await readAssetManifest(config.manifestPath),
-      engineFingerprint, processing.identity.mode, processing.identity.engine);
-    if (Object.entries(expected).some(([key, value]) =>
-      processing.identity[key as keyof typeof expected] !== value)) {
-      throw new WorkerRuntimeError("ASSET_MISMATCH", "Worker processing identity changed");
+    if (processing.identity.engine === "apple") {
+      // The host derives Apple's identity from verified OS runtime facts (OS
+      // version/build, pinned addon digest, locale), not from manifest packs,
+      // so there is nothing in the manifest to recompute it from.
+      engineFingerprint = processing.identity.engineFingerprint;
+    } else {
+      const expected = createProcessingIdentity(await readAssetManifest(config.manifestPath),
+        engineFingerprint, processing.identity.mode, processing.identity.engine);
+      if (Object.entries(expected).some(([key, value]) =>
+        processing.identity[key as keyof typeof expected] !== value)) {
+        throw new WorkerRuntimeError("ASSET_MISMATCH", "Worker processing identity changed");
+      }
+      engineFingerprint = expected.engineFingerprint;
     }
-    engineFingerprint = expected.engineFingerprint;
   }
   const paths = await verifyAssetsAtRoots({
     assetIds: processing?.identity.mode === "base"

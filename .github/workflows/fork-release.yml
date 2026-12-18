@@ -29,25 +29,28 @@ defaults:
 
 jobs:
   publish:
-    name: Publish installable artifacts
-    runs-on: macos-26
-    timeout-minutes: 30
+    name: Publish installable artifacts (xcode-27)
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      # Apple Speech is built with the qualified Xcode 27.3 toolchain. The
+      # legacy FBank/hcluster addons and recording helper are carried unchanged
+      # from the previous release/desktop tree and verified against their pins.
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Set up Node.js
+      - name: Set up qualified Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: '24'
+          node-version: '24.22.3'
       - name: Install the declared pnpm version
         run: npm install --global "$(node -p "require('./package.json').packageManager")"
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
-      - name: Build the plugin with its native payload
-        run: pnpm run build:closed-pilot
       - name: Derive the release version
         env:
           REQUESTED_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
@@ -67,8 +70,18 @@ jobs:
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
           echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
           echo "Publishing $tag as $version"
-      - name: Assemble the installable tree
-        run: node scripts/assemble-release-artifacts.mjs --out "$RUNNER_TEMP/release" --version "$RELEASE_VERSION"
+      - name: Build the plugin
+        run: pnpm run build
+      - name: Prepare the complete payload with Apple Speech
+        run: |
+          previous="$RUNNER_TEMP/previous-release"
+          mkdir -p "$previous"
+          git fetch --quiet origin "release/desktop:refs/remotes/origin/release/desktop"
+          git archive refs/remotes/origin/release/desktop | tar -x -C "$previous"
+          node scripts/release/prepare-apple-release.mjs \
+            --previous "$previous" \
+            --out "$RUNNER_TEMP/release" \
+            --version "$RELEASE_VERSION"
       - name: Pack the archive
         run: |
           mkdir -p "$RUNNER_TEMP/packs"

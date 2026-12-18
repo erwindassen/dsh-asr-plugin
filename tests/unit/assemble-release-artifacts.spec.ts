@@ -74,6 +74,8 @@ describe("missingReleasePayload", () => {
       "dist/recording-helper/manifest.json",
       "dist/native/darwin-arm64/fbank.node",
       "dist/native/darwin-arm64/hcluster.node",
+      "dist/native/darwin-arm64/apple-speech.node",
+      "dist/native/darwin-arm64/dsh-asr-apple-locale",
     ]);
   });
 
@@ -84,6 +86,8 @@ describe("missingReleasePayload", () => {
       "dist/recording-helper/manifest.json",
       "dist/native/darwin-arm64/fbank.node",
       "dist/native/darwin-arm64/hcluster.node",
+      "dist/native/darwin-arm64/apple-speech.node",
+      "dist/native/darwin-arm64/dsh-asr-apple-locale",
     ]) {
       await mkdir(join(root, relative, ".."), { recursive: true });
       await writeFile(join(root, relative), "binary");

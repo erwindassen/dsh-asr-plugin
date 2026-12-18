@@ -9,14 +9,20 @@ import {
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 try {
-  if (process.argv.length !== 2) throw new Error("this command does not accept input paths");
-  const report = await materializeClosedPilotNatives({ repositoryRoot });
+  const args = process.argv.slice(2);
+  if (args.length > 1 || (args.length === 1 && args[0] !== "--legacy-only")) {
+    throw new Error("usage: materialize-closed-pilot-natives.mjs [--legacy-only]");
+  }
+  const report = await materializeClosedPilotNatives({
+    repositoryRoot,
+    scope: args[0] === "--legacy-only" ? "legacy" : "all",
+  });
   process.stdout.write(`${JSON.stringify(report)}\n`);
 } catch (error) {
   const failure = error instanceof ClosedPilotNativeReleaseError
     ? { code: error.code, message: error.message,
       ...(error.assetId === undefined ? {} : { assetId: error.assetId }) }
-    : { code: "RELEASE_BUILD_FAILED" };
+    : { code: "RELEASE_BUILD_FAILED", message: error instanceof Error ? error.message : String(error) };
   process.stderr.write(`${JSON.stringify(failure)}\n`);
   process.exitCode = 1;
 }

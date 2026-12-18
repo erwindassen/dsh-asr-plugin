@@ -31,6 +31,8 @@ export const REQUIRED_RELEASE_PAYLOAD = Object.freeze([
   "dist/recording-helper/manifest.json",
   "dist/native/darwin-arm64/fbank.node",
   "dist/native/darwin-arm64/hcluster.node",
+  "dist/native/darwin-arm64/apple-speech.node",
+  "dist/native/darwin-arm64/dsh-asr-apple-locale",
 ]);
 
 /** Expand one `files` entry into repository-relative paths. */
@@ -165,7 +167,7 @@ if (entry !== undefined && resolve(entry) === resolve(fileURLToPath(import.meta.
   if (missing.length > 0) {
     throw new Error(
       `Refusing to assemble ${root}: it is missing ${missing.join(", ")}. ` +
-        "Build the release with `pnpm run build:closed-pilot`, which also produces the native addons and the recording helper.",
+        "Build the release with `pnpm run build:closed-pilot` (both qualified Apple toolchains) or `pnpm run prepare:apple-release` (carrying the legacy native payload from release/desktop), which also produce the Apple Speech artifacts and the recording helper.",
     );
   }
   const count = await assembleReleaseArtifacts({ root, out, version: options.version });

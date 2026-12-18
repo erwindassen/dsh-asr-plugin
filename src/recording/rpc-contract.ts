@@ -1,6 +1,7 @@
 import type { RecordingPermissions } from "./permission-contract.js";
 import type { ModelDownloadStatus } from "../assets/model-download-contract.js";
 import type { ModelSettingsStatus } from "../assets/model-settings-contract.js";
+import type { AppleSpeechInstallResult, AppleSpeechLocaleStatus } from "../apple-speech/locale-contract.js";
 export const RECORDING_RPC_CHANNEL = "/dsh-asr-recording";
 export const RECORDING_RPC_ENDPOINTS = [
   "state",
@@ -30,6 +31,8 @@ export const RECORDING_RPC_ENDPOINTS = [
   "meetings/import",
   "okf/ingest",
   "okf/ingest/status",
+  "apple-speech/locales",
+  "apple-speech/install",
 ] as const;
 
 export type RecordingRpcEndpoint = (typeof RECORDING_RPC_ENDPOINTS)[number];
@@ -312,7 +315,7 @@ export type RecordingEventRpc =
   | { readonly kind: "recording/changed"; readonly meeting_id: string | null }
   | { readonly kind: "resync" };
 
-export type RecordingRpcValue = RecordingPermissions | null | ModelDownloadStatus | ModelSettingsStatus | RecordingRpcStateValue | RecordingRpcView | TranscriptExportRpcValue | SpeakerNamesRpcValue | AudioDeviceInventoryRpc | string
+export type RecordingRpcValue = RecordingPermissions | null | ModelDownloadStatus | ModelSettingsStatus | AppleSpeechLocaleStatus | AppleSpeechInstallResult | RecordingRpcStateValue | RecordingRpcView | TranscriptExportRpcValue | SpeakerNamesRpcValue | AudioDeviceInventoryRpc | string
   | readonly MeetingReferenceRpcCandidate[] | MeetingReferenceRpcCandidate
   | StoredMeetingsRpcValue | StoredMeetingTranscriptRpcValue | StoredMeetingsSyncRpcValue
   | OkfIngestRpcValue | StoredMeetingAudioDeletedRpcValue | StoredMeetingDeleteRpcValue

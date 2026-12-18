@@ -1,5 +1,6 @@
 import type { ModelDownloadControl } from "../assets/model-download-contract.js";
 import type { ModelSettingsStatus } from "../assets/model-settings-contract.js";
+import type { AppleSpeechInstallResult, AppleSpeechLocaleStatus } from "../apple-speech/locale-contract.js";
 import type { RecordingPermissionControl } from "./permission-contract.js";
 import type { TranscriptExportControl } from "../transcripts/transcript-export-contract.js";
 import { PickerError } from "../transcripts/directory-picker.js";
@@ -108,6 +109,13 @@ function inputError(): never {
 function emptyPayload(payload: unknown): void {
   const value = record(payload);
   if (value === null || Object.keys(value).length !== 0) inputError();
+}
+
+function appleSpeechInstallLocalePayload(payload: unknown): string {
+  const value = record(payload);
+  if (value === null || Object.keys(value).length !== 1 || typeof value.locale !== "string" ||
+    value.locale.length === 0 || value.locale.length > 64) inputError();
+  return value.locale;
 }
 
 function control(payload: unknown, signal: AbortSignal): RecordingControlInput {
@@ -465,9 +473,23 @@ export function registerRecordingHostRpc(
   speakerNames?: SpeakerNameStore,
   stored?: StoredMeetingRpcPorts,
   chooseAudioFile?: (signal?: AbortSignal) => Promise<string | null>,
+  appleLocales?: {
+    status(signal: AbortSignal): Promise<AppleSpeechLocaleStatus>;
+    install(locale: string, options: { signal: AbortSignal }): Promise<AppleSpeechInstallResult>;
+  },
 ): () => Promise<void> {
   return connection.rpc.handle(RECORDING_RPC_CHANNEL, async (endpoint, payload, signal) => {
     try {
+      if (endpoint === "apple-speech/locales") {
+        emptyPayload(payload);
+        if (appleLocales === undefined) throw new Error("UNKNOWN_ENDPOINT");
+        return { ok: true, value: await appleLocales.status(signal) };
+      }
+      if (endpoint === "apple-speech/install") {
+        const locale = appleSpeechInstallLocalePayload(payload);
+        if (appleLocales === undefined) throw new Error("UNKNOWN_ENDPOINT");
+        return { ok: true, value: await appleLocales.install(locale, { signal }) };
+      }
       if (endpoint === "meetings/import") {
         emptyPayload(payload);
         // No dialog capability means this host cannot import from the panel;

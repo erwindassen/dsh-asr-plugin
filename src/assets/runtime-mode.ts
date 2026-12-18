@@ -58,7 +58,11 @@ export interface AppleRuntimeLayout {
 }
 
 export interface ResolvedAppleRuntimeAssets extends Omit<AppleRuntimeLayout, "modelStoreRoot" | "manifest"> {
-  readonly processing: { readonly identity: ProcessingIdentity; readonly punctuationRoot: null };
+  readonly processing: {
+    readonly identity: ProcessingIdentity;
+    readonly punctuationRoot: null;
+    readonly appleSpeechLocale: string;
+  };
 }
 
 /**
@@ -107,7 +111,11 @@ export async function resolveAppleRuntimeAssets(
     modelRoot: identity.modelRoot,
     modelSetFingerprint: layout.modelSetFingerprint,
     packagedNativeRoot: layout.packagedNativeRoot,
-    processing: identity.processing as { readonly identity: ProcessingIdentity; readonly punctuationRoot: null },
+    processing: identity.processing as {
+      readonly identity: ProcessingIdentity;
+      readonly punctuationRoot: null;
+      readonly appleSpeechLocale: string;
+    },
   };
 }
 
@@ -147,8 +155,9 @@ export async function resolveProcessingAssets(
       osBuild: runtime.osBuild,
       addonSha256: runtime.addonSha256,
     }, mode, apple!.locale);
-    return { engineFingerprint: identity.engineFingerprint, modelRoot: layout.modelRoot,
-      processing: Object.freeze({ identity, punctuationRoot: null }) };
+    return { engineFingerprint: identity.engineFingerprint,
+      modelRoot: await selectedModelRoot(layout, layout.modelStoreRoot, "base"),
+      processing: Object.freeze({ identity, punctuationRoot: null, appleSpeechLocale: apple!.locale }) };
   }
   const identity = createProcessingIdentity(layout.manifest, layout.engineFingerprint, mode, engine);
   const pack = bundledRecognitionPack(engine);

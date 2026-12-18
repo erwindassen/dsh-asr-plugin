@@ -6,15 +6,22 @@ import { buildReproducibleFbank } from "./clean-fbank-build.mjs";
 import { buildReproducibleHcluster } from "./clean-hcluster-build.mjs";
 import { ClosedPilotNativeReleaseError } from "./closed-pilot-native-error.mjs";
 import {
-  CLOSED_PILOT_NATIVE_ASSETS,
+  assertAppleSpeechQualifiedToolchain,
+  buildAndVerifyAppleSpeech,
+  readAppleSpeechInventory,
+} from "./apple-speech-inventory.mjs";
+import {
   HCLUSTER_MANIFEST,
   REBUILT_FBANK_MANIFEST,
+  REBUILT_NATIVE_ASSETS,
 } from "./native-release-inventory.mjs";
 
 export { ClosedPilotNativeReleaseError } from "./closed-pilot-native-error.mjs";
 export {
+  CLOSED_HELPER_EXECUTABLE_PATHS,
   CLOSED_PILOT_EXECUTABLE_PATHS,
   verifyClosedPilotPackInventory,
+  verifyPackedAppleSpeechInventory,
   verifyPackedFbankDisclosure,
   verifyPackedExecutableModes,
 } from "./closed-pilot-pack.mjs";
@@ -56,7 +63,22 @@ const HCLUSTER_SUPPLY = Object.freeze({
   },
 });
 
-export async function materializeClosedPilotNatives({ repositoryRoot }) {
+/**
+ * Materialize the closed-pilot native payload.
+ *
+ * `scope: "all"` (the default) builds the two legacy addons plus the Apple
+ * Speech addon and locale CLI, verifying the Apple artifacts against
+ * src/assets/apple-speech.json. `scope: "legacy"` is the explicit legacy-only
+ * variant used by the macOS 26 / Xcode 26.0.1 CI job; it never builds or
+ * checks Apple Speech and cannot silently skip it under the default name.
+ */
+export async function materializeClosedPilotNatives({ repositoryRoot, scope = "all" }) {
+  if (scope !== "all" && scope !== "legacy") {
+    throw new ClosedPilotNativeReleaseError(
+      "RELEASE_INPUT_INVALID",
+      'release scope must be "all" or "legacy"',
+    );
+  }
   await assertNativePolicies(repositoryRoot);
   const outputPath = resolve(
     repositoryRoot,
@@ -64,6 +86,14 @@ export async function materializeClosedPilotNatives({ repositoryRoot }) {
   );
   const targetDirectory = dirname(outputPath);
   await assertReleaseTargetAbsent(targetDirectory);
+  const appleSpeechInventory = scope === "all" ? await readAppleSpeechInventory(repositoryRoot) : undefined;
+  if (scope === "all") {
+    // Fail before compiling anything when the qualified Xcode 27.3 toolchain
+    // is not the selected one. The Apple build below selects Xcode 27.3 via
+    // DSH_APPLE_SPEECH_DEVELOPER_DIR when DEVELOPER_DIR stays on the legacy
+    // Xcode 26.0.1 toolchain.
+    assertAppleSpeechQualifiedToolchain();
+  }
   await mkdir(dirname(targetDirectory), { recursive: true });
   const temporaryDirectory = await mkdtemp(join(dirname(targetDirectory), ".darwin-arm64-release-"));
   try {
@@ -77,14 +107,24 @@ export async function materializeClosedPilotNatives({ repositoryRoot }) {
       expectedIdentity: pickIdentity(HCLUSTER_MANIFEST),
       repositoryRoot,
     });
+    let appleSpeech;
+    if (scope === "all") {
+      appleSpeech = await buildAndVerifyAppleSpeech({
+        repositoryRoot,
+        outputDirectory: temporaryDirectory,
+        inventory: appleSpeechInventory,
+      });
+    }
     await smokeReleaseNatives(temporaryDirectory);
     await publishReleaseDirectory(temporaryDirectory, targetDirectory);
-    return {
-      assets: [
-        inventoryEntry(REBUILT_FBANK_MANIFEST, fbank),
-        inventoryEntry(HCLUSTER_MANIFEST, hcluster),
-      ],
-    };
+    const assets = [
+      inventoryEntry(REBUILT_FBANK_MANIFEST, fbank),
+      inventoryEntry(HCLUSTER_MANIFEST, hcluster),
+    ];
+    if (appleSpeech !== undefined) {
+      assets.push(appleSpeech.addon, appleSpeech.localeCli);
+    }
+    return { assets };
   } finally {
     await rm(temporaryDirectory, { force: true, recursive: true });
   }
@@ -180,7 +220,7 @@ function assertNativeInventoryPolicy(manifest) {
       .map((entry) => entry.id)
       .sort()
     : [];
-  const expectedIds = CLOSED_PILOT_NATIVE_ASSETS.map((asset) => asset.id).sort();
+  const expectedIds = REBUILT_NATIVE_ASSETS.map((asset) => asset.id).sort();
   if (!sameValue(actualIds, expectedIds)) {
     throw policyMismatch(undefined, "runtime manifest must contain exactly two native assets");
   }

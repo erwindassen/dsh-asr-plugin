@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import { modelPackFingerprint } from "../../src/assets/model-pack.js";
+import { readAssetManifest } from "../../src/assets/verify-assets.js";
 import { readModelSettings } from "../../src/assets/model-settings.js";
 import { resolveAppleRuntimeAssets } from "../../src/assets/runtime-mode.js";
 import { createAppleProcessingIdentity } from "../../src/assets/processing-identity.js";
@@ -133,11 +136,24 @@ describe("resolveAppleRuntimeAssets", () => {
       dataRoot: fixture.dataRoot, packageRoot: fixture.packageRoot,
       mode: "enhanced", locale: "zh_CN", runtime: RUNTIME,
     });
-    expect(assets.processing).toEqual({ identity, punctuationRoot: null });
+    expect(assets.processing).toEqual({ identity, punctuationRoot: null, appleSpeechLocale: "zh_CN" });
     expect(assets.engineFingerprint).toMatch(/^[0-9a-f]{64}$/);
     expect(assets.modelSetFingerprint).toMatch(/^[0-9a-f]{64}$/);
     expect(assets.packagedNativeRoot).toBe(`${fixture.packageRoot}/dist`);
     expect(assets.modelRoot).toBe(`${fixture.dataRoot}/assets/${assets.modelSetFingerprint}`);
+  });
+
+  it("uses the shared base pack root when it is installed", async () => {
+    const fixture = await createModelPackFixture();
+    const manifest = await readAssetManifest(`${fixture.packageRoot}/dist/assets/manifest.json`);
+    const baseRoot = `${fixture.dataRoot}/assets/${modelPackFingerprint(manifest, "base")}`;
+    await mkdir(baseRoot, { recursive: true });
+    const assets = await resolveAppleRuntimeAssets({
+      dataRoot: fixture.dataRoot, packageRoot: fixture.packageRoot,
+      mode: "enhanced", locale: "zh_CN", runtime: RUNTIME,
+    });
+    expect(assets.modelRoot).toBe(baseRoot);
+    expect(assets.processing.appleSpeechLocale).toBe("zh_CN");
   });
 
   it("derives the identity digest from the exact addon and OS runtime", async () => {

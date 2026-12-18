@@ -1,7 +1,13 @@
 import type { AsrEngine, ProcessingMode } from "../assets/processing-identity.js";
+import {
+  bundledRecognitionPack,
+  needsPunctuationPack,
+  usesManifestAssets,
+} from "../assets/engine-capabilities.js";
 import type { FunAsrPunctuator, FunAsrRecognizer } from "./funasr/pipeline.js";
 import { createFunAsrRuntimeFactory } from "./funasr/factory.js";
 import { loadParakeetRecognizer } from "./parakeet/recognizer.js";
+import { loadAppleRecognizer } from "./apple/recognizer.js";
 import { WorkerRuntimeError } from "../worker/worker-errors.js";
 
 /**
@@ -9,17 +15,22 @@ import { WorkerRuntimeError } from "../worker/worker-errors.js";
  * speaker embedding) are language agnostic and belong to no engine.
  */
 export function recognitionAssetIds(engine: AsrEngine): readonly string[] {
-  return engine === "parakeet"
-    ? ["parakeet-encoder", "parakeet-decoder", "parakeet-joiner", "parakeet-tokens"]
-    : ["asr-cmvn", "asr-config", "asr-model", "asr-tokens"];
+  switch (bundledRecognitionPack(engine)) {
+    case "parakeet":
+      return ["parakeet-encoder", "parakeet-decoder", "parakeet-joiner", "parakeet-tokens"];
+    case "base":
+      return ["asr-cmvn", "asr-config", "asr-model", "asr-tokens"];
+    case null:
+      // Apple Speech models are OS-managed and appear in no asset manifest.
+      return [];
+  }
 }
 
 /**
- * Parakeet is self-punctuating, so it never loads the punctuation pack.
+ * Self-punctuating engines never load the punctuation pack.
  */
 export function punctuationAssetIds(mode: ProcessingMode, engine: AsrEngine): readonly string[] {
-  return mode === "enhanced" && engine !== "parakeet"
-    ? ["punc-config", "punc-model", "punc-tokens"] : [];
+  return needsPunctuationPack(mode, engine) ? ["punc-config", "punc-model", "punc-tokens"] : [];
 }
 
 export interface EnginePaths {
@@ -35,6 +46,10 @@ export interface EnginePaths {
   readonly parakeetEncoderPath: string;
   readonly parakeetJoinerPath: string;
   readonly parakeetTokensPath: string;
+  /** Pinned native addon shipped beside the other addons (Apple Speech). */
+  readonly appleAddonPath?: string | undefined;
+  /** Verified locale the Apple Speech recognizer is opened with. */
+  readonly appleSpeechLocale?: string | undefined;
 }
 
 export interface LoadedRecognitionEngine {
@@ -57,7 +72,19 @@ export async function loadRecognitionEngine(
   engine: AsrEngine,
   paths: EnginePaths,
 ): Promise<LoadedRecognitionEngine> {
-  if (engine === "parakeet") {
+  if (!usesManifestAssets(engine)) {
+    // Apple Speech: OS-managed models, pinned native addon, no manifest pack.
+    return {
+      engine,
+      recognizer: await loadAppleRecognizer({
+        addonPath: paths.appleAddonPath ?? "",
+        locale: paths.appleSpeechLocale ?? "",
+      }),
+      loadPunctuator: undefined,
+      loadRecognizerSession: undefined,
+    };
+  }
+  if (bundledRecognitionPack(engine) === "parakeet") {
     const load = () => loadParakeetRecognizer({
       paths: {
         decoderPath: paths.parakeetDecoderPath,

@@ -104,6 +104,14 @@ export interface AppleLocaleCliOptions {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
   readonly maxOutputBytes?: number;
+  /**
+   * Receives newly captured stdout text while the CLI runs. Throws
+   * `LOCALE_CLI_INVALID_OUTPUT` if the collected buffer lost bytes before a
+   * consumer could observe the complete JSON-lines stream.
+   */
+  readonly onStdout?: (chunk: string) => void;
+  /** How often captured stdout is handed to `onStdout` while the CLI runs. */
+  readonly progressPollMs?: number;
 }
 
 export interface AppleLocaleCliResult {
@@ -127,6 +135,7 @@ const VERSION_PATTERN = /^\d+(?:\.\d+){1,2}$/u;
 const LOCALE_PATTERN = /^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})+$/u;
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1_024;
+const DEFAULT_PROGRESS_POLL_MS = 50;
 const DEFAULT_CACHE_TTL_MS = 30_000;
 const MAX_TEXT = 256;
 const MAX_LIST = 256;
@@ -294,11 +303,33 @@ export async function runAppleLocaleCli(
     throw new AppleSpeechRuntimeError("LOCALE_CLI_FAILED", undefined, { cause: error });
   }
   let exited = false;
+  let pollTimer: ReturnType<typeof setInterval> | undefined;
+  let stdoutOffset = 0;
+  let stdoutLossy = false;
+  const onStdout = options.onStdout;
+  const drainStdout = (): void => {
+    if (onStdout === undefined) return;
+    const reader = handle.collected.stdout;
+    if (reader === undefined) return;
+    const delta = reader.readFrom(stdoutOffset);
+    stdoutOffset = delta.nextOffset;
+    if (delta.lossy) { stdoutLossy = true; return; }
+    if (delta.text !== "") onStdout(delta.text);
+  };
   try {
+    if (onStdout !== undefined) {
+      const interval = options.progressPollMs !== undefined && Number.isSafeInteger(options.progressPollMs) &&
+        options.progressPollMs > 0 ? Math.min(options.progressPollMs, 60_000) : DEFAULT_PROGRESS_POLL_MS;
+      pollTimer = setInterval(drainStdout, interval);
+      pollTimer.unref?.();
+    }
     if (!await handle.waitForExit(waitSignal)) {
       throw new AppleSpeechRuntimeError(options.signal?.aborted ? "LOCALE_CLI_ABORTED" : "LOCALE_CLI_TIMEOUT");
     }
     exited = true;
+    if (pollTimer !== undefined) { clearInterval(pollTimer); pollTimer = undefined; }
+    drainStdout();
+    if (stdoutLossy) throw new AppleSpeechRuntimeError("LOCALE_CLI_INVALID_OUTPUT");
     let outcome: Awaited<SubprocessHandle["done"]>;
     try {
       outcome = await handle.done;
@@ -314,6 +345,7 @@ export async function runAppleLocaleCli(
       localeCliPath: cli.path,
     };
   } finally {
+    if (pollTimer !== undefined) clearInterval(pollTimer);
     if (!exited) {
       await handle.waitForExit(AbortSignal.timeout(1_000)).catch(() => false);
       handle.terminate();

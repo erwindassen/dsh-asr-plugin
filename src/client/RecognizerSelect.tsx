@@ -43,7 +43,7 @@ export function RecognizerSelect(props: RecognizerSelectProps) {
       aria-label={label} onChange={event => change(event.target.value)}>
       <option value="paraformer">{translate("panel.recognizerParaformer")}</option>
       <option value="parakeet">{translate("panel.recognizerParakeet")}</option>
-      <option value="apple">Apple Speech</option>
+      <option value="apple">{translate("panel.recognizerApple")}</option>
     </select>
   </label>;
 }

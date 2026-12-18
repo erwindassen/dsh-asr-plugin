@@ -48,6 +48,7 @@ import { createPackagedWorkerLaunch } from "./worker/launch.js";
 import { isQualifiedAppleSpeechLocale } from "./apple-speech/qualified-locales.js";
 import { createAppleSpeechRuntimeProbe } from "./apple-speech/runtime-descriptor.js";
 import type { AppleSpeechRuntimeProbe } from "./apple-speech/runtime-descriptor.js";
+import { AppleSpeechLocaleService } from "./apple-speech/locale-service.js";
 import {
   WORKER_READY_TIMEOUT_MS,
   WORKER_TERMINATION_GRACE_MS,
@@ -311,6 +312,11 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
     subprocess: context.subprocess,
     packageRoot: PACKAGE_ROOT,
   });
+  const appleSpeechLocales = new AppleSpeechLocaleService({
+    subprocess: context.subprocess,
+    packageRoot: PACKAGE_ROOT,
+    probe: appleSpeechProbe,
+  });
   const lifetime: HostLifetime = {
     downloads: undefined,
     okf: undefined,
@@ -481,7 +487,7 @@ export async function apply(context: Context, config: ParsedConfig): Promise<voi
             return { freed_bytes: outcome.freedBytes, meeting_id: outcome.meetingId };
           },
         },
-      }, chooseAudioFile);
+      }, chooseAudioFile, appleSpeechLocales);
       webContext.effect(() => removeRpc, "dsh-asr: recording client RPC");
     });
   } catch (error) {

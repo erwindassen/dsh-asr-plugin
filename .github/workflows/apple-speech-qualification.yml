@@ -1,0 +1,89 @@
+name: Apple Speech qualification
+
+# Qualifies the Apple Speech native artifacts on the xcode-27 runner: two clean
+# builds, byte-identical comparison, runtime smoke (`describe()` and
+# `locales --json`), and comparison with src/assets/apple-speech.json. This
+# workflow is read-only; it never publishes a release. Record a candidate pin
+# from the step summary / uploaded evidence in a reviewed pull request.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'native/apple-speech/**'
+      - 'scripts/build-apple-speech.mjs'
+      - 'scripts/release/apple-speech-inventory.mjs'
+      - 'scripts/release/apple-speech-qualify.mjs'
+      - 'src/assets/apple-speech.json'
+      - '.github/workflows/apple-speech-qualification.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-speech-qualification-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  qualify:
+    name: Qualify Apple Speech artifacts
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Set up qualified Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.3'
+      - name: Install the declared pnpm version
+        run: npm install --global "$(node -p "require('./package.json').packageManager")"
+      - name: Verify Apple Silicon and qualified Apple Speech toolchain
+        run: |
+          test "$(uname -m)" = arm64
+          node --input-type=module -e "import { assertAppleSpeechQualifiedToolchain } from './scripts/release/apple-speech-inventory.mjs'; console.log(JSON.stringify(assertAppleSpeechQualifiedToolchain()));"
+      - name: Qualify Apple Speech artifacts
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/apple-speech-pins"
+          node scripts/release/apple-speech-qualify.mjs --output "$RUNNER_TEMP/apple-speech-pins" \
+            | tee "$RUNNER_TEMP/apple-speech-qualification.json"
+      - name: Upload qualification evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apple-speech-qualification
+          path: |
+            ${{ runner.temp }}/apple-speech-qualification.json
+            ${{ runner.temp }}/apple-speech-pins/apple-speech.json
+          if-no-files-found: warn
+      - name: Summarize qualification
+        if: always()
+        run: |
+          {
+            echo "## Apple Speech qualification"
+            echo
+            if [ -f "$RUNNER_TEMP/apple-speech-pins/apple-speech.json" ]; then
+              echo "Candidate descriptor (save as \`src/assets/apple-speech.json\` when status is \`candidate\`):"
+              echo
+              echo '```json'
+              cat "$RUNNER_TEMP/apple-speech-pins/apple-speech.json"
+              echo '```'
+            fi
+            if [ -f "$RUNNER_TEMP/apple-speech-qualification.json" ]; then
+              echo
+              echo "Status:"
+              echo
+              echo '```json'
+              cat "$RUNNER_TEMP/apple-speech-qualification.json"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

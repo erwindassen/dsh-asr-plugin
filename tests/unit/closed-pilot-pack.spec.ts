@@ -37,6 +37,7 @@ describe("closed-pilot pack inventory gate", () => {
     await expect(verifyClosedPilotPackInventory({
       repositoryRoot: "/not-read-before-inventory-is-valid",
       packedPaths: ["package.json", ...nativePaths, path],
+      scope: "legacy",
     })).rejects.not.toThrow(/forbidden member/i);
   });
 
@@ -68,10 +69,11 @@ describe("closed-pilot pack inventory gate", () => {
     });
   });
 
-  it("requires both and only both pinned native package members", async () => {
+  it("requires both and only both pinned legacy native package members", async () => {
     await expect(verifyClosedPilotPackInventory({
       repositoryRoot: "/not-read-before-inventory-is-valid",
       packedPaths: ["package.json", nativePaths[0]!],
+      scope: "legacy",
     })).rejects.toMatchObject({
       name: "ClosedPilotNativeReleaseError",
       code: "RELEASE_PACK_INVALID",
@@ -97,6 +99,7 @@ describe("closed-pilot pack inventory gate", () => {
     await expect(verifyClosedPilotPackInventory({
       repositoryRoot: "/not-read-before-inventory-is-valid",
       packedPaths: ["package.json", ...nativePaths, forbiddenPath],
+      scope: "legacy",
     })).rejects.toThrow(/forbidden/i);
   });
 
@@ -104,6 +107,7 @@ describe("closed-pilot pack inventory gate", () => {
     await expect(verifyClosedPilotPackInventory({
       repositoryRoot: "/not-read-before-inventory-is-valid",
       packedPaths: ["package.json", ...nativePaths, nativePaths[0]!],
+      scope: "legacy",
     })).rejects.toThrow(/duplicate/i);
   });
 

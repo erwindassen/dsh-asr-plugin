@@ -53,16 +53,24 @@ Release sequence:
    `pnpm run build`, tests).
 2. Run `pnpm run build`. If `dist/native/darwin-arm64/*.node` or
    `dist/recording-helper/` are absent, carry the previous release's copies
-   over into the staged tree; build them with `pnpm run build:closed-pilot` only
-   on the qualified toolchain (Node 24, Apple clang 17.0.0, SDK 26.0).
+   over into the staged tree; build the complete payload with
+   `pnpm run build:closed-pilot` only on the qualified toolchains (legacy
+   FBank/hcluster: Node 24, Apple clang 17.0.0, SDK 26.0; Apple Speech: Xcode
+   27.3, Apple clang 21.0.0, SDK 27.3, Node 24.22.3, pinned in
+   `src/assets/apple-speech.json`). `pnpm run build:closed-pilot:legacy` builds
+   the legacy payload only.
 3. `node scripts/assemble-release-artifacts.mjs --out <dir> --version <X.Y.Z-fork.N>`
    and verify the output file set matches the previous release tag.
 4. Assemble the new tree over `release/desktop`, commit it there with
    `release: <version> — <summary>` and tag it `v<version>`.
 5. Push the branch and tag to `fork`. Pushing the tag also runs
-   `.github/workflows/fork-release.yml`, which rebuilds with the qualified
-   runner, replaces `release/desktop` and publishes a versioned archive with
+   `.github/workflows/fork-release.yml`, which rebuilds Apple Speech on the
+   `xcode-27` runner, carries the legacy addons and helper from
+   `release/desktop` unchanged (`scripts/release/prepare-apple-release.mjs`),
+   replaces `release/desktop` and publishes a versioned archive with
    `SHA256SUMS`; that commit lands after yours and keeps the same content.
+   Record or refresh the Apple Speech pins with the
+   `apple-speech-qualification` workflow on that runner before a release.
 6. Point the profile dependency at the new tag and reinstall the plugin.
    Ask the user before touching their profile.
 7. If the helper was rebuilt, macOS asks for Screen Recording and Microphone

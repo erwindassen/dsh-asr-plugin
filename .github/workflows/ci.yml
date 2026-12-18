@@ -68,8 +68,14 @@ jobs:
       - name: Build and check public site
         run: node scripts/build-site.mjs "$RUNNER_TEMP/project-site"
 
+  # Legacy payload only: this job pins Xcode 26.0.1 / Apple clang 17.0.0 / SDK 26.0
+  # for the reproducible FBank and hcluster rebuilds. Those artifacts are not
+  # built by the Xcode 27.3 Apple Speech toolchain; Apple Speech qualification and
+  # end-to-end verification run on the xcode-27 runners in
+  # .github/workflows/apple-speech-qualification.yml. The legacy commands keep
+  # the full legacy verification and never require Apple Speech pins.
   native-package:
-    name: Native build and package
+    name: Native build and package (legacy payload)
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -96,8 +102,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Isolate the DSH profile
         run: echo "DSH_HOME=$RUNNER_TEMP/dsh-native" >> "$GITHUB_ENV"
-      - name: Build and verify the complete package
-        run: pnpm run build:closed-pilot
+      - name: Build and verify the legacy payload
+        run: pnpm run build:closed-pilot:legacy
       - name: Independently rebuild FBank
         run: pnpm run build:native:fbank
       - name: Test native output and built plugin boundaries
@@ -116,8 +122,8 @@ jobs:
         run: |
           mkdir -p data/release-staging/recording-helper
           pnpm run probe:native:recording-helper
-      - name: Verify public archive preparation without publishing
-        run: pnpm run pack:release --version "$(node -p "require('./package.json').version")" --output "$RUNNER_TEMP/package-check"
+      - name: Verify public archive preparation without publishing (legacy)
+        run: pnpm run pack:release:legacy --version "$(node -p "require('./package.json').version")" --output "$RUNNER_TEMP/package-check"
       - name: Check the archive against the current DSH release
         run: |
           runtime="$RUNNER_TEMP/dsh-compat-runtime"

@@ -1,4 +1,10 @@
 import type { AsrEngine, ProcessingMode } from "../assets/processing-identity.js";
+import {
+  needsPunctuationPack,
+  needsSharedFbankForRecognition,
+  sessionRecycler,
+} from "../assets/engine-capabilities.js";
+import { appleSpeechAddonPath } from "../asr/apple/recognizer.js";
 import { runBoundedVad } from "../asr/bounded-vad.js";
 import type { FunAsrPunctuator, FunAsrRecognizer, FunAsrRuntimeFactory } from "../asr/funasr/pipeline.js";
 import { runFunAsr } from "../asr/funasr/pipeline.js";
@@ -26,7 +32,7 @@ import { loadWorkerAssets, requiredAsset } from "./worker-assets.js";
 export function asrAssetIds(engine: AsrEngine, mode: ProcessingMode): readonly string[] {
   return [
     "vad-model",
-    ...(engine === "parakeet" ? [] : ["fbank-native"]),
+    ...(needsSharedFbankForRecognition(engine) ? ["fbank-native"] : []),
     ...recognitionAssetIds(engine),
     ...punctuationAssetIds(mode, engine),
   ];
@@ -74,6 +80,8 @@ async function loadComponents(
   paths: Readonly<Record<string, string>>,
   mode: ProcessingMode,
   engine: AsrEngine,
+  appleAddonPath: string,
+  appleSpeechLocale: string,
 ): Promise<AsrComponents> {
   const partial: PartialAsrComponents = {};
   try {
@@ -88,7 +96,9 @@ async function loadComponents(
       parakeetEncoderPath: pathOrEmpty(paths, "parakeet-encoder"),
       parakeetJoinerPath: pathOrEmpty(paths, "parakeet-joiner"),
       parakeetTokensPath: pathOrEmpty(paths, "parakeet-tokens"),
-      ...(mode === "enhanced" && engine !== "parakeet" ? {
+      appleAddonPath,
+      appleSpeechLocale,
+      ...(needsPunctuationPack(mode, engine) ? {
         punctuationConfigPath: requiredAsset(paths, "punc-config"),
         punctuationModelPath: requiredAsset(paths, "punc-model"),
         punctuationTokensPath: requiredAsset(paths, "punc-tokens"),
@@ -97,7 +107,7 @@ async function loadComponents(
     // Parakeet sessions are budgeted the same way as in the recording Worker,
     // so a long one-off transcription cannot exhaust the native arena either.
     const load = recognition.loadRecognizerSession;
-    const recognizer = load === undefined
+    const recognizer = sessionRecycler(engine) !== "parakeet" || load === undefined
       ? recognition.recognizer
       : sessionBoundRecognizer(
         recognition.recognizer,
@@ -194,7 +204,13 @@ export async function loadAsrWorkerRuntime(
   const engine = config.processing?.identity.engine ?? "paraformer";
   const assets = await loadWorkerAssets(config, asrAssetIds(engine, mode));
   const managedRoot = await prepareManagedAudioRoot(config.managedAudioDirectory);
-  const components = await loadComponents(assets.paths, mode, engine);
+  const components = await loadComponents(
+    assets.paths,
+    mode,
+    engine,
+    appleSpeechAddonPath(config.packagedNativeRoot),
+    config.processing?.appleSpeechLocale ?? "",
+  );
   return {
     engineFingerprint: assets.engineFingerprint,
     execute: (run, report) => executeAsr(run, managedRoot, components, report),

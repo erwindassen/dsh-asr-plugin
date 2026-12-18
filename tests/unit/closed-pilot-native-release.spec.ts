@@ -113,7 +113,7 @@ describe("closed-pilot native release input boundary", () => {
   it("rejects a missing fbank source closure", async () => {
     const repositoryRoot = await createRepositoryFixture();
 
-    await expect(materializeClosedPilotNatives({ repositoryRoot })).rejects.toMatchObject({
+    await expect(materializeClosedPilotNatives({ repositoryRoot, scope: "legacy" })).rejects.toMatchObject({
       name: "ClosedPilotNativeReleaseError",
       code: "RELEASE_BUILD_FAILED",
       assetId: "fbank-native",
@@ -129,7 +129,7 @@ describe("closed-pilot native release input boundary", () => {
     await mkdir(resolve(sourcePath, ".."), { recursive: true });
     await symlink(privateAsset, sourcePath);
 
-    await expect(materializeClosedPilotNatives({ repositoryRoot })).rejects.toMatchObject({
+    await expect(materializeClosedPilotNatives({ repositoryRoot, scope: "legacy" })).rejects.toMatchObject({
       name: "ClosedPilotNativeReleaseError",
       code: "RELEASE_BUILD_FAILED",
       assetId: "fbank-native",
@@ -142,9 +142,33 @@ describe("closed-pilot native release output boundary", () => {
     const repositoryRoot = await createRepositoryFixture();
     await mkdir(resolve(repositoryRoot, "dist/native/darwin-arm64/build"), { recursive: true });
 
-    await expect(materializeClosedPilotNatives({ repositoryRoot })).rejects.toMatchObject({
+    await expect(materializeClosedPilotNatives({ repositoryRoot, scope: "legacy" })).rejects.toMatchObject({
       name: "ClosedPilotNativeReleaseError",
       code: "RELEASE_OUTPUT_NOT_CLEAN",
+    });
+  });
+});
+
+describe("closed-pilot native release Apple Speech scope", () => {
+  it("refuses the default complete build without the pinned Apple Speech inventory", async () => {
+    const repositoryRoot = await createRepositoryFixture();
+
+    await expect(materializeClosedPilotNatives({ repositoryRoot })).rejects.toMatchObject({
+      name: "ClosedPilotNativeReleaseError",
+      code: "RELEASE_POLICY_MISMATCH",
+      assetId: "apple-speech",
+    });
+  });
+
+  it("rejects an unknown release scope instead of silently skipping Apple Speech", async () => {
+    const repositoryRoot = await createRepositoryFixture();
+
+    await expect(materializeClosedPilotNatives({
+      repositoryRoot,
+      scope: "apple" as unknown as "all",
+    })).rejects.toMatchObject({
+      name: "ClosedPilotNativeReleaseError",
+      code: "RELEASE_INPUT_INVALID",
     });
   });
 });

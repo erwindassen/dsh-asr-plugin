@@ -1,5 +1,6 @@
 import { readUiAppearance, uiAppearanceStyle } from "./appearance.js";
 import { ModelDownloadSettings } from "./ModelDownloadSettings.js";
+import { AppleSpeechSettings } from "./AppleSpeechSettings.js";
 import { RecordingPermissionSettings } from "./RecordingPermissionSettings.js";
 import { TranscriptSettings, type SettingsMutator } from "./TranscriptSettings.js";
 import { useCallback, useEffect, useState } from "react";
@@ -97,6 +98,7 @@ export function ModelSettingsPage({ form, rpc, t, remote }: Props) {
     </header>
     {loading ? <p className={styles.loading} role="status"><StateDot state="ongoing" />{t("loading")}</p> : null}
     <ModelDownloadSettings form={form} rpc={rpc} t={t} models={status} onInstalled={installed} />
+    <AppleSpeechSettings form={form} rpc={rpc} t={t} models={status} />
     <RecordingPermissionSettings rpc={rpc} t={t} />
     <TranscriptSettings form={form} rpc={rpc} t={t} remote={remote} />
     {error ? <p className={styles.error} role="status"><StateDot state="error" />{t("failed")}</p> : null}
