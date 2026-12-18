@@ -32,6 +32,38 @@ SDK and build environment when comparing Helper bytes.
 A different compiler or SDK requires qualification; changing expected hashes
 alone does not establish equivalence.
 
+### Apple Speech artifacts
+
+The Apple Speech addon (`apple-speech.node`) and locale CLI
+(`dsh-asr-apple-locale`) target macOS 26 or newer and are built only with the
+qualified xcode-27 runner: Xcode 27.3, Apple clang 21.0.0, macOS SDK 27.3,
+Node.js 24.22.3 and pnpm 10.33.2 on darwin/arm64. `build:closed-pilot` probes
+that toolchain before building them, and on a machine that keeps another Xcode
+for FBank and hcluster, `DSH_APPLE_SPEECH_DEVELOPER_DIR` selects the Xcode 27.3
+developer directory for this build only.
+
+`src/assets/apple-speech.json` pins the API version, minimum macOS and the
+SHA-256 and byte length of both artifacts. The ordinary build copies it to
+`dist/assets/apple-speech.json` when it exists. Release builds require the pin;
+record it with the `apple-speech-qualification` workflow on the xcode-27 runner
+(`pnpm run qualify:apple-speech` writes a candidate descriptor from two
+independent builds after hashing and a runtime smoke). Qualifying compares the
+new artifacts against any existing pin and never publishes.
+
+```sh
+pnpm run build:apple-speech    # build the Apple Speech artifacts and report
+pnpm run verify:apple-speech   # hash and smoke an existing build
+pnpm run build:closed-pilot    # legacy FBank/hcluster, Apple Speech and Helper
+pnpm run build:closed-pilot:legacy  # legacy FBank/hcluster and Helper only
+```
+
+`build:closed-pilot:legacy` and `pack:release:legacy` keep the pre-Apple
+payload for machines without the xcode-27 toolchain. `prepare:apple-release`
+builds the complete release tree on the xcode-27 runner without rebuilding the
+recording helper or the legacy addons: it carries them from the previous
+`release/desktop` tree and verifies their bytes against the recorded pins.
+Build the package once with `pnpm run build` before calling it.
+
 ## Module contracts
 
 DSH owns lifecycle, configuration, UI and localization, sessions and workspaces,

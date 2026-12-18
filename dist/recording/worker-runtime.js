@@ -1,6 +1,8 @@
+import { needsPunctuationPack, sessionRecycler } from "../assets/engine-capabilities.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { realpath, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
+import { appleSpeechAddonPath } from "../asr/apple/recognizer.js";
 import { StreamingBoundedVad } from "../asr/bounded-vad.js";
 import { runFunAsrWithLoadedRuntime, } from "../asr/funasr/pipeline.js";
 import { loadRecognitionEngine, punctuationAssetIds, recognitionAssetIds, } from "../asr/recognition.js";
@@ -46,7 +48,7 @@ async function closeComponents(components) {
     if (failures.length > 1)
         throw new AggregateError(failures, "Recording runtime failed to close");
 }
-async function loadComponents(paths, mode, engine) {
+async function loadComponents(paths, mode, engine, appleAddonPath, appleSpeechLocale) {
     const partial = {};
     try {
         const vad = await loadVadModel(requiredAsset(paths, "vad-model"));
@@ -61,7 +63,9 @@ async function loadComponents(paths, mode, engine) {
             parakeetEncoderPath: paths["parakeet-encoder"] ?? "",
             parakeetJoinerPath: paths["parakeet-joiner"] ?? "",
             parakeetTokensPath: paths["parakeet-tokens"] ?? "",
-            ...(mode === "enhanced" && engine !== "parakeet" ? {
+            appleAddonPath,
+            appleSpeechLocale,
+            ...(needsPunctuationPack(mode, engine) ? {
                 punctuationConfigPath: requiredAsset(paths, "punc-config"),
                 punctuationModelPath: requiredAsset(paths, "punc-model"),
                 punctuationTokensPath: requiredAsset(paths, "punc-tokens"),
@@ -82,7 +86,7 @@ async function loadComponents(paths, mode, engine) {
             mode,
             vad,
             recognizer: recognition.recognizer,
-            ...(engine === "parakeet" && recognition.loadRecognizerSession !== undefined
+            ...(sessionRecycler(engine) === "parakeet" && recognition.loadRecognizerSession !== undefined
                 ? {
                     sessions: parakeetSessionRecycler(),
                     loadSession: recognition.loadRecognizerSession,
@@ -316,7 +320,7 @@ export async function loadRecordingModels(config) {
     if (assets.engineFingerprint !== config.expectedFingerprint) {
         throw new WorkerRuntimeError("ASSET_MISMATCH", "Recording engine fingerprint changed");
     }
-    const components = await loadComponents(assets.paths, mode, engine);
+    const components = await loadComponents(assets.paths, mode, engine, appleSpeechAddonPath(config.packagedNativeRoot), config.processing?.appleSpeechLocale ?? "");
     return {
         engineFingerprint: assets.engineFingerprint,
         createSession: (meetingId, runId) => openRecordingRuntime({ ...config, meetingsRoot, workRoot, meetingId, runId }, assets, components),

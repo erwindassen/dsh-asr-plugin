@@ -6,7 +6,7 @@ import type { FunAsrPunctuator, FunAsrRecognizer } from "./funasr/pipeline.js";
  */
 export declare function recognitionAssetIds(engine: AsrEngine): readonly string[];
 /**
- * Parakeet is self-punctuating, so it never loads the punctuation pack.
+ * Self-punctuating engines never load the punctuation pack.
  */
 export declare function punctuationAssetIds(mode: ProcessingMode, engine: AsrEngine): readonly string[];
 export interface EnginePaths {
@@ -22,6 +22,10 @@ export interface EnginePaths {
     readonly parakeetEncoderPath: string;
     readonly parakeetJoinerPath: string;
     readonly parakeetTokensPath: string;
+    /** Pinned native addon shipped beside the other addons (Apple Speech). */
+    readonly appleAddonPath?: string | undefined;
+    /** Verified locale the Apple Speech recognizer is opened with. */
+    readonly appleSpeechLocale?: string | undefined;
 }
 export interface LoadedRecognitionEngine {
     readonly engine: AsrEngine;

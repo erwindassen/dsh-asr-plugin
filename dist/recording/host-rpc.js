@@ -22,6 +22,13 @@ function emptyPayload(payload) {
     if (value === null || Object.keys(value).length !== 0)
         inputError();
 }
+function appleSpeechInstallLocalePayload(payload) {
+    const value = record(payload);
+    if (value === null || Object.keys(value).length !== 1 || typeof value.locale !== "string" ||
+        value.locale.length === 0 || value.locale.length > 64)
+        inputError();
+    return value.locale;
+}
 function control(payload, signal) {
     const value = record(payload);
     if (value === null || !exact(value, ["action", "meeting_id", "title"]) ||
@@ -341,9 +348,21 @@ function referenceValue(candidate) {
         duration_ms: candidate.durationMs,
     };
 }
-export function registerRecordingHostRpc(connection, application, modelStatus, downloads, permissions, prepareModels, transcripts, devices, chooseOkfDirectory, speakerNames, stored, chooseAudioFile) {
+export function registerRecordingHostRpc(connection, application, modelStatus, downloads, permissions, prepareModels, transcripts, devices, chooseOkfDirectory, speakerNames, stored, chooseAudioFile, appleLocales) {
     return connection.rpc.handle(RECORDING_RPC_CHANNEL, async (endpoint, payload, signal) => {
         try {
+            if (endpoint === "apple-speech/locales") {
+                emptyPayload(payload);
+                if (appleLocales === undefined)
+                    throw new Error("UNKNOWN_ENDPOINT");
+                return { ok: true, value: await appleLocales.status(signal) };
+            }
+            if (endpoint === "apple-speech/install") {
+                const locale = appleSpeechInstallLocalePayload(payload);
+                if (appleLocales === undefined)
+                    throw new Error("UNKNOWN_ENDPOINT");
+                return { ok: true, value: await appleLocales.install(locale, { signal }) };
+            }
             if (endpoint === "meetings/import") {
                 emptyPayload(payload);
                 // No dialog capability means this host cannot import from the panel;

@@ -27,5 +27,7 @@ export const RECORDING_RPC_ENDPOINTS = [
     "meetings/import",
     "okf/ingest",
     "okf/ingest/status",
+    "apple-speech/locales",
+    "apple-speech/install",
 ];
 //# sourceMappingURL=rpc-contract.js.map

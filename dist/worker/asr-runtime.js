@@ -1,3 +1,5 @@
+import { needsPunctuationPack, needsSharedFbankForRecognition, sessionRecycler, } from "../assets/engine-capabilities.js";
+import { appleSpeechAddonPath } from "../asr/apple/recognizer.js";
 import { runBoundedVad } from "../asr/bounded-vad.js";
 import { runFunAsr } from "../asr/funasr/pipeline.js";
 import { loadRecognitionEngine, punctuationAssetIds, recognitionAssetIds, } from "../asr/recognition.js";
@@ -9,7 +11,7 @@ import { loadWorkerAssets, requiredAsset } from "./worker-assets.js";
 export function asrAssetIds(engine, mode) {
     return [
         "vad-model",
-        ...(engine === "parakeet" ? [] : ["fbank-native"]),
+        ...(needsSharedFbankForRecognition(engine) ? ["fbank-native"] : []),
         ...recognitionAssetIds(engine),
         ...punctuationAssetIds(mode, engine),
     ];
@@ -34,7 +36,7 @@ async function closeComponents(components) {
     if (failures.length > 1)
         throw new AggregateError(failures, "ASR runtime failed to close");
 }
-async function loadComponents(paths, mode, engine) {
+async function loadComponents(paths, mode, engine, appleAddonPath, appleSpeechLocale) {
     const partial = {};
     try {
         partial.vad = await loadVadModel(requiredAsset(paths, "vad-model"));
@@ -48,7 +50,9 @@ async function loadComponents(paths, mode, engine) {
             parakeetEncoderPath: pathOrEmpty(paths, "parakeet-encoder"),
             parakeetJoinerPath: pathOrEmpty(paths, "parakeet-joiner"),
             parakeetTokensPath: pathOrEmpty(paths, "parakeet-tokens"),
-            ...(mode === "enhanced" && engine !== "parakeet" ? {
+            appleAddonPath,
+            appleSpeechLocale,
+            ...(needsPunctuationPack(mode, engine) ? {
                 punctuationConfigPath: requiredAsset(paths, "punc-config"),
                 punctuationModelPath: requiredAsset(paths, "punc-model"),
                 punctuationTokensPath: requiredAsset(paths, "punc-tokens"),
@@ -57,7 +61,7 @@ async function loadComponents(paths, mode, engine) {
         // Parakeet sessions are budgeted the same way as in the recording Worker,
         // so a long one-off transcription cannot exhaust the native arena either.
         const load = recognition.loadRecognizerSession;
-        const recognizer = load === undefined
+        const recognizer = sessionRecycler(engine) !== "parakeet" || load === undefined
             ? recognition.recognizer
             : sessionBoundRecognizer(recognition.recognizer, createParakeetSessionRecycler({ maxAgeMs: PARAKEET_SESSION_MAX_AGE_MS, maxSamples: PARAKEET_SESSION_MAX_SAMPLES }, () => settleReleasedMemory()), load);
         partial.recognizer = recognizer;
@@ -128,7 +132,7 @@ export async function loadAsrWorkerRuntime(config) {
     const engine = config.processing?.identity.engine ?? "paraformer";
     const assets = await loadWorkerAssets(config, asrAssetIds(engine, mode));
     const managedRoot = await prepareManagedAudioRoot(config.managedAudioDirectory);
-    const components = await loadComponents(assets.paths, mode, engine);
+    const components = await loadComponents(assets.paths, mode, engine, appleSpeechAddonPath(config.packagedNativeRoot), config.processing?.appleSpeechLocale ?? "");
     return {
         engineFingerprint: assets.engineFingerprint,
         execute: (run, report) => executeAsr(run, managedRoot, components, report),

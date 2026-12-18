@@ -70,8 +70,9 @@ export declare const zh: {
     readonly "panel.resize": "调整草稿面积";
     readonly "panel.reset": "恢复窗口内位置";
     readonly "panel.recognizer": "识别语言";
-    readonly "panel.recognizerHint": "下一次录音使用的识别引擎。中文用 Paraformer，英语等欧洲语言用 Parakeet。";
+    readonly "panel.recognizerHint": "下一次录音使用的识别引擎。中文用 Paraformer，英语等欧洲语言用 Parakeet；Apple Speech 使用设置中选定的本机语言（macOS 26 及以上）。";
     readonly "panel.recognizerParaformer": "中文";
+    readonly "panel.recognizerApple": "Apple 本机";
     readonly "panel.micDevice": "选择麦克风设备";
     readonly "panel.systemDevice": "选择录音输出设备";
     readonly "panel.deviceDefault": "跟随系统默认";
@@ -227,6 +228,7 @@ export declare const en: {
     "panel.recognizer": string;
     "panel.recognizerHint": string;
     "panel.recognizerParaformer": string;
+    "panel.recognizerApple": string;
     "panel.micDevice": string;
     "panel.systemDevice": string;
     "panel.deviceDefault": string;

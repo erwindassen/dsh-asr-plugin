@@ -19,6 +19,8 @@ export interface ResolvedRuntimeAssets {
     readonly processing?: {
         readonly identity: ProcessingIdentity;
         readonly punctuationRoot: string | null;
+        /** Apple Speech only: verified locale the Worker opens its recognizer with. */
+        readonly appleSpeechLocale?: string;
     };
     readonly engineFingerprint: string;
     readonly manifestPath: string;

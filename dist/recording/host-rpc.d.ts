@@ -1,5 +1,6 @@
 import type { ModelDownloadControl } from "../assets/model-download-contract.js";
 import type { ModelSettingsStatus } from "../assets/model-settings-contract.js";
+import type { AppleSpeechInstallResult, AppleSpeechLocaleStatus } from "../apple-speech/locale-contract.js";
 import type { RecordingPermissionControl } from "./permission-contract.js";
 import type { TranscriptExportControl } from "../transcripts/transcript-export-contract.js";
 import type { AudioDeviceService } from "./audio-devices.js";
@@ -68,5 +69,10 @@ export interface StoredMeetingRpcPorts {
         }, signal?: AbortSignal): Promise<StoredMeetingsSyncRpcValue>;
     };
 }
-export declare function registerRecordingHostRpc(connection: RecordingRpcConnection, application: MeetingApplication, modelStatus?: (signal: AbortSignal) => Promise<ModelSettingsStatus>, downloads?: ModelDownloadControl, permissions?: RecordingPermissionControl, prepareModels?: (signal: AbortSignal) => Promise<void>, transcripts?: TranscriptExportControl, devices?: AudioDeviceService, chooseOkfDirectory?: (signal?: AbortSignal) => Promise<string | null>, speakerNames?: SpeakerNameStore, stored?: StoredMeetingRpcPorts, chooseAudioFile?: (signal?: AbortSignal) => Promise<string | null>): () => Promise<void>;
+export declare function registerRecordingHostRpc(connection: RecordingRpcConnection, application: MeetingApplication, modelStatus?: (signal: AbortSignal) => Promise<ModelSettingsStatus>, downloads?: ModelDownloadControl, permissions?: RecordingPermissionControl, prepareModels?: (signal: AbortSignal) => Promise<void>, transcripts?: TranscriptExportControl, devices?: AudioDeviceService, chooseOkfDirectory?: (signal?: AbortSignal) => Promise<string | null>, speakerNames?: SpeakerNameStore, stored?: StoredMeetingRpcPorts, chooseAudioFile?: (signal?: AbortSignal) => Promise<string | null>, appleLocales?: {
+    status(signal: AbortSignal): Promise<AppleSpeechLocaleStatus>;
+    install(locale: string, options: {
+        signal: AbortSignal;
+    }): Promise<AppleSpeechInstallResult>;
+}): () => Promise<void>;
 export {};

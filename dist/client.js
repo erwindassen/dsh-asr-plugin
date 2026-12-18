@@ -148,7 +148,8 @@ window.__ModuleLoader__.load({
 			"state",
 			"models/status",
 			"models/download/status",
-			"permissions/status"
+			"permissions/status",
+			"apple-speech/locales"
 		]);
 		const RETRY_MS = 250;
 		const MAX_RETRIES = 20;
@@ -242,35 +243,35 @@ window.__ModuleLoader__.load({
 		//#endregion
 		//#region src/client/ModelSettingsPage.module.css
 		var ModelSettingsPage_module_default = {
-			"card": "_2-6Zyq_card",
-			"command": "_2-6Zyq_command",
-			"connectionSummary": "_2-6Zyq_connectionSummary",
-			"description": "_2-6Zyq_description",
-			"diagnosticGroup": "_2-6Zyq_diagnosticGroup",
-			"diagnosticGroups": "_2-6Zyq_diagnosticGroups",
-			"diagnostics": "_2-6Zyq_diagnostics",
-			"downloadActions": "_2-6Zyq_downloadActions",
-			"downloadProgress": "_2-6Zyq_downloadProgress",
-			"downloadRouting": "_2-6Zyq_downloadRouting",
-			"error": "_2-6Zyq_error",
-			"heading": "_2-6Zyq_heading",
-			"helpHeading": "_2-6Zyq_helpHeading",
-			"instructions": "_2-6Zyq_instructions",
-			"label": "_2-6Zyq_label",
-			"loading": "_2-6Zyq_loading",
-			"modelBlock": "_2-6Zyq_modelBlock",
-			"modelCopy": "_2-6Zyq_modelCopy",
-			"modelRow": "_2-6Zyq_modelRow",
-			"modelTitle": "_2-6Zyq_modelTitle",
-			"notice": "_2-6Zyq_notice",
-			"page": "_2-6Zyq_page",
-			"preparationSteps": "_2-6Zyq_preparationSteps",
-			"progressBytes": "_2-6Zyq_progressBytes",
-			"progressHeading": "_2-6Zyq_progressHeading",
-			"proxyOptions": "_2-6Zyq_proxyOptions",
-			"runtimeRow": "_2-6Zyq_runtimeRow",
-			"saveRow": "_2-6Zyq_saveRow",
-			"title": "_2-6Zyq_title"
+			"card": "ntoeCq_card",
+			"command": "ntoeCq_command",
+			"connectionSummary": "ntoeCq_connectionSummary",
+			"description": "ntoeCq_description",
+			"diagnosticGroup": "ntoeCq_diagnosticGroup",
+			"diagnosticGroups": "ntoeCq_diagnosticGroups",
+			"diagnostics": "ntoeCq_diagnostics",
+			"downloadActions": "ntoeCq_downloadActions",
+			"downloadProgress": "ntoeCq_downloadProgress",
+			"downloadRouting": "ntoeCq_downloadRouting",
+			"error": "ntoeCq_error",
+			"heading": "ntoeCq_heading",
+			"helpHeading": "ntoeCq_helpHeading",
+			"instructions": "ntoeCq_instructions",
+			"label": "ntoeCq_label",
+			"loading": "ntoeCq_loading",
+			"modelBlock": "ntoeCq_modelBlock",
+			"modelCopy": "ntoeCq_modelCopy",
+			"modelRow": "ntoeCq_modelRow",
+			"modelTitle": "ntoeCq_modelTitle",
+			"notice": "ntoeCq_notice",
+			"page": "ntoeCq_page",
+			"preparationSteps": "ntoeCq_preparationSteps",
+			"progressBytes": "ntoeCq_progressBytes",
+			"progressHeading": "ntoeCq_progressHeading",
+			"proxyOptions": "ntoeCq_proxyOptions",
+			"runtimeRow": "ntoeCq_runtimeRow",
+			"saveRow": "ntoeCq_saveRow",
+			"title": "ntoeCq_title"
 		};
 		//#endregion
 		//#region src/client/ModelDownloadSettings.tsx
@@ -627,6 +628,375 @@ window.__ModuleLoader__.load({
 					size: 16,
 					state: step < index ? "done" : step === index ? "ongoing" : "idle"
 				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: t(phase === "downloading" ? "prepareDownload" : phase === "verifying" ? "prepareVerify" : "prepareInstall") })] }, phase))
+			});
+		}
+		//#endregion
+		//#region src/client/model-settings-client.ts
+		function record$2(value) {
+			if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("INVALID_RESPONSE");
+			return value;
+		}
+		function group(value) {
+			const item = record$2(value);
+			if (![
+				"ready",
+				"missing",
+				"invalid"
+			].includes(String(item.state)) || !Array.isArray(item.issues)) throw new Error("INVALID_RESPONSE");
+			const issues = item.issues.map((value) => {
+				const issue = record$2(value);
+				if (typeof issue.id !== "string" || typeof issue.code !== "string" || typeof issue.action !== "string") throw new Error("INVALID_RESPONSE");
+				return {
+					id: issue.id,
+					code: issue.code,
+					action: issue.action
+				};
+			});
+			return {
+				state: item.state,
+				issues
+			};
+		}
+		function textList(value) {
+			if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) throw new Error("INVALID_RESPONSE");
+			return value;
+		}
+		function nullableString$1(value) {
+			if (value !== null && typeof value !== "string") throw new Error("INVALID_RESPONSE");
+			return value;
+		}
+		function appleReadiness(value) {
+			const item = record$2(value);
+			if (typeof item.available !== "boolean" || item.reason !== null && typeof item.reason !== "string" || item.locale !== null && typeof item.locale !== "string" || typeof item.localeAllowlisted !== "boolean" || typeof item.localeInstalled !== "boolean" || item.osVersion !== null && typeof item.osVersion !== "string" || item.osBuild !== null && typeof item.osBuild !== "string") throw new Error("INVALID_RESPONSE");
+			return {
+				available: item.available,
+				reason: nullableString$1(item.reason),
+				locale: nullableString$1(item.locale),
+				localeAllowlisted: item.localeAllowlisted,
+				localeInstalled: item.localeInstalled,
+				osVersion: nullableString$1(item.osVersion),
+				osBuild: nullableString$1(item.osBuild),
+				supported: textList(item.supported),
+				installed: textList(item.installed)
+			};
+		}
+		async function readModelStatus(rpc, signal) {
+			const response = await callRecordingRpc(rpc, "models/status", {}, signal);
+			if (!response.ok) throw new Error("MODEL_STATUS_FAILED");
+			const item = record$2(response.value);
+			if (item.engine !== "paraformer" && item.engine !== "parakeet" && item.engine !== "apple" || item.mode !== "base" && item.mode !== "enhanced" || item.preference !== null && typeof item.preference !== "boolean" || typeof item.inheritedLegacy !== "boolean" || typeof item.selectedReady !== "boolean" || typeof item.dataDirectory !== "string") throw new Error("INVALID_RESPONSE");
+			return {
+				engine: item.engine,
+				mode: item.mode,
+				preference: item.preference,
+				inheritedLegacy: item.inheritedLegacy,
+				selectedReady: item.selectedReady,
+				dataDirectory: item.dataDirectory,
+				base: group(item.base),
+				parakeet: group(item.parakeet),
+				punctuation: group(item.punctuation),
+				native: group(item.native),
+				...item.apple === void 0 ? {} : { apple: appleReadiness(item.apple) }
+			};
+		}
+		function appleLocaleEntry(value) {
+			const item = record$2(value);
+			if (typeof item.identifier !== "string" || item.identifier === "" || typeof item.installed !== "boolean" || typeof item.qualified !== "boolean") throw new Error("INVALID_RESPONSE");
+			return {
+				identifier: item.identifier,
+				installed: item.installed,
+				qualified: item.qualified
+			};
+		}
+		function appleInstallProgress(value) {
+			const item = record$2(value);
+			if (typeof item.locale !== "string" || item.locale === "" || typeof item.fractionCompleted !== "number" || !Number.isFinite(item.fractionCompleted) || item.fractionCompleted < 0 || item.fractionCompleted > 1) throw new Error("INVALID_RESPONSE");
+			return {
+				locale: item.locale,
+				fractionCompleted: item.fractionCompleted
+			};
+		}
+		function parseAppleSpeechLocaleStatus(value) {
+			const item = record$2(value);
+			if (typeof item.available !== "boolean" || item.reason !== null && typeof item.reason !== "string" || item.osVersion !== null && typeof item.osVersion !== "string" || item.osBuild !== null && typeof item.osBuild !== "string" || !Array.isArray(item.locales) || item.install !== null && item.install !== void 0 && typeof item.install !== "object") throw new Error("INVALID_RESPONSE");
+			return {
+				available: item.available,
+				reason: nullableString$1(item.reason),
+				osVersion: nullableString$1(item.osVersion),
+				osBuild: nullableString$1(item.osBuild),
+				locales: item.locales.map(appleLocaleEntry),
+				install: item.install === null || item.install === void 0 ? null : appleInstallProgress(item.install)
+			};
+		}
+		async function readAppleLocaleStatus(rpc, signal) {
+			const response = await callRecordingRpc(rpc, "apple-speech/locales", {}, signal);
+			if (!response.ok) throw new Error(response.error.message);
+			return parseAppleSpeechLocaleStatus(response.value);
+		}
+		/**
+		* Requests an on-demand locale installation. The RPC resolves once the
+		* installer reports completion; progress is observed through locale status.
+		* A failed install rejects with an `AppleSpeechInstallErrorCode` message.
+		*/
+		async function installAppleSpeechLocale(rpc, locale, signal) {
+			const response = await callRecordingRpc(rpc, "apple-speech/install", { locale }, signal);
+			if (!response.ok) throw new Error(response.error.message);
+			const item = record$2(response.value);
+			if (item.locale !== locale || item.installed !== true) throw new Error("INVALID_RESPONSE");
+			return {
+				locale,
+				installed: true
+			};
+		}
+		//#endregion
+		//#region src/client/AppleSpeechSettings.tsx
+		const POLL_MS$1 = 500;
+		/** Display name for a locale identifier; unknown identifiers fall back to the raw tag. */
+		function appleLocaleLabel(identifier, t) {
+			if (identifier === "en_US") return t("appleLocaleEn");
+			if (identifier === "zh_CN") return t("appleLocaleZh");
+			return identifier;
+		}
+		/** Maps a Host install error code to the message the settings page shows. */
+		function appleInstallErrorKey(code) {
+			switch (code) {
+				case "LOCALE_NOT_ALLOWED": return "appleInstallNotAllowed";
+				case "LOCALE_UNAVAILABLE": return "appleLocaleUnavailable";
+				case "UNSUPPORTED_OS": return "appleUnsupportedOs";
+				case "INSTALL_IN_PROGRESS": return "appleInstallInProgress";
+				case "INSTALL_REQUEST_FAILED": return "appleInstallRequestFailed";
+				case "INSTALL_NOT_COMPLETED": return "appleInstallNotCompleted";
+				case "INSTALL_ABORTED": return "appleInstallAborted";
+				case "INSTALL_TIMEOUT": return "appleInstallTimeout";
+				default: return "appleInstallFailed";
+			}
+		}
+		function engineOf$1(form) {
+			const value = form?.state.value;
+			return value?.asr_engine === "apple" ? "apple" : typeof value?.asr_engine === "string" ? value.asr_engine : "";
+		}
+		function acceptedLocaleOf(form) {
+			const value = form?.state.value;
+			return typeof value?.apple_speech_locale === "string" ? value.apple_speech_locale : "";
+		}
+		/**
+		* The Apple section stays quiet unless it is relevant: either Apple Speech is
+		* the selected engine, or this build can run it. A macOS 26+ machine sees the
+		* locale pack controls before switching engines so installation can happen
+		* first; a machine without the runtime sees nothing until Apple is selected,
+		* where the section names the unavailable reason.
+		*/
+		function AppleSpeechSettings(props) {
+			if (!(engineOf$1(props.form) === "apple" || props.models?.apple?.available === true)) return null;
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(AppleSpeechSettingsSection, { ...props });
+		}
+		function AppleSpeechSettingsSection({ form, rpc, t }) {
+			const [status, setStatus] = (0, react.useState)(null);
+			const [loadFailed, setLoadFailed] = (0, react.useState)(false);
+			const [refresh, setRefresh] = (0, react.useState)(0);
+			const [draft, setDraft] = (0, react.useState)(null);
+			const [saving, setSaving] = (0, react.useState)(false);
+			const [installingLocale, setInstallingLocale] = (0, react.useState)(null);
+			const [progress, setProgress] = (0, react.useState)(null);
+			const [actionError, setActionError] = (0, react.useState)(null);
+			const [errorCode, setErrorCode] = (0, react.useState)(null);
+			(0, react.useEffect)(() => {
+				const controller = new AbortController();
+				let timer;
+				let stopped = false;
+				const poll = async () => {
+					let keepPolling = installingLocale !== null;
+					try {
+						const next = await readAppleLocaleStatus(rpc, controller.signal);
+						if (stopped) return;
+						setStatus(next);
+						setLoadFailed(false);
+						if (next.install !== null) {
+							setProgress(next.install);
+							keepPolling = true;
+						}
+					} catch {
+						if (!stopped) setLoadFailed(true);
+					}
+					if (!stopped && keepPolling) timer = setTimeout(() => {
+						poll();
+					}, POLL_MS$1);
+				};
+				poll();
+				return () => {
+					stopped = true;
+					controller.abort();
+					if (timer !== void 0) clearTimeout(timer);
+				};
+			}, [
+				rpc,
+				refresh,
+				installingLocale
+			]);
+			const accepted = acceptedLocaleOf(form);
+			const value = draft ?? accepted;
+			const writable = form?.state.writable === true && form.state.status === "ready";
+			const busy = installingLocale !== null;
+			const install = async (locale) => {
+				if (busy) return;
+				setInstallingLocale(locale);
+				setProgress({
+					locale,
+					fractionCompleted: 0
+				});
+				setActionError(null);
+				setErrorCode(null);
+				try {
+					const result = await installAppleSpeechLocale(rpc, locale);
+					setStatus((current) => current === null ? current : {
+						...current,
+						locales: current.locales.map((entry) => entry.identifier === result.locale ? {
+							...entry,
+							installed: true
+						} : entry)
+					});
+				} catch (error) {
+					const code = error instanceof Error ? error.message : "INSTALL_FAILED";
+					setErrorCode(code);
+					setActionError(appleInstallErrorKey(code));
+				} finally {
+					setProgress(null);
+					setInstallingLocale(null);
+					setRefresh((current) => current + 1);
+				}
+			};
+			const save = async () => {
+				if (form === void 0 || draft === null || draft === accepted || !writable) return;
+				const fence = form.state.revision;
+				if (fence === void 0) return;
+				setSaving(true);
+				setActionError(null);
+				setErrorCode(null);
+				try {
+					if (await form.mutate([{
+						op: "set",
+						path: ["apple_speech_locale"],
+						value: draft
+					}], fence)) setDraft(null);
+					else setActionError("conflict");
+				} catch {
+					setActionError("appleSaveFailed");
+				} finally {
+					setSaving(false);
+				}
+			};
+			const shownError = actionError ?? (loadFailed && status === null ? "appleLoadFailed" : null);
+			const percent = progress === null ? 0 : Math.max(0, Math.min(100, Math.round(progress.fractionCompleted * 100)));
+			const installingLabel = installingLocale === null ? "" : appleLocaleLabel(installingLocale, t);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+				className: ModelSettingsPage_module_default.card,
+				"aria-label": t("appleSpeech"),
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						className: ModelSettingsPage_module_default.heading,
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h4", {
+							className: ModelSettingsPage_module_default.title,
+							children: t("appleSpeech")
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+							className: ModelSettingsPage_module_default.description,
+							children: t("appleSpeechDescription")
+						})] })
+					}),
+					status === null ? shownError === null ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+						className: ModelSettingsPage_module_default.loading,
+						role: "status",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, { state: "ongoing" }), t("appleLoading")]
+					}) : null : !status.available ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+						className: ModelSettingsPage_module_default.notice,
+						role: "status",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, { state: "warning" }), status.reason === "OS_UNSUPPORTED" ? t("appleUnsupportedOs") : t("appleRuntimeUnavailable").replace("{reason}", status.reason ?? "RUNTIME_UNAVAILABLE")]
+					}) : status.locales.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+						className: ModelSettingsPage_module_default.notice,
+						role: "status",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, { state: "warning" }), t("appleNoLocales")]
+					}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+							className: ModelSettingsPage_module_default.modelBlock,
+							children: status.locales.map((entry) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: ModelSettingsPage_module_default.modelRow,
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+									className: ModelSettingsPage_module_default.modelCopy,
+									children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+										className: ModelSettingsPage_module_default.modelTitle,
+										children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: ModelSettingsPage_module_default.label,
+											children: appleLocaleLabel(entry.identifier, t)
+										}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tag, {
+											tone: entry.installed ? "success" : "neutral",
+											children: t(entry.installed ? "appleLocaleInstalled" : "appleLocaleNotInstalled")
+										})]
+									})
+								}), entry.installed ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+									size: "sm",
+									variant: "outline",
+									disabled: busy,
+									onClick: () => {
+										install(entry.identifier);
+									},
+									children: t("appleInstall")
+								})]
+							}, entry.identifier))
+						}),
+						installingLocale !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: ModelSettingsPage_module_default.downloadProgress,
+							role: "status",
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: ModelSettingsPage_module_default.progressHeading,
+								children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, { state: "ongoing" }), t("appleInstalling").replace("{locale}", installingLabel).replace("{percent}", String(percent))] })
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("progress", {
+								max: 100,
+								value: percent,
+								"aria-label": t("appleInstall")
+							})]
+						}) : null,
+						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: ModelSettingsPage_module_default.downloadRouting,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: ModelSettingsPage_module_default.label,
+								children: t("appleLocale")
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("select", {
+								value,
+								disabled: !writable || saving || busy,
+								"aria-label": t("appleLocale"),
+								onChange: (event) => setDraft(event.target.value === accepted ? null : event.target.value),
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("option", {
+									value: "",
+									disabled: true,
+									children: t("appleLocalePlaceholder")
+								}), status.locales.map((entry) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("option", {
+									value: entry.identifier,
+									disabled: !entry.installed,
+									children: [appleLocaleLabel(entry.identifier, t), entry.installed ? "" : ` · ${t("appleLocaleNotInstalled")}`]
+								}, entry.identifier))]
+							})] }), writable ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+								className: ModelSettingsPage_module_default.description,
+								children: t("readOnly")
+							})]
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+							className: ModelSettingsPage_module_default.saveRow,
+							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+								size: "sm",
+								disabled: !writable || saving || busy || draft === null || draft === accepted,
+								onClick: () => {
+									save();
+								},
+								children: saving ? t("saving") : t("save")
+							})
+						})
+					] }),
+					shownError !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
+						className: ModelSettingsPage_module_default.error,
+						role: "status",
+						title: errorCode ?? void 0,
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, { state: "error" }), t(shownError)]
+					}) : null
+				]
 			});
 		}
 		//#endregion
@@ -1133,51 +1503,6 @@ window.__ModuleLoader__.load({
 			})] });
 		}
 		//#endregion
-		//#region src/client/model-settings-client.ts
-		function record$2(value) {
-			if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("INVALID_RESPONSE");
-			return value;
-		}
-		function group(value) {
-			const item = record$2(value);
-			if (![
-				"ready",
-				"missing",
-				"invalid"
-			].includes(String(item.state)) || !Array.isArray(item.issues)) throw new Error("INVALID_RESPONSE");
-			const issues = item.issues.map((value) => {
-				const issue = record$2(value);
-				if (typeof issue.id !== "string" || typeof issue.code !== "string" || typeof issue.action !== "string") throw new Error("INVALID_RESPONSE");
-				return {
-					id: issue.id,
-					code: issue.code,
-					action: issue.action
-				};
-			});
-			return {
-				state: item.state,
-				issues
-			};
-		}
-		async function readModelStatus(rpc, signal) {
-			const response = await callRecordingRpc(rpc, "models/status", {}, signal);
-			if (!response.ok) throw new Error("MODEL_STATUS_FAILED");
-			const item = record$2(response.value);
-			if (item.engine !== "paraformer" && item.engine !== "parakeet" || item.mode !== "base" && item.mode !== "enhanced" || item.preference !== null && typeof item.preference !== "boolean" || typeof item.inheritedLegacy !== "boolean" || typeof item.selectedReady !== "boolean" || typeof item.dataDirectory !== "string") throw new Error("INVALID_RESPONSE");
-			return {
-				engine: item.engine,
-				mode: item.mode,
-				preference: item.preference,
-				inheritedLegacy: item.inheritedLegacy,
-				selectedReady: item.selectedReady,
-				dataDirectory: item.dataDirectory,
-				base: group(item.base),
-				parakeet: group(item.parakeet),
-				punctuation: group(item.punctuation),
-				native: group(item.native)
-			};
-		}
-		//#endregion
 		//#region src/client/ModelSettingsPage.tsx
 		function ModelInstructions({ t }) {
 			const [open, setOpen] = (0, react.useState)(false);
@@ -1376,6 +1701,12 @@ window.__ModuleLoader__.load({
 						models: status,
 						onInstalled: installed
 					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(AppleSpeechSettings, {
+						form,
+						rpc,
+						t,
+						models: status
+					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(RecordingPermissionSettings, {
 						rpc,
 						t
@@ -1544,7 +1875,31 @@ window.__ModuleLoader__.load({
 			preparationSteps: "准备步骤",
 			prepareDownload: "下载模型",
 			prepareVerify: "校验模型文件",
-			prepareInstall: "安装模型"
+			prepareInstall: "安装模型",
+			appleSpeech: "Apple Speech（本机）",
+			appleSpeechDescription: "使用 macOS 26 及以上的 Apple 本机语音识别；首次使用中文或英文前需安装对应的本机语言包。",
+			appleLocale: "识别语言",
+			appleLocalePlaceholder: "选择语言",
+			appleLocaleInstalled: "已安装",
+			appleLocaleNotInstalled: "未安装",
+			appleInstall: "安装语言",
+			appleInstalling: "正在安装 {locale}… {percent}%",
+			appleLoading: "正在检查 Apple Speech…",
+			appleLoadFailed: "无法读取 Apple Speech 语言状态。",
+			appleUnsupportedOs: "Apple Speech 需要 macOS 26 或更高版本。",
+			appleRuntimeUnavailable: "此安装包未包含可用的 Apple Speech 组件（{reason}）。",
+			appleNoLocales: "系统未报告可用的 Apple Speech 语言。",
+			appleLocaleUnavailable: "系统未提供此 Apple Speech 语言。",
+			appleInstallNotAllowed: "不支持安装此语言。",
+			appleInstallInProgress: "已有语言正在安装，请稍候。",
+			appleInstallRequestFailed: "系统拒绝了语言安装请求。",
+			appleInstallFailed: "语言安装未完成，请重试。",
+			appleInstallNotCompleted: "语言安装未报告完成，请重试。",
+			appleInstallAborted: "语言安装已取消。",
+			appleInstallTimeout: "语言安装超时，请重试。",
+			appleSaveFailed: "无法保存 Apple Speech 语言设置。",
+			appleLocaleEn: "英语（美国）",
+			appleLocaleZh: "中文（简体，中国）"
 		};
 		const modelEn = {
 			permissions: "Recording permissions",
@@ -1673,7 +2028,31 @@ window.__ModuleLoader__.load({
 			preparationSteps: "Preparation steps",
 			prepareDownload: "Download models",
 			prepareVerify: "Verify model files",
-			prepareInstall: "Install models"
+			prepareInstall: "Install models",
+			appleSpeech: "Apple Speech (on-device)",
+			appleSpeechDescription: "Uses Apple's on-device speech recognition on macOS 26 or later. Install the matching on-device language pack before first use in Chinese or English.",
+			appleLocale: "Recognition language",
+			appleLocalePlaceholder: "Choose a language",
+			appleLocaleInstalled: "Installed",
+			appleLocaleNotInstalled: "Not installed",
+			appleInstall: "Install language",
+			appleInstalling: "Installing {locale}… {percent}%",
+			appleLoading: "Checking Apple Speech…",
+			appleLoadFailed: "Could not read Apple Speech language status.",
+			appleUnsupportedOs: "Apple Speech requires macOS 26 or later.",
+			appleRuntimeUnavailable: "This build does not include usable Apple Speech components ({reason}).",
+			appleNoLocales: "The system reported no available Apple Speech languages.",
+			appleLocaleUnavailable: "This Apple Speech language is not available from the system.",
+			appleInstallNotAllowed: "This language cannot be installed.",
+			appleInstallInProgress: "Another language is already being installed.",
+			appleInstallRequestFailed: "The system rejected the language installation request.",
+			appleInstallFailed: "The language installation did not finish. Retry.",
+			appleInstallNotCompleted: "The language installation did not report completion. Retry.",
+			appleInstallAborted: "The language installation was cancelled.",
+			appleInstallTimeout: "The language installation timed out. Retry.",
+			appleSaveFailed: "Could not save the Apple Speech language setting.",
+			appleLocaleEn: "English (United States)",
+			appleLocaleZh: "Chinese (Simplified, China)"
 		};
 		//#endregion
 		//#region src/client/current-session.ts
@@ -2315,8 +2694,9 @@ window.__ModuleLoader__.load({
 			"panel.resize": "调整草稿面积",
 			"panel.reset": "恢复窗口内位置",
 			"panel.recognizer": "识别语言",
-			"panel.recognizerHint": "下一次录音使用的识别引擎。中文用 Paraformer，英语等欧洲语言用 Parakeet。",
+			"panel.recognizerHint": "下一次录音使用的识别引擎。中文用 Paraformer，英语等欧洲语言用 Parakeet；Apple Speech 使用设置中选定的本机语言（macOS 26 及以上）。",
 			"panel.recognizerParaformer": "中文",
+			"panel.recognizerApple": "Apple 本机",
 			"panel.micDevice": "选择麦克风设备",
 			"panel.systemDevice": "选择录音输出设备",
 			"panel.deviceDefault": "跟随系统默认",
@@ -2455,8 +2835,9 @@ window.__ModuleLoader__.load({
 			"panel.resize": "Resize draft area",
 			"panel.reset": "Reset position within window",
 			"panel.recognizer": "Recognizer",
-			"panel.recognizerHint": "Engine for the next recording. Paraformer covers Chinese; Parakeet covers English and 24 other European languages.",
+			"panel.recognizerHint": "Engine for the next recording. Paraformer covers Chinese; Parakeet covers English and 24 other European languages; Apple Speech uses the on-device locale chosen in settings (macOS 26 or later).",
 			"panel.recognizerParaformer": "Chinese",
+			"panel.recognizerApple": "Apple on-device",
 			"panel.micDevice": "Microphone device",
 			"panel.systemDevice": "System audio device",
 			"panel.deviceDefault": "Follow system default",
@@ -3093,76 +3474,76 @@ window.__ModuleLoader__.load({
 		//#endregion
 		//#region src/client/RecordingPanel.module.css
 		var RecordingPanel_module_default = {
-			"actionIcon": "Expx1a_actionIcon",
-			"attribution": "Expx1a_attribution",
-			"attributionError": "Expx1a_attributionError",
-			"attributionField": "Expx1a_attributionField",
-			"attributionFields": "Expx1a_attributionFields",
-			"attributionInput": "Expx1a_attributionInput",
-			"attributionLabel": "Expx1a_attributionLabel",
-			"attributionSummary": "Expx1a_attributionSummary",
-			"audioActions": "Expx1a_audioActions",
-			"body": "Expx1a_body",
-			"caret": "Expx1a_caret",
-			"caretIcon": "Expx1a_caretIcon",
-			"caretOpen": "Expx1a_caretOpen",
-			"check": "Expx1a_check",
-			"chip": "Expx1a_chip",
-			"collapse": "Expx1a_collapse",
-			"collapsedBody": "Expx1a_collapsedBody",
-			"control": "Expx1a_control",
-			"error": "Expx1a_error",
-			"errorControl": "Expx1a_errorControl",
-			"expand": "Expx1a_expand",
-			"footer": "Expx1a_footer",
-			"grip": "Expx1a_grip",
-			"header": "Expx1a_header",
-			"hint": "Expx1a_hint",
-			"icon": "Expx1a_icon",
-			"ingestControl": "Expx1a_ingestControl",
-			"mainControl": "Expx1a_mainControl",
-			"meetingDelete": "Expx1a_meetingDelete",
-			"meetingFacts": "Expx1a_meetingFacts",
-			"meetingList": "Expx1a_meetingList",
-			"meetingRow": "Expx1a_meetingRow",
-			"meetingSelect": "Expx1a_meetingSelect",
-			"meetingState": "Expx1a_meetingState",
-			"meetingTitle": "Expx1a_meetingTitle",
-			"menu": "Expx1a_menu",
-			"menuCheck": "Expx1a_menuCheck",
-			"menuEmpty": "Expx1a_menuEmpty",
-			"menuItem": "Expx1a_menuItem",
-			"move": "Expx1a_move",
-			"noSignal": "Expx1a_noSignal",
-			"off": "Expx1a_off",
-			"panel": "Expx1a_panel",
-			"phase": "Expx1a_phase",
-			"play": "Expx1a_play",
-			"preview": "Expx1a_preview",
-			"previewHeading": "Expx1a_previewHeading",
-			"previewTitle": "Expx1a_previewTitle",
-			"recognizer": "Expx1a_recognizer",
-			"recognizerLabel": "Expx1a_recognizerLabel",
-			"recognizerSelect": "Expx1a_recognizerSelect",
-			"recordingSpin": "Expx1a_recordingSpin",
-			"recordingWave": "Expx1a_recordingWave",
-			"resize": "Expx1a_resize",
-			"section": "Expx1a_section",
-			"sectionHeading": "Expx1a_sectionHeading",
-			"segment": "Expx1a_segment",
-			"segmentMeta": "Expx1a_segmentMeta",
-			"segments": "Expx1a_segments",
-			"spacer": "Expx1a_spacer",
-			"spinner": "Expx1a_spinner",
-			"split": "Expx1a_split",
-			"splitMain": "Expx1a_splitMain",
-			"status": "Expx1a_status",
-			"text": "Expx1a_text",
-			"toggle": "Expx1a_toggle",
-			"tracks": "Expx1a_tracks",
-			"utility": "Expx1a_utility",
-			"warning": "Expx1a_warning",
-			"wave": "Expx1a_wave"
+			"actionIcon": "gky7Rq_actionIcon",
+			"attribution": "gky7Rq_attribution",
+			"attributionError": "gky7Rq_attributionError",
+			"attributionField": "gky7Rq_attributionField",
+			"attributionFields": "gky7Rq_attributionFields",
+			"attributionInput": "gky7Rq_attributionInput",
+			"attributionLabel": "gky7Rq_attributionLabel",
+			"attributionSummary": "gky7Rq_attributionSummary",
+			"audioActions": "gky7Rq_audioActions",
+			"body": "gky7Rq_body",
+			"caret": "gky7Rq_caret",
+			"caretIcon": "gky7Rq_caretIcon",
+			"caretOpen": "gky7Rq_caretOpen",
+			"check": "gky7Rq_check",
+			"chip": "gky7Rq_chip",
+			"collapse": "gky7Rq_collapse",
+			"collapsedBody": "gky7Rq_collapsedBody",
+			"control": "gky7Rq_control",
+			"error": "gky7Rq_error",
+			"errorControl": "gky7Rq_errorControl",
+			"expand": "gky7Rq_expand",
+			"footer": "gky7Rq_footer",
+			"grip": "gky7Rq_grip",
+			"header": "gky7Rq_header",
+			"hint": "gky7Rq_hint",
+			"icon": "gky7Rq_icon",
+			"ingestControl": "gky7Rq_ingestControl",
+			"mainControl": "gky7Rq_mainControl",
+			"meetingDelete": "gky7Rq_meetingDelete",
+			"meetingFacts": "gky7Rq_meetingFacts",
+			"meetingList": "gky7Rq_meetingList",
+			"meetingRow": "gky7Rq_meetingRow",
+			"meetingSelect": "gky7Rq_meetingSelect",
+			"meetingState": "gky7Rq_meetingState",
+			"meetingTitle": "gky7Rq_meetingTitle",
+			"menu": "gky7Rq_menu",
+			"menuCheck": "gky7Rq_menuCheck",
+			"menuEmpty": "gky7Rq_menuEmpty",
+			"menuItem": "gky7Rq_menuItem",
+			"move": "gky7Rq_move",
+			"noSignal": "gky7Rq_noSignal",
+			"off": "gky7Rq_off",
+			"panel": "gky7Rq_panel",
+			"phase": "gky7Rq_phase",
+			"play": "gky7Rq_play",
+			"preview": "gky7Rq_preview",
+			"previewHeading": "gky7Rq_previewHeading",
+			"previewTitle": "gky7Rq_previewTitle",
+			"recognizer": "gky7Rq_recognizer",
+			"recognizerLabel": "gky7Rq_recognizerLabel",
+			"recognizerSelect": "gky7Rq_recognizerSelect",
+			"recordingSpin": "gky7Rq_recordingSpin",
+			"recordingWave": "gky7Rq_recordingWave",
+			"resize": "gky7Rq_resize",
+			"section": "gky7Rq_section",
+			"sectionHeading": "gky7Rq_sectionHeading",
+			"segment": "gky7Rq_segment",
+			"segmentMeta": "gky7Rq_segmentMeta",
+			"segments": "gky7Rq_segments",
+			"spacer": "gky7Rq_spacer",
+			"spinner": "gky7Rq_spinner",
+			"split": "gky7Rq_split",
+			"splitMain": "gky7Rq_splitMain",
+			"status": "gky7Rq_status",
+			"text": "gky7Rq_text",
+			"toggle": "gky7Rq_toggle",
+			"tracks": "gky7Rq_tracks",
+			"utility": "gky7Rq_utility",
+			"warning": "gky7Rq_warning",
+			"wave": "gky7Rq_wave"
 		};
 		//#endregion
 		//#region src/client/RecordingPanelControls.tsx
@@ -3464,8 +3845,11 @@ window.__ModuleLoader__.load({
 		}
 		//#endregion
 		//#region src/client/RecognizerSelect.tsx
+		function normalizeEngine(value) {
+			return value === "apple" ? "apple" : value === "parakeet" ? "parakeet" : "paraformer";
+		}
 		function engineOf(value) {
-			return value?.asr_engine === "parakeet" ? "parakeet" : "paraformer";
+			return normalizeEngine(value?.asr_engine);
 		}
 		/**
 		* Recognizer family switch for the next recording. The choice is the profile
@@ -3480,7 +3864,7 @@ window.__ModuleLoader__.load({
 			const selectable = settings !== void 0 && snapshot?.writable === true && snapshot.status === "ready";
 			const label = translate("panel.recognizer");
 			const change = (value) => {
-				const next = value === "parakeet" ? "parakeet" : "paraformer";
+				const next = normalizeEngine(value);
 				const fence = revision ?? snapshot?.revision;
 				if (settings === void 0 || !selectable || next === engine || fence === void 0) return;
 				settings.mutate([{
@@ -3501,13 +3885,20 @@ window.__ModuleLoader__.load({
 					disabled: !selectable,
 					"aria-label": label,
 					onChange: (event) => change(event.target.value),
-					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("option", {
-						value: "paraformer",
-						children: translate("panel.recognizerParaformer")
-					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("option", {
-						value: "parakeet",
-						children: translate("panel.recognizerParakeet")
-					})]
+					children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("option", {
+							value: "paraformer",
+							children: translate("panel.recognizerParaformer")
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("option", {
+							value: "parakeet",
+							children: translate("panel.recognizerParakeet")
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("option", {
+							value: "apple",
+							children: translate("panel.recognizerApple")
+						})
+					]
 				})]
 			});
 		}
@@ -5291,10 +5682,10 @@ window.__ModuleLoader__.load({
 		//#endregion
 		//#region src/client/panel-host.module.css
 		var panel_host_module_default = {
-			"seat": "YDK66W_seat",
-			"statusDot": "YDK66W_statusDot",
-			"toggleButton": "YDK66W_toggleButton",
-			"toggleIcon": "YDK66W_toggleIcon"
+			"seat": "bs_jCG_seat",
+			"statusDot": "bs_jCG_statusDot",
+			"toggleButton": "bs_jCG_toggleButton",
+			"toggleIcon": "bs_jCG_toggleIcon"
 		};
 		/**
 		* Decide the composition for one frame width in the fallback column seat. A
@@ -5763,7 +6154,7 @@ window.__ModuleLoader__.load({
 		exports.inject = inject;
 		return module.exports;
 	},
-	meta: () => ({ stylesheets: { "dist/style.css": { text: () => "._2-6Zyq_page{width:100%;min-width:0;max-width:640px;color:var(--dsw-alias-label-primary);font-family:var(--dsh-asr-font-family,var(--dsw-font-family));font-size:var(--dsh-asr-settings-font-size,13px);gap:12px;line-height:20px;display:grid}._2-6Zyq_card{border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill);min-width:0;padding:20px}._2-6Zyq_heading,._2-6Zyq_modelRow,._2-6Zyq_modelTitle,._2-6Zyq_runtimeRow,._2-6Zyq_progressHeading,._2-6Zyq_saveRow{align-items:center;gap:12px;display:flex}._2-6Zyq_heading,._2-6Zyq_modelRow,._2-6Zyq_runtimeRow,._2-6Zyq_progressHeading{justify-content:space-between}._2-6Zyq_heading{align-items:flex-start;padding:4px 0 8px}._2-6Zyq_heading>div,._2-6Zyq_modelCopy{min-width:0}._2-6Zyq_heading>button,._2-6Zyq_modelRow>button{flex-shrink:0}._2-6Zyq_title{margin:0 0 4px;font-size:1.16667em;font-weight:600;line-height:1.57143em}._2-6Zyq_label{font-weight:500}._2-6Zyq_description{color:var(--dsw-alias-label-secondary);margin:0;font-size:1em;line-height:1.5em}._2-6Zyq_description[data-appearance-preview]{font-size:calc(14 * var(--dsh-asr-settings-font-size,13px) / 13);color:var(--dsw-alias-label-primary);line-height:1.5}._2-6Zyq_modelBlock{padding:2px 0 18px}._2-6Zyq_modelBlock+._2-6Zyq_modelBlock{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:18px}._2-6Zyq_modelTitle{flex-wrap:wrap;gap:8px;margin-bottom:4px}._2-6Zyq_runtimeRow{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:12px}._2-6Zyq_loading,._2-6Zyq_notice,._2-6Zyq_error{color:var(--dsw-alias-label-secondary);align-items:baseline;gap:8px;margin:12px 0 0;font-size:1em;line-height:1.5em;display:flex}._2-6Zyq_loading>*,._2-6Zyq_notice>*,._2-6Zyq_error>*{flex-shrink:0;align-self:center}._2-6Zyq_error{color:var(--dsw-alias-label-error)}._2-6Zyq_instructions{gap:12px;min-width:0;padding-top:16px;display:grid}._2-6Zyq_command{gap:6px;min-width:0;display:grid}._2-6Zyq_diagnostics{overflow-wrap:anywhere;color:var(--dsw-alias-label-tertiary);margin:0;padding-left:18px;font-size:1em;line-height:1.5em}._2-6Zyq_diagnostics:empty{display:none}._2-6Zyq_diagnosticGroups{gap:14px;margin:16px 0;display:grid}._2-6Zyq_diagnosticGroup+._2-6Zyq_diagnosticGroup{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:14px}._2-6Zyq_helpHeading{width:fit-content;max-width:100%}._2-6Zyq_connectionSummary{color:var(--dsw-alias-label-secondary);margin-left:12px;font-size:1em}._2-6Zyq_downloadRouting{gap:8px;min-width:0;margin-top:16px;display:grid}._2-6Zyq_downloadRouting label{margin-top:4px}._2-6Zyq_downloadActions{flex-wrap:wrap;gap:8px;display:flex}._2-6Zyq_saveRow{flex-wrap:wrap;margin-top:12px}._2-6Zyq_downloadProgress{gap:8px;min-width:0;margin-top:12px;display:grid}._2-6Zyq_progressHeading>span{align-items:center;gap:8px;display:flex}._2-6Zyq_progressBytes{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;font-size:1em}._2-6Zyq_downloadProgress progress{width:100%;height:4px;accent-color:var(--dsw-alias-label-primary)}@media (width<=600px){._2-6Zyq_card{padding:16px}._2-6Zyq_heading,._2-6Zyq_modelRow{gap:8px}._2-6Zyq_modelTitle{gap:4px}}@media (width<=980px){._2-6Zyq_page{padding-bottom:180px}}._2-6Zyq_proxyOptions{gap:8px;margin-top:4px;display:grid}._2-6Zyq_proxyOptions a{width:fit-content}._2-6Zyq_preparationSteps{color:var(--dsw-alias-label-secondary);gap:8px;margin:4px 0 0;padding:0;font-size:1em;list-style:none;display:grid}._2-6Zyq_preparationSteps li{align-items:center;gap:8px;display:flex}.Expx1a_panel{box-sizing:border-box;pointer-events:auto;border:0;border-left:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);width:100%;height:100%;min-height:0;color:var(--dsw-alias-label-primary);font-family:var(--dsh-asr-font-family,var(--dsw-font-family));font-size:var(--dsh-asr-font-size,12px);border-radius:0;flex-direction:column;line-height:1.5;display:flex}[data-recording-panel-presentation=fullscreen] .Expx1a_panel,[data-recording-panel-presentation=fullscreen]>div{background:var(--dsw-alias-bg-base)}.Expx1a_collapsedBody{flex-direction:column;flex:1;min-height:0;display:flex}.Expx1a_collapsedBody[hidden]{display:none}.Expx1a_header{box-sizing:border-box;flex-shrink:0;align-items:center;gap:4px;height:46px;padding:5px;display:flex}.Expx1a_header>*{flex-shrink:0}.Expx1a_header>.Expx1a_spacer{flex:auto;min-width:0}.Expx1a_panel button{border-radius:8px;padding:0}.Expx1a_panel button:focus-visible{outline:2px solid var(--dsw-alias-label-primary);outline-offset:-2px}.Expx1a_control{flex-shrink:0;width:36px;min-width:24px;height:36px}.Expx1a_split{flex-shrink:0;align-items:center;display:inline-flex;position:relative}.Expx1a_splitMain{border-top-right-radius:0;border-bottom-right-radius:0;width:32px;min-width:22px}.Expx1a_caret{width:16px;min-width:12px;height:36px;color:var(--dsw-alias-label-tertiary);border-top-left-radius:0;border-bottom-left-radius:0}.Expx1a_caret:hover,.Expx1a_caretOpen{color:var(--dsw-alias-label-primary)}.Expx1a_caretIcon{display:block}.Expx1a_menu{z-index:10;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-settings-card-fill);border-radius:10px;flex-direction:column;width:max-content;min-width:180px;max-width:320px;max-height:240px;padding:4px;display:flex;position:absolute;bottom:calc(100% + 6px);left:0;overflow:auto;box-shadow:0 6px 20px -4px #0000001f}.Expx1a_menuItem{width:100%;color:var(--dsw-alias-label-primary);text-align:left;overflow-wrap:anywhere;background:0 0;border-radius:6px;align-items:center;gap:6px;padding:6px 8px;font-size:1em;line-height:1.5;display:flex}.Expx1a_menuItem:hover{background:var(--dsw-alias-interactive-bg-hover)}.Expx1a_menu[data-below=true]{top:calc(100% + 6px);bottom:auto}.Expx1a_menuEmpty{color:var(--dsw-alias-label-tertiary);padding:6px 8px;font-size:1em;line-height:1.5;display:block}.Expx1a_menuCheck{width:10px;color:var(--dsw-alias-label-primary);display:inline-block}.Expx1a_mainControl{flex-shrink:0;gap:6px;width:60px;min-width:48px;height:36px}.Expx1a_move{cursor:grab;touch-action:none;width:16px;min-width:12px;height:36px;color:var(--dsw-alias-label-tertiary);display:none}.Expx1a_move:active{cursor:grabbing}.Expx1a_toggle{width:28px;min-width:24px;height:36px;color:var(--dsw-alias-label-secondary)}.Expx1a_spacer{flex:1;min-width:0}.Expx1a_icon{background:currentColor;flex-shrink:0;width:20px;height:20px;display:block;mask-position:50%;mask-size:contain;mask-repeat:no-repeat}.Expx1a_play,.Expx1a_actionIcon{width:24px;height:24px}.Expx1a_grip{width:5.4px;height:8.4px}.Expx1a_expand,.Expx1a_collapse,.Expx1a_resize .Expx1a_icon{width:18px;height:18px}.Expx1a_check{width:16px;height:16px;color:var(--dsw-alias-state-success-primary)}.Expx1a_off{color:var(--dsw-alias-label-tertiary)}.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_error,.Expx1a_errorControl{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}.Expx1a_errorControl{width:28px;min-width:28px}.Expx1a_error.Expx1a_noSignal,.Expx1a_errorControl.Expx1a_noSignal{color:var(--dsw-alias-state-warn-label)}.Expx1a_body{border-top:1px solid var(--dsw-alias-border-l2);flex-direction:column;flex:1;min-height:0;display:flex;overflow:auto}.Expx1a_status{flex-shrink:0;justify-content:space-between;align-items:center;gap:8px;padding:16px;display:flex}.Expx1a_phase{align-items:center;gap:8px;font-weight:500;display:inline-flex}.Expx1a_tracks{flex-wrap:wrap;flex-shrink:0;gap:8px;padding:0 16px;display:flex}.Expx1a_chip{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);border-radius:8px;align-items:center;padding:4px 8px;font-size:.916667em;line-height:1.54545em;display:inline-flex}.Expx1a_chip.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_body>.Expx1a_error{margin:8px 16px 0}.Expx1a_recognizer{align-items:center;gap:4px;min-width:0;display:inline-flex}.Expx1a_recognizerLabel{color:var(--dsw-alias-label-secondary);white-space:nowrap;font-size:.916667em;line-height:1.54545em}.Expx1a_recognizerSelect{border:1px solid var(--dsw-alias-interactive-border);height:22px;color:var(--dsw-alias-label-secondary);background:0 0;border-radius:6px;padding:0 4px;font-family:inherit;font-size:.916667em}.Expx1a_recognizerSelect:disabled{opacity:.5}.Expx1a_hint,.Expx1a_segmentMeta{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;font-size:.916667em;line-height:1.54545em}.Expx1a_hint.Expx1a_warning{color:var(--dsw-alias-state-warn-label)}.Expx1a_preview{flex-direction:column;flex:1;min-height:80px;padding:16px;display:flex}.Expx1a_previewHeading{justify-content:space-between;align-items:center;gap:8px;margin-bottom:16px;display:flex}.Expx1a_previewTitle{font-weight:500}.Expx1a_segments{overscroll-behavior:contain;flex:1;min-height:0;overflow:auto}.Expx1a_segment{color:var(--dsw-alias-label-secondary);gap:4px;margin-bottom:12px;display:grid}.Expx1a_segment:last-child{color:var(--dsw-alias-label-primary);margin-bottom:0}.Expx1a_text{overflow-wrap:anywhere;white-space:pre-wrap;user-select:text;font-size:1.16667em;line-height:1.64286em}.Expx1a_footer{border-top:1px solid var(--dsw-alias-border-l2);flex-shrink:0;align-items:center;gap:4px;padding:10px 8px 10px 12px;display:flex}.Expx1a_footer>.Expx1a_hint{overflow-wrap:anywhere;flex:1;min-width:0}.Expx1a_utility{width:24px;min-width:24px;height:24px;color:var(--dsw-alias-label-tertiary)}.Expx1a_resize{cursor:nwse-resize;touch-action:none;width:24px;min-width:24px;height:24px;color:var(--dsw-alias-label-tertiary)}.Expx1a_wave{flex-shrink:0}.Expx1a_wave path{transform-box:fill-box;transform-origin:50%}.Expx1a_wave[data-recording-wave=moving] path{animation:.9s ease-in-out infinite Expx1a_recordingWave}.Expx1a_wave path:nth-child(2){animation-delay:-.45s}.Expx1a_wave path:nth-child(3){animation-delay:-.225s}.Expx1a_wave path:nth-child(4){animation-delay:-.675s}.Expx1a_wave[data-recording-wave=still]{color:var(--dsw-alias-label-tertiary)}.Expx1a_spinner{box-sizing:border-box;border:2px solid var(--dsw-alias-border-l3);border-top-color:var(--dsw-alias-label-primary);border-radius:50%;width:18px;height:18px;animation:1s linear infinite Expx1a_recordingSpin}@keyframes Expx1a_recordingWave{0%,to{transform:scaleY(.35)}50%{transform:scaleY(1)}}@keyframes Expx1a_recordingSpin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.Expx1a_wave[data-recording-wave=moving] path,.Expx1a_spinner{animation:none}}.Expx1a_error{white-space:pre-line}.Expx1a_attribution{border-top:1px solid var(--dsw-alias-border-l2);flex-shrink:0;padding:12px 16px}.Expx1a_attribution p{margin:8px 0 0}.Expx1a_attributionSummary{color:var(--dsw-alias-label-primary);font-weight:500}.Expx1a_attributionSummary:focus-visible,.Expx1a_attributionInput:focus-visible{outline:2px solid var(--dsw-alias-interactive-border);outline-offset:1px;border-radius:4px}.Expx1a_attributionFields{flex-direction:column;gap:8px;margin-top:8px;display:flex}.Expx1a_attributionField{grid-template-columns:minmax(64px,.4fr) 1fr;align-items:center;gap:8px;display:grid}.Expx1a_attributionLabel{color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}.Expx1a_attributionInput{border:1px solid var(--dsw-alias-interactive-border);min-width:0;height:24px;color:var(--dsw-alias-label-primary);font:inherit;background:0 0;border-radius:6px;padding:0 6px}.Expx1a_attributionError{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;margin:6px 16px 0;font-size:.916667em;line-height:1.54545em}.Expx1a_section{flex-direction:column;flex-shrink:0;gap:6px;padding:8px 16px 0;display:flex}.Expx1a_sectionHeading{color:var(--dsw-alias-label-secondary);text-transform:uppercase;letter-spacing:.04em;align-items:center;gap:8px;font-size:.916667em;font-weight:600;line-height:1.54545em;display:flex}.Expx1a_sectionHeading>span:first-child{flex:1;min-width:0}.Expx1a_sectionHeading>.Expx1a_chip{text-transform:none;letter-spacing:0;font-weight:400}.Expx1a_meetingList{flex-direction:column;gap:2px;max-height:232px;display:flex;overflow-y:auto}.Expx1a_meetingRow{border-radius:8px;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 4px;display:grid}.Expx1a_meetingSelect{color:inherit;font:inherit;text-align:left;cursor:pointer;background:0 0;border:0;border-radius:8px;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 8px;padding:6px 8px;display:grid}.Expx1a_meetingSelect:focus-visible{outline:2px solid var(--dsw-alias-interactive-border);outline-offset:-2px}.Expx1a_meetingDelete{opacity:.55;flex-shrink:0;margin-right:4px}.Expx1a_meetingRow:hover .Expx1a_meetingDelete,.Expx1a_meetingDelete:focus-visible{opacity:1}.Expx1a_meetingRow:hover{background:var(--dsw-alias-interactive-bg-hover)}.Expx1a_meetingRow[data-selected=true]{background:var(--dsw-alias-interactive-bg-selected)}.Expx1a_meetingRow:focus-visible{outline:2px solid var(--dsw-alias-border-outline);outline-offset:-2px}.Expx1a_meetingTitle{text-overflow:ellipsis;white-space:nowrap;grid-column:1;min-width:0;font-size:1em;line-height:1.5;overflow:hidden}.Expx1a_meetingFacts{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;grid-column:1;gap:8px;font-size:.916667em;line-height:1.54545em;display:flex}.Expx1a_meetingState{color:var(--dsw-alias-label-secondary);white-space:nowrap;grid-area:1/2/span 2;align-self:center;align-items:center;gap:4px;font-size:.916667em;line-height:1.54545em;display:inline-flex}.Expx1a_meetingState[data-tone=ongoing]{color:var(--dsw-alias-state-info-label,var(--dsw-alias-label-secondary))}.Expx1a_meetingState[data-tone=error]{color:var(--dsw-alias-state-error-primary)}.Expx1a_meetingState[data-tone=done]{color:var(--dsw-alias-state-success-label,var(--dsw-alias-label-secondary))}.Expx1a_audioActions{align-items:center;gap:4px;display:flex}.Expx1a_ingestControl{width:28px;min-width:28px}.YDK66W_toggleIcon{flex-shrink:0;width:18px;height:18px;display:block}.YDK66W_toggleButton[data-recording-toggle=open]{background:var(--dsw-alias-interactive-bg-hover)}.YDK66W_seat{flex-direction:column;height:100%;min-height:0;display:flex;overflow:hidden}.YDK66W_seat[hidden]{display:none}.YDK66W_seat>*{flex:auto;min-height:0}.YDK66W_statusDot{background:var(--dsw-alias-label-tertiary);border-radius:50%;flex-shrink:0;width:8px;height:8px;display:inline-block}.YDK66W_statusDot[data-status=recording]{background:var(--dsw-static-green-7,#2fa84f)}.YDK66W_statusDot[data-status=paused],.YDK66W_statusDot[data-status=processing]{background:var(--dsw-static-yellow-7,#d5a021)}\n" } } })
+	meta: () => ({ stylesheets: { "dist/style.css": { text: () => ".ntoeCq_page{width:100%;min-width:0;max-width:640px;color:var(--dsw-alias-label-primary);font-family:var(--dsh-asr-font-family,var(--dsw-font-family));font-size:var(--dsh-asr-settings-font-size,13px);gap:12px;line-height:20px;display:grid}.ntoeCq_card{border:.5px solid var(--dsw-alias-settings-card-stroke);border-radius:var(--dsw-radius-xl);background:var(--dsw-alias-settings-card-fill);min-width:0;padding:20px}.ntoeCq_heading,.ntoeCq_modelRow,.ntoeCq_modelTitle,.ntoeCq_runtimeRow,.ntoeCq_progressHeading,.ntoeCq_saveRow{align-items:center;gap:12px;display:flex}.ntoeCq_heading,.ntoeCq_modelRow,.ntoeCq_runtimeRow,.ntoeCq_progressHeading{justify-content:space-between}.ntoeCq_heading{align-items:flex-start;padding:4px 0 8px}.ntoeCq_heading>div,.ntoeCq_modelCopy{min-width:0}.ntoeCq_heading>button,.ntoeCq_modelRow>button{flex-shrink:0}.ntoeCq_title{margin:0 0 4px;font-size:1.16667em;font-weight:600;line-height:1.57143em}.ntoeCq_label{font-weight:500}.ntoeCq_description{color:var(--dsw-alias-label-secondary);margin:0;font-size:1em;line-height:1.5em}.ntoeCq_description[data-appearance-preview]{font-size:calc(14 * var(--dsh-asr-settings-font-size,13px) / 13);color:var(--dsw-alias-label-primary);line-height:1.5}.ntoeCq_modelBlock{padding:2px 0 18px}.ntoeCq_modelBlock+.ntoeCq_modelBlock{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:18px}.ntoeCq_modelTitle{flex-wrap:wrap;gap:8px;margin-bottom:4px}.ntoeCq_runtimeRow{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:12px}.ntoeCq_loading,.ntoeCq_notice,.ntoeCq_error{color:var(--dsw-alias-label-secondary);align-items:baseline;gap:8px;margin:12px 0 0;font-size:1em;line-height:1.5em;display:flex}.ntoeCq_loading>*,.ntoeCq_notice>*,.ntoeCq_error>*{flex-shrink:0;align-self:center}.ntoeCq_error{color:var(--dsw-alias-label-error)}.ntoeCq_instructions{gap:12px;min-width:0;padding-top:16px;display:grid}.ntoeCq_command{gap:6px;min-width:0;display:grid}.ntoeCq_diagnostics{overflow-wrap:anywhere;color:var(--dsw-alias-label-tertiary);margin:0;padding-left:18px;font-size:1em;line-height:1.5em}.ntoeCq_diagnostics:empty{display:none}.ntoeCq_diagnosticGroups{gap:14px;margin:16px 0;display:grid}.ntoeCq_diagnosticGroup+.ntoeCq_diagnosticGroup{border-top:.5px solid var(--dsw-alias-border-l1);padding-top:14px}.ntoeCq_helpHeading{width:fit-content;max-width:100%}.ntoeCq_connectionSummary{color:var(--dsw-alias-label-secondary);margin-left:12px;font-size:1em}.ntoeCq_downloadRouting{gap:8px;min-width:0;margin-top:16px;display:grid}.ntoeCq_downloadRouting label{margin-top:4px}.ntoeCq_downloadActions{flex-wrap:wrap;gap:8px;display:flex}.ntoeCq_saveRow{flex-wrap:wrap;margin-top:12px}.ntoeCq_downloadProgress{gap:8px;min-width:0;margin-top:12px;display:grid}.ntoeCq_progressHeading>span{align-items:center;gap:8px;display:flex}.ntoeCq_progressBytes{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;font-size:1em}.ntoeCq_downloadProgress progress{width:100%;height:4px;accent-color:var(--dsw-alias-label-primary)}@media (width<=600px){.ntoeCq_card{padding:16px}.ntoeCq_heading,.ntoeCq_modelRow{gap:8px}.ntoeCq_modelTitle{gap:4px}}@media (width<=980px){.ntoeCq_page{padding-bottom:180px}}.ntoeCq_proxyOptions{gap:8px;margin-top:4px;display:grid}.ntoeCq_proxyOptions a{width:fit-content}.ntoeCq_preparationSteps{color:var(--dsw-alias-label-secondary);gap:8px;margin:4px 0 0;padding:0;font-size:1em;list-style:none;display:grid}.ntoeCq_preparationSteps li{align-items:center;gap:8px;display:flex}.gky7Rq_panel{box-sizing:border-box;pointer-events:auto;border:0;border-left:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);width:100%;height:100%;min-height:0;color:var(--dsw-alias-label-primary);font-family:var(--dsh-asr-font-family,var(--dsw-font-family));font-size:var(--dsh-asr-font-size,12px);border-radius:0;flex-direction:column;line-height:1.5;display:flex}[data-recording-panel-presentation=fullscreen] .gky7Rq_panel,[data-recording-panel-presentation=fullscreen]>div{background:var(--dsw-alias-bg-base)}.gky7Rq_collapsedBody{flex-direction:column;flex:1;min-height:0;display:flex}.gky7Rq_collapsedBody[hidden]{display:none}.gky7Rq_header{box-sizing:border-box;flex-shrink:0;align-items:center;gap:4px;height:46px;padding:5px;display:flex}.gky7Rq_header>*{flex-shrink:0}.gky7Rq_header>.gky7Rq_spacer{flex:auto;min-width:0}.gky7Rq_panel button{border-radius:8px;padding:0}.gky7Rq_panel button:focus-visible{outline:2px solid var(--dsw-alias-label-primary);outline-offset:-2px}.gky7Rq_control{flex-shrink:0;width:36px;min-width:24px;height:36px}.gky7Rq_split{flex-shrink:0;align-items:center;display:inline-flex;position:relative}.gky7Rq_splitMain{border-top-right-radius:0;border-bottom-right-radius:0;width:32px;min-width:22px}.gky7Rq_caret{width:16px;min-width:12px;height:36px;color:var(--dsw-alias-label-tertiary);border-top-left-radius:0;border-bottom-left-radius:0}.gky7Rq_caret:hover,.gky7Rq_caretOpen{color:var(--dsw-alias-label-primary)}.gky7Rq_caretIcon{display:block}.gky7Rq_menu{z-index:10;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-settings-card-fill);border-radius:10px;flex-direction:column;width:max-content;min-width:180px;max-width:320px;max-height:240px;padding:4px;display:flex;position:absolute;bottom:calc(100% + 6px);left:0;overflow:auto;box-shadow:0 6px 20px -4px #0000001f}.gky7Rq_menuItem{width:100%;color:var(--dsw-alias-label-primary);text-align:left;overflow-wrap:anywhere;background:0 0;border-radius:6px;align-items:center;gap:6px;padding:6px 8px;font-size:1em;line-height:1.5;display:flex}.gky7Rq_menuItem:hover{background:var(--dsw-alias-interactive-bg-hover)}.gky7Rq_menu[data-below=true]{top:calc(100% + 6px);bottom:auto}.gky7Rq_menuEmpty{color:var(--dsw-alias-label-tertiary);padding:6px 8px;font-size:1em;line-height:1.5;display:block}.gky7Rq_menuCheck{width:10px;color:var(--dsw-alias-label-primary);display:inline-block}.gky7Rq_mainControl{flex-shrink:0;gap:6px;width:60px;min-width:48px;height:36px}.gky7Rq_move{cursor:grab;touch-action:none;width:16px;min-width:12px;height:36px;color:var(--dsw-alias-label-tertiary);display:none}.gky7Rq_move:active{cursor:grabbing}.gky7Rq_toggle{width:28px;min-width:24px;height:36px;color:var(--dsw-alias-label-secondary)}.gky7Rq_spacer{flex:1;min-width:0}.gky7Rq_icon{background:currentColor;flex-shrink:0;width:20px;height:20px;display:block;mask-position:50%;mask-size:contain;mask-repeat:no-repeat}.gky7Rq_play,.gky7Rq_actionIcon{width:24px;height:24px}.gky7Rq_grip{width:5.4px;height:8.4px}.gky7Rq_expand,.gky7Rq_collapse,.gky7Rq_resize .gky7Rq_icon{width:18px;height:18px}.gky7Rq_check{width:16px;height:16px;color:var(--dsw-alias-state-success-primary)}.gky7Rq_off{color:var(--dsw-alias-label-tertiary)}.gky7Rq_warning{color:var(--dsw-alias-state-warn-label)}.gky7Rq_error,.gky7Rq_errorControl{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}.gky7Rq_errorControl{width:28px;min-width:28px}.gky7Rq_error.gky7Rq_noSignal,.gky7Rq_errorControl.gky7Rq_noSignal{color:var(--dsw-alias-state-warn-label)}.gky7Rq_body{border-top:1px solid var(--dsw-alias-border-l2);flex-direction:column;flex:1;min-height:0;display:flex;overflow:auto}.gky7Rq_status{flex-shrink:0;justify-content:space-between;align-items:center;gap:8px;padding:16px;display:flex}.gky7Rq_phase{align-items:center;gap:8px;font-weight:500;display:inline-flex}.gky7Rq_tracks{flex-wrap:wrap;flex-shrink:0;gap:8px;padding:0 16px;display:flex}.gky7Rq_chip{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);border-radius:8px;align-items:center;padding:4px 8px;font-size:.916667em;line-height:1.54545em;display:inline-flex}.gky7Rq_chip.gky7Rq_warning{color:var(--dsw-alias-state-warn-label)}.gky7Rq_body>.gky7Rq_error{margin:8px 16px 0}.gky7Rq_recognizer{align-items:center;gap:4px;min-width:0;display:inline-flex}.gky7Rq_recognizerLabel{color:var(--dsw-alias-label-secondary);white-space:nowrap;font-size:.916667em;line-height:1.54545em}.gky7Rq_recognizerSelect{border:1px solid var(--dsw-alias-interactive-border);height:22px;color:var(--dsw-alias-label-secondary);background:0 0;border-radius:6px;padding:0 4px;font-family:inherit;font-size:.916667em}.gky7Rq_recognizerSelect:disabled{opacity:.5}.gky7Rq_hint,.gky7Rq_segmentMeta{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;font-size:.916667em;line-height:1.54545em}.gky7Rq_hint.gky7Rq_warning{color:var(--dsw-alias-state-warn-label)}.gky7Rq_preview{flex-direction:column;flex:1;min-height:80px;padding:16px;display:flex}.gky7Rq_previewHeading{justify-content:space-between;align-items:center;gap:8px;margin-bottom:16px;display:flex}.gky7Rq_previewTitle{font-weight:500}.gky7Rq_segments{overscroll-behavior:contain;flex:1;min-height:0;overflow:auto}.gky7Rq_segment{color:var(--dsw-alias-label-secondary);gap:4px;margin-bottom:12px;display:grid}.gky7Rq_segment:last-child{color:var(--dsw-alias-label-primary);margin-bottom:0}.gky7Rq_text{overflow-wrap:anywhere;white-space:pre-wrap;user-select:text;font-size:1.16667em;line-height:1.64286em}.gky7Rq_footer{border-top:1px solid var(--dsw-alias-border-l2);flex-shrink:0;align-items:center;gap:4px;padding:10px 8px 10px 12px;display:flex}.gky7Rq_footer>.gky7Rq_hint{overflow-wrap:anywhere;flex:1;min-width:0}.gky7Rq_utility{width:24px;min-width:24px;height:24px;color:var(--dsw-alias-label-tertiary)}.gky7Rq_resize{cursor:nwse-resize;touch-action:none;width:24px;min-width:24px;height:24px;color:var(--dsw-alias-label-tertiary)}.gky7Rq_wave{flex-shrink:0}.gky7Rq_wave path{transform-box:fill-box;transform-origin:50%}.gky7Rq_wave[data-recording-wave=moving] path{animation:.9s ease-in-out infinite gky7Rq_recordingWave}.gky7Rq_wave path:nth-child(2){animation-delay:-.45s}.gky7Rq_wave path:nth-child(3){animation-delay:-.225s}.gky7Rq_wave path:nth-child(4){animation-delay:-.675s}.gky7Rq_wave[data-recording-wave=still]{color:var(--dsw-alias-label-tertiary)}.gky7Rq_spinner{box-sizing:border-box;border:2px solid var(--dsw-alias-border-l3);border-top-color:var(--dsw-alias-label-primary);border-radius:50%;width:18px;height:18px;animation:1s linear infinite gky7Rq_recordingSpin}@keyframes gky7Rq_recordingWave{0%,to{transform:scaleY(.35)}50%{transform:scaleY(1)}}@keyframes gky7Rq_recordingSpin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.gky7Rq_wave[data-recording-wave=moving] path,.gky7Rq_spinner{animation:none}}.gky7Rq_error{white-space:pre-line}.gky7Rq_attribution{border-top:1px solid var(--dsw-alias-border-l2);flex-shrink:0;padding:12px 16px}.gky7Rq_attribution p{margin:8px 0 0}.gky7Rq_attributionSummary{color:var(--dsw-alias-label-primary);font-weight:500}.gky7Rq_attributionSummary:focus-visible,.gky7Rq_attributionInput:focus-visible{outline:2px solid var(--dsw-alias-interactive-border);outline-offset:1px;border-radius:4px}.gky7Rq_attributionFields{flex-direction:column;gap:8px;margin-top:8px;display:flex}.gky7Rq_attributionField{grid-template-columns:minmax(64px,.4fr) 1fr;align-items:center;gap:8px;display:grid}.gky7Rq_attributionLabel{color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}.gky7Rq_attributionInput{border:1px solid var(--dsw-alias-interactive-border);min-width:0;height:24px;color:var(--dsw-alias-label-primary);font:inherit;background:0 0;border-radius:6px;padding:0 6px}.gky7Rq_attributionError{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;margin:6px 16px 0;font-size:.916667em;line-height:1.54545em}.gky7Rq_section{flex-direction:column;flex-shrink:0;gap:6px;padding:8px 16px 0;display:flex}.gky7Rq_sectionHeading{color:var(--dsw-alias-label-secondary);text-transform:uppercase;letter-spacing:.04em;align-items:center;gap:8px;font-size:.916667em;font-weight:600;line-height:1.54545em;display:flex}.gky7Rq_sectionHeading>span:first-child{flex:1;min-width:0}.gky7Rq_sectionHeading>.gky7Rq_chip{text-transform:none;letter-spacing:0;font-weight:400}.gky7Rq_meetingList{flex-direction:column;gap:2px;max-height:232px;display:flex;overflow-y:auto}.gky7Rq_meetingRow{border-radius:8px;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 4px;display:grid}.gky7Rq_meetingSelect{color:inherit;font:inherit;text-align:left;cursor:pointer;background:0 0;border:0;border-radius:8px;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 8px;padding:6px 8px;display:grid}.gky7Rq_meetingSelect:focus-visible{outline:2px solid var(--dsw-alias-interactive-border);outline-offset:-2px}.gky7Rq_meetingDelete{opacity:.55;flex-shrink:0;margin-right:4px}.gky7Rq_meetingRow:hover .gky7Rq_meetingDelete,.gky7Rq_meetingDelete:focus-visible{opacity:1}.gky7Rq_meetingRow:hover{background:var(--dsw-alias-interactive-bg-hover)}.gky7Rq_meetingRow[data-selected=true]{background:var(--dsw-alias-interactive-bg-selected)}.gky7Rq_meetingRow:focus-visible{outline:2px solid var(--dsw-alias-border-outline);outline-offset:-2px}.gky7Rq_meetingTitle{text-overflow:ellipsis;white-space:nowrap;grid-column:1;min-width:0;font-size:1em;line-height:1.5;overflow:hidden}.gky7Rq_meetingFacts{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;grid-column:1;gap:8px;font-size:.916667em;line-height:1.54545em;display:flex}.gky7Rq_meetingState{color:var(--dsw-alias-label-secondary);white-space:nowrap;grid-area:1/2/span 2;align-self:center;align-items:center;gap:4px;font-size:.916667em;line-height:1.54545em;display:inline-flex}.gky7Rq_meetingState[data-tone=ongoing]{color:var(--dsw-alias-state-info-label,var(--dsw-alias-label-secondary))}.gky7Rq_meetingState[data-tone=error]{color:var(--dsw-alias-state-error-primary)}.gky7Rq_meetingState[data-tone=done]{color:var(--dsw-alias-state-success-label,var(--dsw-alias-label-secondary))}.gky7Rq_audioActions{align-items:center;gap:4px;display:flex}.gky7Rq_ingestControl{width:28px;min-width:28px}.bs_jCG_toggleIcon{flex-shrink:0;width:18px;height:18px;display:block}.bs_jCG_toggleButton[data-recording-toggle=open]{background:var(--dsw-alias-interactive-bg-hover)}.bs_jCG_seat{flex-direction:column;height:100%;min-height:0;display:flex;overflow:hidden}.bs_jCG_seat[hidden]{display:none}.bs_jCG_seat>*{flex:auto;min-height:0}.bs_jCG_statusDot{background:var(--dsw-alias-label-tertiary);border-radius:50%;flex-shrink:0;width:8px;height:8px;display:inline-block}.bs_jCG_statusDot[data-status=recording]{background:var(--dsw-static-green-7,#2fa84f)}.bs_jCG_statusDot[data-status=paused],.bs_jCG_statusDot[data-status=processing]{background:var(--dsw-static-yellow-7,#d5a021)}\n" } } })
 });
 
 //# sourceMappingURL=client.js.map

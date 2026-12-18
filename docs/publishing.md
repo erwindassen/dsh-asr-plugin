@@ -11,7 +11,11 @@ The development manifest retains `private: true` to prevent accidental publicati
    provenance and modification notices.
 3. Install dependencies in an isolated checkout with
    `pnpm install --frozen-lockfile`. Run `pnpm run build`, `pnpm run check`,
-   `pnpm run build:closed-pilot` and `git diff --check`.
+   `pnpm run build:closed-pilot` and `git diff --check`. A complete package
+   includes `apple-speech.node`, `dsh-asr-apple-locale` and
+   `dist/assets/apple-speech.json`, so `build:closed-pilot` requires the
+   qualified Apple Speech toolchain described in
+   [development](development.md); the `xcode-27` GitHub runner provides it.
 4. Confirm `keywords`, `repository`, `homepage` and `bugs` identify this public
    project. Prepare a stable release with the command below. It makes a temporary
    package copy, removes only that copy's `private` guard, sets its version and
@@ -37,6 +41,32 @@ create a GitHub Release, or alter any DSH profile. Preview packages still use a
 separate reviewed copy with a prerelease version.
 
 Use the toolchain requirements in [development](development.md).
+
+## Apple Speech qualification and fork releases
+
+The `apple-speech-qualification` workflow runs on the `xcode-27` runner. It
+builds the Apple Speech artifacts twice, requires byte-identical results,
+hashes and smoke-tests them, and compares them with any pin already recorded in
+`src/assets/apple-speech.json`. The workflow never publishes; its step summary
+and uploaded evidence carry the candidate descriptor (`pnpm run
+qualify:apple-speech` produces the same JSON locally on a qualified machine).
+
+Hosted `xcode-27` runners currently report an empty Apple Speech locale
+inventory from `SpeechTranscriber.supportedLocales`. That specific CLI error
+(`LOCALE_INVENTORY_FAILED`) is recorded in the smoke result as
+`locale.available: false` with its reason; the addon loading and `describe()`
+checks, artifact hashes and the two-build comparison still have to pass.
+Locale inventory and recognition are covered by runtime evidence on a physical
+Apple Silicon Mac instead of the hosted runner.
+
+`.github/workflows/fork-release.yml` publishes a release from the `xcode-27`
+runner. It builds the plugin, then calls
+`scripts/release/prepare-apple-release.mjs`: the FBank, hcluster and recording
+Helper from the previous `release/desktop` tree are carried unchanged and
+verified against their pins, the Apple Speech artifacts are built and verified
+against `src/assets/apple-speech.json`, and the complete tree is assembled and
+checked. Rebuilding the helper would change its CDHash and ask the user for
+screen recording and microphone permission again.
 A source/signature check does not establish capture permission or real audio
 output. Tests using a fixture do not establish recognition accuracy for other
 input conditions. Record the tested host, OS, hardware, model identities and

@@ -1,0 +1,1 @@
+{"version":3,"file":"qualified-locales.js","sourceRoot":"","sources":["../../src/apple-speech/qualified-locales.ts"],"names":[],"mappings":"AAAA;;;;GAIG;AACH,MAAM,CAAC,MAAM,8BAA8B,GAAG,MAAM,CAAC,MAAM,CAAC,CAAC,OAAO,EAAE,OAAO,CAAU,CAAC,CAAC;AAIzF,MAAM,UAAU,4BAA4B,CAAC,KAAc;IACzD,OAAO,OAAO,KAAK,KAAK,QAAQ,IAAK,8BAAoD,CAAC,QAAQ,CAAC,KAAK,CAAC,CAAC;AAC5G,CAAC"}

@@ -1,28 +1,47 @@
+import { bundledRecognitionPack, needsPunctuationPack, usesManifestAssets, } from "../assets/engine-capabilities.js";
 import { createFunAsrRuntimeFactory } from "./funasr/factory.js";
 import { loadParakeetRecognizer } from "./parakeet/recognizer.js";
+import { loadAppleRecognizer } from "./apple/recognizer.js";
 import { WorkerRuntimeError } from "../worker/worker-errors.js";
 /**
  * Recognizer weights are family-specific; the shared acoustic assets (VAD,
  * speaker embedding) are language agnostic and belong to no engine.
  */
 export function recognitionAssetIds(engine) {
-    return engine === "parakeet"
-        ? ["parakeet-encoder", "parakeet-decoder", "parakeet-joiner", "parakeet-tokens"]
-        : ["asr-cmvn", "asr-config", "asr-model", "asr-tokens"];
+    switch (bundledRecognitionPack(engine)) {
+        case "parakeet":
+            return ["parakeet-encoder", "parakeet-decoder", "parakeet-joiner", "parakeet-tokens"];
+        case "base":
+            return ["asr-cmvn", "asr-config", "asr-model", "asr-tokens"];
+        case null:
+            // Apple Speech models are OS-managed and appear in no asset manifest.
+            return [];
+    }
 }
 /**
- * Parakeet is self-punctuating, so it never loads the punctuation pack.
+ * Self-punctuating engines never load the punctuation pack.
  */
 export function punctuationAssetIds(mode, engine) {
-    return mode === "enhanced" && engine !== "parakeet"
-        ? ["punc-config", "punc-model", "punc-tokens"] : [];
+    return needsPunctuationPack(mode, engine) ? ["punc-config", "punc-model", "punc-tokens"] : [];
 }
 /**
  * Loads the recognizer of the selected family once per Worker. The returned
  * punctuator loader is undefined for self-punctuating engines.
  */
 export async function loadRecognitionEngine(engine, paths) {
-    if (engine === "parakeet") {
+    if (!usesManifestAssets(engine)) {
+        // Apple Speech: OS-managed models, pinned native addon, no manifest pack.
+        return {
+            engine,
+            recognizer: await loadAppleRecognizer({
+                addonPath: paths.appleAddonPath ?? "",
+                locale: paths.appleSpeechLocale ?? "",
+            }),
+            loadPunctuator: undefined,
+            loadRecognizerSession: undefined,
+        };
+    }
+    if (bundledRecognitionPack(engine) === "parakeet") {
         const load = () => loadParakeetRecognizer({
             paths: {
                 decoderPath: paths.parakeetDecoderPath,

@@ -5,6 +5,7 @@ export declare const name = "dsh-asr";
 export declare const inject: string[];
 export interface Config {
     readonly asr_engine?: AsrEngine;
+    readonly apple_speech_locale?: string;
     readonly data_dir?: string;
     readonly punctuation_enabled?: boolean;
     readonly hf_download_route?: "default" | "direct" | "proxy";
@@ -18,7 +19,8 @@ export interface Config {
     readonly ui_font_scale?: number;
 }
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{
-    asr_engine: z<"parakeet" | "paraformer", "parakeet" | "paraformer", "volatile-defined">;
+    asr_engine: z<"parakeet" | "paraformer" | "apple", "parakeet" | "paraformer" | "apple", "volatile-defined">;
+    apple_speech_locale: z<string, string, "volatile-defined">;
     punctuation_enabled: z<boolean, boolean, "volatile">;
     hf_download_route: z<"default" | "direct" | "proxy", "default" | "direct" | "proxy", "volatile-defined">;
     hf_proxy_url: z<string, string, "volatile-defined">;
@@ -31,7 +33,8 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     ui_font_scale: z<number, number, "volatile-defined">;
     system_device_uid: z<string, string, "volatile-defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
-    asr_engine: z<"parakeet" | "paraformer", "parakeet" | "paraformer", "volatile-defined">;
+    asr_engine: z<"parakeet" | "paraformer" | "apple", "parakeet" | "paraformer" | "apple", "volatile-defined">;
+    apple_speech_locale: z<string, string, "volatile-defined">;
     punctuation_enabled: z<boolean, boolean, "volatile">;
     hf_download_route: z<"default" | "direct" | "proxy", "default" | "direct" | "proxy", "volatile-defined">;
     hf_proxy_url: z<string, string, "volatile-defined">;

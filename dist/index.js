@@ -10,6 +10,8 @@ import { MeetingApplication, } from "./application/meeting-application.js";
 import { createStoredMeetingPanel } from "./application/stored-meeting-panel.js";
 import { createStoredMeetingSync } from "./application/stored-meeting-sync.js";
 import { resolveConfiguredRuntimeAssets, resolveRuntimeAssets } from "./assets/runtime-assets.js";
+import { resolveAppleRuntimeAssets } from "./assets/runtime-mode.js";
+import { RuntimeAssetsError } from "./assets/runtime-assets-error.js";
 import { fingerprintAssetManifest } from "./assets/verify-assets.js";
 import { createDshRecordingHelperSignatureInspector } from "./assets/recording-helper-signature.js";
 import { effectiveConfig, readVolatile, refreshSettingsOnActivation, registerConfigUpdates } from "./host/cordis-config.js";
@@ -29,6 +31,9 @@ import { openMeetingRepository, } from "./storage/meeting-repository.js";
 import { registerMeetingTools } from "./tools/meeting-tools.js";
 import { createDshWorkerSpawner } from "./worker/dsh-spawner.js";
 import { createPackagedWorkerLaunch } from "./worker/launch.js";
+import { isQualifiedAppleSpeechLocale } from "./apple-speech/qualified-locales.js";
+import { createAppleSpeechRuntimeProbe } from "./apple-speech/runtime-descriptor.js";
+import { AppleSpeechLocaleService } from "./apple-speech/locale-service.js";
 import { WORKER_READY_TIMEOUT_MS, WORKER_TERMINATION_GRACE_MS, WORKER_RUN_STALL_TIMEOUT_MS, WORKER_TERMINATION_TIMEOUT_MS, } from "./worker/timeouts.js";
 import { WorkerClient } from "./worker/worker-client.js";
 export const name = "dsh-asr";
@@ -54,8 +59,10 @@ const FontFamily = z.string().default("").max(120)
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const MANIFEST_PATH = fileURLToPath(new URL("./assets/manifest.json", import.meta.url));
 export const Config = z.object({
-    asr_engine: z.union(["paraformer", "parakeet"]).default("paraformer").volatile()
-        .description("Recognizer family; Paraformer covers Chinese, Parakeet covers 25 European languages"),
+    asr_engine: z.union(["paraformer", "parakeet", "apple"]).default("paraformer").volatile()
+        .description("Recognizer family; Paraformer covers Chinese, Parakeet covers 25 European languages, Apple Speech uses on-device Apple recognition"),
+    apple_speech_locale: z.string().default("").volatile()
+        .description("Apple Speech locale id (for example en_US or zh_CN); empty until selected"),
     punctuation_enabled: z.boolean().volatile().description("Legacy setting; punctuation is now selected from installed models"),
     hf_download_route: z.union(["default", "direct", "proxy"]).default("default").volatile()
         .description("Legacy route; downloads automatically select pinned sources"),
@@ -175,12 +182,35 @@ function runtimeAssetsResolver(dataRoot) {
 function selectedEngine(context) {
     return readVolatile(effectiveConfig(context).asr_engine) ?? "paraformer";
 }
-function createRuntimePreparer(context, paths, models) {
+function selectedAppleSpeechLocale(context) {
+    return readVolatile(effectiveConfig(context).apple_speech_locale) ?? "";
+}
+function createRuntimePreparer(context, paths, models, appleSpeechProbe) {
     return async (signal, purpose = "batch") => {
-        const assets = await resolveConfiguredRuntimeAssets({
-            dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, engine: selectedEngine(context),
-            ...(signal === undefined ? {} : { signal }),
-        });
+        const engine = selectedEngine(context);
+        let assets;
+        if (engine === "apple") {
+            const locale = selectedAppleSpeechLocale(context);
+            if (!isQualifiedAppleSpeechLocale(locale)) {
+                throw new RuntimeAssetsError("MODEL_NOT_READY", "Apple Speech locale is not selected or not qualified");
+            }
+            const runtime = await appleSpeechProbe.probe(signal === undefined ? {} : { signal });
+            if (!runtime.available) {
+                throw new RuntimeAssetsError("MODEL_NOT_READY", `Apple Speech runtime is unavailable${runtime.reason === undefined ? "" : `: ${runtime.reason}`}`);
+            }
+            if (!runtime.installed.includes(locale)) {
+                throw new RuntimeAssetsError("MODEL_NOT_READY", "Apple Speech locale is not installed");
+            }
+            assets = await resolveAppleRuntimeAssets({
+                dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, mode: "enhanced", locale, runtime,
+            });
+        }
+        else {
+            assets = await resolveConfiguredRuntimeAssets({
+                dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, engine,
+                ...(signal === undefined ? {} : { signal }),
+            });
+        }
         const runtimeAssets = async () => assets;
         const fingerprint = assets.engineFingerprint;
         if (purpose === "recording")
@@ -198,6 +228,15 @@ function createRuntimePreparer(context, paths, models) {
 export async function apply(context, config) {
     refreshSettingsOnActivation(context);
     const paths = resolveRuntimePaths(config);
+    const appleSpeechProbe = createAppleSpeechRuntimeProbe({
+        subprocess: context.subprocess,
+        packageRoot: PACKAGE_ROOT,
+    });
+    const appleSpeechLocales = new AppleSpeechLocaleService({
+        subprocess: context.subprocess,
+        packageRoot: PACKAGE_ROOT,
+        probe: appleSpeechProbe,
+    });
     const lifetime = {
         downloads: undefined,
         okf: undefined,
@@ -259,7 +298,7 @@ export async function apply(context, config) {
             meetingsRoot: paths.managedAudioDirectory, workRoot: join(paths.dataRoot, "work") });
         lifetime.models = models;
         const application = new MeetingApplication({
-            prepareRuntime: createRuntimePreparer(context, paths, models),
+            prepareRuntime: createRuntimePreparer(context, paths, models, appleSpeechProbe),
             asr: createWorkerRunner(context, "asr", fingerprint, paths, runtimeAssets),
             audioStore,
             dataRoot: paths.dataRoot,
@@ -348,7 +387,8 @@ export async function apply(context, config) {
         context.inject(["connection", "webServer"], (webContext) => {
             const connection = recordingHttpConnection(webContext.get("webServer"));
             webContext.jobs.attachController("dsh-asr-recording-web");
-            const removeRpc = registerRecordingHostRpc(connection, application, signal => readModelSettings({ dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, engine: selectedEngine(context), signal }), downloads, recording.permissions, signal => application.prepareRecording(signal), transcripts, recording.devices, chooseOkfDirectory, lifetime.okf?.speakerNames, {
+            const removeRpc = registerRecordingHostRpc(connection, application, signal => readModelSettings({ dataRoot: paths.dataRoot, packageRoot: PACKAGE_ROOT, engine: selectedEngine(context), signal,
+                appleSpeechProbe, appleSpeechLocale: selectedAppleSpeechLocale(context) }), downloads, recording.permissions, signal => application.prepareRecording(signal), transcripts, recording.devices, chooseOkfDirectory, lifetime.okf?.speakerNames, {
                 panel: storedMeetings,
                 sync: storedMeetingSync,
                 // Rows, transcript and audio: the same deletion meeting_delete performs.
@@ -364,7 +404,7 @@ export async function apply(context, config) {
                         return { freed_bytes: outcome.freedBytes, meeting_id: outcome.meetingId };
                     },
                 },
-            }, chooseAudioFile);
+            }, chooseAudioFile, appleSpeechLocales);
             webContext.effect(() => removeRpc, "dsh-asr: recording client RPC");
         });
     }

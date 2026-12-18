@@ -9,7 +9,8 @@ export function parseProcessingLaunch(input) {
         if (typeof value !== "object" || value === null || Array.isArray(value))
             throw new TypeError();
         const fields = value;
-        if (Object.keys(fields).length !== 2 || !Object.hasOwn(fields, "identity") ||
+        const hasLocale = Object.hasOwn(fields, "appleSpeechLocale");
+        if (Object.keys(fields).length !== (hasLocale ? 3 : 2) || !Object.hasOwn(fields, "identity") ||
             !Object.hasOwn(fields, "punctuationRoot"))
             throw new TypeError();
         const identity = parseProcessingIdentity(fields.identity);
@@ -20,7 +21,20 @@ export function parseProcessingLaunch(input) {
         if (identity.punctuationModelFingerprint === null ? root !== null
             : typeof root !== "string" || root.length > 4_096 || !isAbsolute(root))
             throw new TypeError();
-        return Object.freeze({ identity, punctuationRoot: root });
+        const locale = fields.appleSpeechLocale;
+        // Apple's identity hashes the locale, so the Worker needs the literal value
+        // to open its recognizer; manifest-pack engines never carry one.
+        if (identity.engine === "apple") {
+            if (typeof locale !== "string" || locale.length === 0 || locale.length > 64)
+                throw new TypeError();
+        }
+        else if (hasLocale)
+            throw new TypeError();
+        return Object.freeze({
+            identity,
+            punctuationRoot: root,
+            ...(typeof locale === "string" ? { appleSpeechLocale: locale } : {}),
+        });
     }
     catch {
         throw new WorkerRuntimeError("INVALID_REQUEST", "Worker processing launch is invalid");

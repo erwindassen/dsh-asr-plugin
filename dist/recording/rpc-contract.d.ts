@@ -1,8 +1,9 @@
 import type { RecordingPermissions } from "./permission-contract.js";
 import type { ModelDownloadStatus } from "../assets/model-download-contract.js";
 import type { ModelSettingsStatus } from "../assets/model-settings-contract.js";
+import type { AppleSpeechInstallResult, AppleSpeechLocaleStatus } from "../apple-speech/locale-contract.js";
 export declare const RECORDING_RPC_CHANNEL = "/dsh-asr-recording";
-export declare const RECORDING_RPC_ENDPOINTS: readonly ["state", "control", "references/candidates", "references/resolve", "models/status", "models/prepare", "models/download/status", "models/download/start", "models/download/cancel", "permissions/status", "permissions/test", "permissions/open-settings", "devices/list", "transcripts/export", "transcripts/choose-directory", "transcripts/speaker-names", "transcripts/save-speaker-names", "okf/choose-directory", "meetings/list", "meetings/transcript", "meetings/audio/reveal", "meetings/audio/delete", "meetings/delete", "meetings/sync", "meetings/import", "okf/ingest", "okf/ingest/status"];
+export declare const RECORDING_RPC_ENDPOINTS: readonly ["state", "control", "references/candidates", "references/resolve", "models/status", "models/prepare", "models/download/status", "models/download/start", "models/download/cancel", "permissions/status", "permissions/test", "permissions/open-settings", "devices/list", "transcripts/export", "transcripts/choose-directory", "transcripts/speaker-names", "transcripts/save-speaker-names", "okf/choose-directory", "meetings/list", "meetings/transcript", "meetings/audio/reveal", "meetings/audio/delete", "meetings/delete", "meetings/sync", "meetings/import", "okf/ingest", "okf/ingest/status", "apple-speech/locales", "apple-speech/install"];
 export type RecordingRpcEndpoint = (typeof RECORDING_RPC_ENDPOINTS)[number];
 export type RecordingRpcPhase = "starting" | "recording" | "paused" | "finalizing" | "completed" | "empty" | "partial" | "failed" | "cancelled";
 export type MeetingReferenceRpcPhase = RecordingRpcPhase | "processing";
@@ -233,7 +234,7 @@ export type RecordingEventRpc = {
 } | {
     readonly kind: "resync";
 };
-export type RecordingRpcValue = RecordingPermissions | null | ModelDownloadStatus | ModelSettingsStatus | RecordingRpcStateValue | RecordingRpcView | TranscriptExportRpcValue | SpeakerNamesRpcValue | AudioDeviceInventoryRpc | string | readonly MeetingReferenceRpcCandidate[] | MeetingReferenceRpcCandidate | StoredMeetingsRpcValue | StoredMeetingTranscriptRpcValue | StoredMeetingsSyncRpcValue | OkfIngestRpcValue | StoredMeetingAudioDeletedRpcValue | StoredMeetingDeleteRpcValue | RecordingImportRpcResult;
+export type RecordingRpcValue = RecordingPermissions | null | ModelDownloadStatus | ModelSettingsStatus | AppleSpeechLocaleStatus | AppleSpeechInstallResult | RecordingRpcStateValue | RecordingRpcView | TranscriptExportRpcValue | SpeakerNamesRpcValue | AudioDeviceInventoryRpc | string | readonly MeetingReferenceRpcCandidate[] | MeetingReferenceRpcCandidate | StoredMeetingsRpcValue | StoredMeetingTranscriptRpcValue | StoredMeetingsSyncRpcValue | OkfIngestRpcValue | StoredMeetingAudioDeletedRpcValue | StoredMeetingDeleteRpcValue | RecordingImportRpcResult;
 export type RecordingRpcResult<T = RecordingRpcValue> = {
     readonly ok: true;
     readonly value: T;
