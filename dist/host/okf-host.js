@@ -14,11 +14,17 @@ import { startOkfIngestion, withTranscriptCommitHook } from "../okf/trigger.js";
 /**
  * `AgentHandle` from the registry wraps the driver; the ingestion agent expects
  * the flattened shape, so this adapter owns the one place that difference lives.
+ * A child agent is not a user session: it does not inherit the profile's default
+ * model on its own, so the live selection must be passed explicitly.
  */
-function agentFactory(context) {
+export function createOkfAgentFactory(agents, defaultModel) {
     return {
         async create(options) {
-            const handle = await context.agents.create(options);
+            const selection = defaultModel.currentSelection();
+            const handle = await agents.create({
+                ...options,
+                agentOptions: { ...selection, ...options.agentOptions },
+            });
             return {
                 followup: (text) => handle.agent.followup(userTextMessage(text)),
                 whenIdle: () => handle.agent.whenIdle(),
@@ -70,6 +76,10 @@ function registerCommand(context, definition) {
 }
 /** Wires the ingestion slices into the running host; call once from `apply`. */
 export function installOkfHost(context, options) {
+    const defaultModel = context.get("agentDefaultModel");
+    if (defaultModel === undefined || typeof defaultModel.currentSelection !== "function") {
+        throw new Error("The default agent model service is unavailable; OKF ingestion needs a selected model");
+    }
     const database = openMeetingDatabase(options.databasePath);
     const attempts = createOkfIngestionRepository(database);
     const speakerNames = createSpeakerNameRepository(database);
@@ -80,7 +90,7 @@ export function installOkfHost(context, options) {
         git: createOkfGitTransaction(createOkfGitPort(context)),
         lock: createOkfBundleLock(),
         agent: createOkfIngestionAgent({
-            agents: agentFactory(context),
+            agents: createOkfAgentFactory(context.agents, defaultModel),
             skillAvailable: skillProbe(context),
             sessionId: () => `okf-ingest-${randomUUID()}`,
         }),

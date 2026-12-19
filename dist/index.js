@@ -38,10 +38,11 @@ import { WORKER_READY_TIMEOUT_MS, WORKER_TERMINATION_GRACE_MS, WORKER_RUN_STALL_
 import { WorkerClient } from "./worker/worker-client.js";
 export const name = "dsh-asr";
 // Cordis only lets a plugin read a service it injected. OKF ingestion
-// creates a child agent from this context (`context.agents.create`), so
-// declaring the service here is what keeps a successful transcript from
-// failing with "could not start".
-export const inject = ["tools", "jobs", "subprocess", "agents"];
+// creates a child agent through `context.agents` and must pass the profile's
+// selected provider/model from `agentDefaultModel`: without the model service
+// the child ends immediately with "has no provider/model", and without the
+// agent registry it cannot start at all.
+export const inject = ["tools", "jobs", "subprocess", "agents", "agentDefaultModel"];
 const DEFAULT_DATA_DIRECTORY = dshHomePath("dsh-asr-plugin");
 /**
  * Bundle root inside the plugin data directory. The bundle is a normal OKF
