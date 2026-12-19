@@ -37,7 +37,11 @@ import { AppleSpeechLocaleService } from "./apple-speech/locale-service.js";
 import { WORKER_READY_TIMEOUT_MS, WORKER_TERMINATION_GRACE_MS, WORKER_RUN_STALL_TIMEOUT_MS, WORKER_TERMINATION_TIMEOUT_MS, } from "./worker/timeouts.js";
 import { WorkerClient } from "./worker/worker-client.js";
 export const name = "dsh-asr";
-export const inject = ["tools", "jobs", "subprocess"];
+// Cordis only lets a plugin read a service it injected. OKF ingestion
+// creates a child agent from this context (`context.agents.create`), so
+// declaring the service here is what keeps a successful transcript from
+// failing with "could not start".
+export const inject = ["tools", "jobs", "subprocess", "agents"];
 const DEFAULT_DATA_DIRECTORY = dshHomePath("dsh-asr-plugin");
 /**
  * Bundle root inside the plugin data directory. The bundle is a normal OKF
