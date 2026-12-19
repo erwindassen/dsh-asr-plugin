@@ -312,7 +312,7 @@ export function appleChunkText(
   if (tokens.length === 0) {
     return {
       puncInput: "",
-      punctuation: { ids: [], list: ["_"] },
+      punctuation: { ids: [], list: ["_", "_"] },
       rawText: "",
       timestampsMs: [],
       tokenCount: 0,
@@ -323,13 +323,15 @@ export function appleChunkText(
     throw inferenceFailure("Apple Speech chunk is too short for its tokens");
   }
   const timestampsMs = timestampsFor(tokens, result.runs, span);
-  const list: string[] = ["_"];
+  // Shared FunASR convention: index 0 is the unknown slot, index 1 is the
+  // no-break sentinel (`_`), and real marks start at index 2.
+  const list: string[] = ["_", "_"];
   const ids: number[] = [];
   let rawText = "";
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index]!;
     if (token.mark === "") {
-      ids.push(0);
+      ids.push(1);
     } else {
       let id = list.indexOf(token.mark);
       if (id < 0) {

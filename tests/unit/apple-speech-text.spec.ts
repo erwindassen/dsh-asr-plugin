@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { FunAsrError } from "../../src/asr/funasr/errors.js";
+import { buildSentenceBlocks } from "../../src/asr/funasr/text.js";
 import { loadAppleRecognizer } from "../../src/asr/apple/recognizer.js";
 import {
   APPLE_MAX_TOKENS,
@@ -17,6 +18,7 @@ function expectValid(text: ReturnType<typeof appleChunkText>): void {
   expect(text.tokens).toHaveLength(text.punctuation.ids.length);
   expect(text.tokens).toHaveLength(text.timestampsMs.length);
   expect(text.punctuation.list[0]).toBe("_");
+  expect(text.punctuation.list[1]).toBe("_");
   expect(text.rawText.trim()).toBe(text.rawText);
   expect(text.puncInput.trim()).toBe(text.puncInput);
   for (const id of text.punctuation.ids) {
@@ -46,9 +48,34 @@ describe("appleChunkText", () => {
     expect(text.rawText).toBe("Hello, world!");
     expect(text.punctuation.list[text.punctuation.ids[0]!]).toBe(",");
     expect(text.punctuation.list[text.punctuation.ids[1]!]).toBe("!");
+    expect(text.punctuation.list).toEqual(["_", "_", ",", "!"]);
+    expect(text.punctuation.ids).toEqual([2, 3]);
     expect(text.timestampsMs[0]![0]).toBe(0);
     expect(text.timestampsMs[0]![1]).toBeGreaterThan(0);
     expect(text.timestampsMs[1]![1]).toBeLessThanOrEqual(1_000);
+  });
+
+  it("only breaks sentence blocks at punctuation Apple actually emitted", () => {
+    const text = appleChunkText({
+      runs: [{ text: "Okay, testing again. Is this working now?", startMs: 0, endMs: 4_000 }],
+    }, DURATION_MS);
+    expectValid(text);
+    // Unmarked words must resolve to the no-break sentinel, not to the first
+    // real mark in the list; otherwise every word becomes its own block.
+    expect(text.punctuation.list[text.punctuation.ids[1]!]).toBe("_");
+    const blocks = buildSentenceBlocks(
+      text.tokens,
+      text.timestampsMs,
+      text.punctuation.ids,
+      text.punctuation.list,
+      0,
+      DURATION_MS,
+    );
+    expect(blocks.map((block) => block.text)).toEqual([
+      "Okay,",
+      "testing again.",
+      "Is this working now?",
+    ]);
   });
 
   it("keeps apostrophes, hyphens and decimal points inside words", () => {
@@ -58,7 +85,8 @@ describe("appleChunkText", () => {
     expectValid(text);
     expect(text.tokens).toEqual(["don't", "well-known", "3.14"]);
     expect(text.rawText).toBe("don't well-known 3.14");
-    expect(text.punctuation.list).toEqual(["_"]);
+    expect(text.punctuation.list).toEqual(["_", "_"]);
+    expect(text.punctuation.ids).toEqual([1, 1, 1]);
   });
 
   it("emits one token per CJK character and attaches trailing punctuation to the last one", () => {
@@ -96,7 +124,7 @@ describe("appleChunkText", () => {
     // An opening quote is kept with the first word; closing punctuation and
     // the following dash cluster onto the preceding token verbatim.
     expect(text.punctuation.list[text.punctuation.ids[0]!]).toBe('”,—');
-    expect(text.punctuation.ids[1]).toBe(0);
+    expect(text.punctuation.ids[1]).toBe(1);
     expect(text.rawText).toBe('“Hello”,— yes');
   });
 
@@ -106,7 +134,7 @@ describe("appleChunkText", () => {
     expect(text.tokens).toEqual(["……"]);
     expect(text.rawText).toBe("……");
     expect(text.puncInput).toBe("……");
-    expect(text.punctuation.ids).toEqual([0]);
+    expect(text.punctuation.ids).toEqual([1]);
   });
 
   it("accepts an empty or whitespace-only transcript as zero tokens", () => {
@@ -114,7 +142,7 @@ describe("appleChunkText", () => {
       const text = appleChunkText({ runs }, DURATION_MS);
       expect(text).toEqual({
         puncInput: "",
-        punctuation: { ids: [], list: ["_"] },
+        punctuation: { ids: [], list: ["_", "_"] },
         rawText: "",
         timestampsMs: [],
         tokenCount: 0,

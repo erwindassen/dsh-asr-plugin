@@ -148,11 +148,13 @@ describe("DSH 插件基础装配", () => {
     expect(plugin.Config({ data_dir: "/isolated" }).hf_download_route.get()).toBe("default");
     expect(plugin.Config({ data_dir: "/isolated", hf_download_route: "proxy" }).hf_download_route.get()).toBe("proxy");
   });
-  it("只注入 base 的三个服务并提供数据根与新任务标点配置", () => {
+  it("只注入 base 的四个服务并提供数据根与新任务标点配置", () => {
     expect(plugin.Config({ data_dir: "/isolated" }).punctuation_enabled.get()).toBeUndefined();
     expect(plugin.Config({ data_dir: "/isolated", punctuation_enabled: false }).punctuation_enabled.get()).toBe(false);
     expect(plugin.name).toBe("dsh-asr");
-    expect(plugin.inject).toEqual(["tools", "jobs", "subprocess"]);
+    // `agents` must be injected: Cordis enforces service injection and
+    // throws "cannot get property agents without inject" at OKF ingestion time otherwise.
+    expect(plugin.inject).toEqual(["tools", "jobs", "subprocess", "agents"]);
     expect(Object.keys(plugin.Config.dict ?? {}).sort()).toEqual(["apple_speech_locale", "asr_engine", "data_dir", "hf_download_route", "hf_proxy_kind", "hf_proxy_url", "mic_device_uid", "okf_directory", "okf_ingest", "punctuation_enabled", "system_device_uid", "ui_font_family", "ui_font_scale"]);
   });
 
