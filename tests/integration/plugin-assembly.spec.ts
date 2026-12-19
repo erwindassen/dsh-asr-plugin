@@ -23,6 +23,7 @@ import { acquireDataRootLease } from "../../src/storage/data-root-lease.js";
 import { openMeetingRepository } from "../../src/storage/meeting-repository.js";
 import { MEETING_TOOL_NAMES } from "../../src/tools/meeting-tools.js";
 import { DetachedSessionDataService } from "../helpers/detached-session.js";
+import { provideTestDefaultModel } from "../helpers/default-model.js";
 
 const roots: string[] = [];
 const contexts: Context[] = [];
@@ -48,6 +49,7 @@ async function temporaryRoot(label: string): Promise<string> {
 async function hostContext(): Promise<Context> {
   const context = new Context();
   contexts.push(context);
+  provideTestDefaultModel(context);
   await context.plugin(DetachedSessionDataService);
   await context.plugin(SessionProjectionRegistry);
   await context.plugin(AgentRegistry);
@@ -65,6 +67,7 @@ async function loaderContext(
 ): Promise<{ context: Context; pluginId: string }> {
   const context = new Context();
   contexts.push(context);
+  provideTestDefaultModel(context);
   await context.plugin(DetachedSessionDataService);
   await context.plugin(Loader);
   const modules = new Map<string, unknown>([
@@ -148,13 +151,13 @@ describe("DSH 插件基础装配", () => {
     expect(plugin.Config({ data_dir: "/isolated" }).hf_download_route.get()).toBe("default");
     expect(plugin.Config({ data_dir: "/isolated", hf_download_route: "proxy" }).hf_download_route.get()).toBe("proxy");
   });
-  it("只注入 base 的四个服务并提供数据根与新任务标点配置", () => {
+  it("声明插件所需的五个服务并提供数据根与新任务标点配置", () => {
     expect(plugin.Config({ data_dir: "/isolated" }).punctuation_enabled.get()).toBeUndefined();
     expect(plugin.Config({ data_dir: "/isolated", punctuation_enabled: false }).punctuation_enabled.get()).toBe(false);
     expect(plugin.name).toBe("dsh-asr");
-    // `agents` must be injected: Cordis enforces service injection and
-    // throws "cannot get property agents without inject" at OKF ingestion time otherwise.
-    expect(plugin.inject).toEqual(["tools", "jobs", "subprocess", "agents"]);
+    // Both agent services are injected: Cordis enforces service injection, and
+    // the OKF child needs the agent registry plus the profile's model route.
+    expect(plugin.inject).toEqual(["tools", "jobs", "subprocess", "agents", "agentDefaultModel"]);
     expect(Object.keys(plugin.Config.dict ?? {}).sort()).toEqual(["apple_speech_locale", "asr_engine", "data_dir", "hf_download_route", "hf_proxy_kind", "hf_proxy_url", "mic_device_uid", "okf_directory", "okf_ingest", "punctuation_enabled", "system_device_uid", "ui_font_family", "ui_font_scale"]);
   });
 

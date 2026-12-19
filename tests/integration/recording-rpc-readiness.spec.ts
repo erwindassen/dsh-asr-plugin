@@ -15,6 +15,7 @@ import * as plugin from "../../src/index.js";
 import { readModelStatus } from "../../src/client/model-settings-client.js";
 import { installRecordingHostConnection, recordingHttpServer } from "../helpers/recording-http-server.js";
 import { DetachedSessionDataService } from "../helpers/detached-session.js";
+import { provideTestDefaultModel } from "../helpers/default-model.js";
 
 it.each([404, 405])("recovers model reads when hot activation registers routes after HTTP %s", async missing => {
   const context = new Context();
@@ -22,6 +23,7 @@ it.each([404, 405])("recovers model reads when hot activation registers routes a
   const observed: number[] = [];
   let activation: PromiseLike<unknown> | undefined;
   try {
+    provideTestDefaultModel(context);
     for (const provider of [DetachedSessionDataService, SessionProjectionRegistry, AgentRegistry, SystemPrompt, ToolRuntime, NativeToolRegistry, LocalJobRegistry, LocalSubprocessRuntime]) {
       await context.plugin(provider);
     }

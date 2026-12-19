@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { Context } from "@deepseek-ai/cordis";
-import type { CreateAgentOptions } from "@deepseek-ai/dsh-agent";
+import type { CreateAgentOptions, ModelSelection } from "@deepseek-ai/dsh-agent";
 
 import { createOkfIngestionRepository } from "../storage/okf-ingestion-repository.js";
 import { createSpeakerNameRepository, type SpeakerNameRepository } from "../storage/speaker-name-repository.js";
@@ -52,14 +52,28 @@ export interface OkfHost {
   dispose(): Promise<void>;
 }
 
+/** The profile's selected provider/model, read when each child is created. */
+export interface OkfDefaultModel {
+  currentSelection(): ModelSelection;
+}
+
 /**
  * `AgentHandle` from the registry wraps the driver; the ingestion agent expects
  * the flattened shape, so this adapter owns the one place that difference lives.
+ * A child agent is not a user session: it does not inherit the profile's default
+ * model on its own, so the live selection must be passed explicitly.
  */
-function agentFactory(context: Context): OkfAgentFactory {
+export function createOkfAgentFactory(
+  agents: Pick<Context["agents"], "create">,
+  defaultModel: OkfDefaultModel,
+): OkfAgentFactory {
   return {
     async create(options: CreateAgentOptions): Promise<OkfAgentHandle> {
-      const handle = await context.agents.create(options);
+      const selection = defaultModel.currentSelection();
+      const handle = await agents.create({
+        ...options,
+        agentOptions: { ...selection, ...options.agentOptions },
+      });
       return {
         followup: (text: string) => handle.agent.followup(userTextMessage(text)),
         whenIdle: () => handle.agent.whenIdle(),
@@ -112,6 +126,10 @@ function registerCommand(context: Context, definition: OkfCommandDefinition): bo
 
 /** Wires the ingestion slices into the running host; call once from `apply`. */
 export function installOkfHost(context: Context, options: OkfHostOptions): OkfHost {
+  const defaultModel = context.get("agentDefaultModel") as OkfDefaultModel | undefined;
+  if (defaultModel === undefined || typeof defaultModel.currentSelection !== "function") {
+    throw new Error("The default agent model service is unavailable; OKF ingestion needs a selected model");
+  }
   const database = openMeetingDatabase(options.databasePath);
   const attempts = createOkfIngestionRepository(database);
   const speakerNames = createSpeakerNameRepository(database);
@@ -122,7 +140,7 @@ export function installOkfHost(context: Context, options: OkfHostOptions): OkfHo
     git: createOkfGitTransaction(createOkfGitPort(context)),
     lock: createOkfBundleLock(),
     agent: createOkfIngestionAgent({
-      agents: agentFactory(context),
+      agents: createOkfAgentFactory(context.agents, defaultModel),
       skillAvailable: skillProbe(context),
       sessionId: () => `okf-ingest-${randomUUID()}`,
     }),

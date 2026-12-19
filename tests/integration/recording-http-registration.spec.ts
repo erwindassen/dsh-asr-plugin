@@ -13,11 +13,13 @@ import ToolRuntime from "@deepseek-ai/dsh-tools";
 import { expect, it, vi } from "vitest";
 import * as plugin from "../../src/index.js";
 import { DetachedSessionDataService } from "../helpers/detached-session.js";
+import { provideTestDefaultModel } from "../helpers/default-model.js";
 
 it("registers recording endpoints after the shared connection is already active", async () => {
   const context = new Context();
   const root = await mkdtemp(join(tmpdir(), "dsh-asr-http-"));
   try {
+    provideTestDefaultModel(context);
     for (const provider of [DetachedSessionDataService, SessionProjectionRegistry, AgentRegistry, SystemPrompt, ToolRuntime, NativeToolRegistry, LocalJobRegistry, LocalSubprocessRuntime]) {
       await context.plugin(provider);
     }
@@ -63,6 +65,7 @@ it.each([false, true])("refreshes host settings without coupling failures to act
     return [];
   });
   try {
+    provideTestDefaultModel(context);
     await context.plugin(ctx => { ctx.provide("settings", { describe } as never); });
     for (const provider of [DetachedSessionDataService, SessionProjectionRegistry, AgentRegistry, SystemPrompt, ToolRuntime, NativeToolRegistry, LocalJobRegistry, LocalSubprocessRuntime]) {
       await context.plugin(provider);
